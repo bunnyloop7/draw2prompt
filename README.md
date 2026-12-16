@@ -2,15 +2,79 @@
 
 화면 캡처 위에 화살표·도형·누끼(라쏘)·민감 영역 가리기·짧은 메모를 드래그해 **코딩 에이전트 지시(`drawprompt`)**나 **AI 영상·이미지 생성 프롬프트**로 바꿔 주는 경량 크로스플랫폼 오픈소스 도구입니다.
 
-- **현재 단계**: v1.0 최종 설계 확정 · Slice 0 구현 진행 중 ([작업 현황 및 재개 가이드](docs/STATUS_AND_HANDOFF.md))
-- **1차 타깃 플랫폼**: Windows + macOS 동시 지원 (Tauri v2, 향후 모바일 iOS·Android 확장 대비 TS 코어·Rust 플랫폼 분리)
-- **배포 성격**: 완성 시 **v1.0**으로 GitHub 오픈소스 공개 배포 (Windows 미서명 / macOS Apple Silicon `ad-hoc 서명·미공증` 빌드 + 설치·권한 안내 제공, 반응 확인 후 코드 서명·공증 릴리스 별도 진행)
-- **라이선스**: **Apache-2.0** (`NOTICE` 파일에 원저작자 및 GitHub 출처 고지: https://github.com/bunnyloop7)
+- **1차 타깃 플랫폼**: Windows + macOS 동시 지원 (Tauri v2 · React/TypeScript · Rust)
+- **주력 코딩 에이전트 5종**: Codex, Claude Code, Antigravity, OpenCode, Kiro
+- **프라이버시 기본값**: 오프라인 **Mode 0** 기본(외부 전송 OFF), 수동 사각형 가리기(`redact`), BYOK API 키 OS 키체인 저장, 구독 CLI 5종 Opt-in(연결·검증·동의 후 기본 `Enter` 선택 가능)
+- **라이선스**: **Apache-2.0** ([LICENSE](LICENSE), [NOTICE](NOTICE) · https://github.com/bunnyloop7)
 
-## 문서 목차
+---
 
-1. [docs/01_PRODUCT_SPEC.md](docs/01_PRODUCT_SPEC.md) — 제품 목표, KPI, 캡처 3모드·캔버스 입력/IME/Undo·수동 가리기·출력 프로파일·비범위
+## 🎬 사용 데모 (Demo Video & Workflow)
+
+`사각 영역 드래그 크롭 → 대상 지정(#1) → 피사체 이동 자동 화살표(#2 · 자동 연결) → 민감 영역 수동 가리기(R) → 메모 입력 → Enter 즉시 복사` 흐름입니다.
+
+<p align="center">
+  <img src="docs/assets/demo-workflow.gif" alt="draw2prompt workflow demo" width="100%" />
+</p>
+
+> 🎥 고화질 원본 영상(1280×800 H.264 MP4): [docs/assets/demo-workflow.mp4](docs/assets/demo-workflow.mp4)
+
+---
+
+## 🖼️ 화면 스크린샷 (Screenshots)
+
+### 전체 작업 화면 (주석 · 가리기 · 실시간 Mode 0 출력)
+
+<p align="center">
+  <img src="docs/assets/demo-workspace.png" alt="draw2prompt workspace screenshot" width="100%" />
+</p>
+
+### 내보내기 주석 PNG (불투명 가리기 베이킹 · 번호 배지 · 메모 라벨)
+
+<p align="center">
+  <img src="docs/assets/demo-annotated-export.png" alt="draw2prompt annotated export screenshot" width="90%" />
+</p>
+
+---
+
+## ✨ 핵심 기능
+
+- **캡처 3모드 + 마지막 선택 기억**: 사각 영역 드래그(최초 기본) · 창 영역 호버 크롭 · 화면 전체 전환 지원.
+- **도형 자동 판별 + 즉시 전환**: 열린 경로는 끝점 자동 화살표, 닫힌 경로는 사각형·원·라쏘 자동 판별(`Tab`으로 손실 없이 즉시 전환, 물리 px 기준 정확한 각도·8방위·길이 비율 계산).
+- **불변 번호 배지 & 명시적 대상 연결**: 도형 삭제 시 번호 재부여를 막아 메모 상호 참조를 보호하며, 화살표 시작/도착 대상(`from_ids`/`to_ids`)을 자동 연결하고 수동 교정할 수 있습니다.
+- **수동 민감 영역 가리기 (`R`)**: 크롭으로 가리기 어려운 메신저·API 키 영역을 불투명 박스로 픽셀에 직접 베이킹합니다.
+- **한글 IME 안전 UX**: `event.code` 기반 단축키와 `isComposing || keyCode === 229` 가드로 한글 조합 중 `Enter` 오복사를 방지합니다.
+- **3단 백엔드 구조**:
+  - **Mode 0 (기본)**: 무료·오프라인 즉시 변환 (`drawprompt-format: 1`, 한국어/영어, 스킬 미설치 환경 자기완결 텍스트 기본).
+  - **Mode 1 (BYOK API / Ollama)**: OpenAI-compatible(Ollama 포함), Gemini, Anthropic 어댑터 + OS 키체인 격리.
+  - **Mode 2 (구독 CLI 5종 Opt-in)**: Codex, Claude Code, Antigravity, OpenCode, Kiro — OAuth/auth 추출 금지, `.cmd`/`.ps1` shim 차단, 연결·검증·동의 통과 후 기본 `Enter` 백엔드 선택 가능.
+
+---
+
+## 🚀 빠른 시작 (Development)
+
+```powershell
+npm ci
+npm test
+npm run dev:harness
+```
+
+Tauri v2 데스크톱 앱 실행 (Node.js 22+ 및 Rust stable 필요):
+
+```powershell
+npm run dev:desktop
+```
+
+자세한 서명 상태, macOS Gatekeeper / 화면 녹화 권한 안내는 [docs/INSTALL_AND_PERMISSIONS.md](docs/INSTALL_AND_PERMISSIONS.md)를 참고하세요.
+
+---
+
+## 📚 문서 목차
+
+1. [docs/01_PRODUCT_SPEC.md](docs/01_PRODUCT_SPEC.md) — 제품 목표, KPI, 캡처 3모드·캔버스 입력/IME/Undo·수동 가리기·출력 프로파일
 2. [docs/02_ARCHITECTURE_AND_CONTRACTS.md](docs/02_ARCHITECTURE_AND_CONTRACTS.md) — Tauri v2 성능·상태 머신, TS 코어 vs Rust 소유권, 기하 JSON v1 규격 및 계약 14종
-3. [docs/03_PROVIDER_CLI_AND_TOS_POLICY.md](docs/03_PROVIDER_CLI_AND_TOS_POLICY.md) — 3단 백엔드(Mode 0 기본 / Mode 1 BYOK·Ollama / Mode 2 구독 CLI 5종), 보안 격리, `프로파일 × Mode` 출력 표
-4. [docs/04_MVP_MILESTONES_AND_OPEN_QUESTIONS.md](docs/04_MVP_MILESTONES_AND_OPEN_QUESTIONS.md) — v1.0 내부 수직 조각 순서(Slice 0~4), 단계별 실기기 통과 기준, 확정 설계 결정 원장
-5. [docs/STATUS_AND_HANDOFF.md](docs/STATUS_AND_HANDOFF.md) — 중단·재개 대비 실시간 작업 기록, 검증 상태 및 다음 작업 체크리스트
+3. [docs/03_PROVIDER_CLI_AND_TOS_POLICY.md](docs/03_PROVIDER_CLI_AND_TOS_POLICY.md) — 3단 백엔드(Mode 0 / Mode 1 / Mode 2), 보안 격리, `프로파일 × Mode` 출력 표
+4. [docs/04_MVP_MILESTONES_AND_OPEN_QUESTIONS.md](docs/04_MVP_MILESTONES_AND_OPEN_QUESTIONS.md) — v1.0 내부 수직 조각 순서(Slice 0~4), 단계별 실기기 통과 기준, 확정 결정 원장
+5. [docs/INSTALL_AND_PERMISSIONS.md](docs/INSTALL_AND_PERMISSIONS.md) — Windows/macOS 설치·서명 상태·화면 녹화 권한 복구 안내
+6. [skills/drawprompt/INSTALL_GUIDE.md](skills/drawprompt/INSTALL_GUIDE.md) — 5종 코딩 에이전트 번들 스킬 수동 설치 안내
+7. [docs/STATUS_AND_HANDOFF.md](docs/STATUS_AND_HANDOFF.md) — 작업 현황, 자동 검증 결과 및 중단·재개 가이드
