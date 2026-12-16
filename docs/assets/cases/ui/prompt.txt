@@ -1,0 +1,9 @@
+drawprompt-format: 1
+[Language] en
+[Reference Image] annotated.png
+[Task] Interpret the visual edit intent from the annotated image and observed geometry below. Confirm any ambiguous or conflicting details before acting.
+[Observed Geometry]
+- 1) [target / ellipse] region: top-right (81.8%, 0.7%, 17.1%x11.1%) | memo: "Export PNG"
+- 2) [target composition / arrow] from #1 down (98.35deg, 40.0% of diagonal) | memo: "Move here"
+[Global Note] Move Export below the palette. Full-width coral button. Keep PNG download working.
+[Execution Policy] Always confirm when target or action is ambiguous/conflicting, and operate strictly within the host agent's existing approval policy.

@@ -1,0 +1,9 @@
+drawprompt-format: 1
+[Language] en
+[Reference Image] annotated.png
+[Task] Interpret the visual edit intent from the annotated image and observed geometry below. Confirm any ambiguous or conflicting details before acting.
+[Observed Geometry]
+- 1) [target / lasso] region: center (13.9%, 24.7%, 44.0%x32.4%) | memo: "Fox"
+- 2) [target composition / arrow] from #1 right (14.61deg, 30.5% of diagonal) | memo: "Move center here"
+[Global Note] Move fox right. Keep pose and size. Restore snow behind it. No labels.
+[Execution Policy] Always confirm when target or action is ambiguous/conflicting, and operate strictly within the host agent's existing approval policy.

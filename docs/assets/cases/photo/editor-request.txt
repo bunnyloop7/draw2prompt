@@ -1,0 +1,8 @@
+Use case: precise-object-edit
+Input 1 is the original photo to edit. Input 2 is a reference annotation showing the selected fox and an arrow whose TIP is the desired new center of the fox.
+Move the one fox right so the center of its bounding box is exactly at the arrow tip, x=72%, y=47.4% of the full image measured from the top left. Keep its exact diving pose, size, orientation, appearance and details. In original 960x640 coordinates the new fox extends from approximately x=482 to 897 and y=208 to 399. Seamlessly restore the snow and natural vegetation revealed at its old location. Keep the entire framing, aspect ratio, light and remaining background unchanged. Just one fox. No labels, lines, arrows, annotations or text.
+Original request:
+[Observed Geometry]
+- 1) [target / lasso] region: center (13.9%, 24.7%, 44.0%x32.4%) | memo: "Fox"
+- 2) [target composition / arrow] from #1 right (14.61deg, 30.5% of diagonal) | memo: "Move center here"
+[Global Note] Move fox right. Keep pose and size. Restore snow behind it. No labels.

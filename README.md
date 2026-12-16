@@ -69,6 +69,22 @@ Photo credit: [NPS / Neal Herbert, *Hunting fox, Hayden Valley*](https://commons
 
 </details>
 
+### Four tasks, four first attempts
+
+We recorded the Windows app and gave each task to a fresh Codex session. Each received the original file or source code, the Mode 0 text and its annotated PNG. No previous conversation, example result or separate geometry JSON was supplied. The clips pair the recorded steps with the first output from each session.
+
+| UI development | Demo recording |
+| --- | --- |
+| ![UI development](docs/assets/cases/ui/preview.gif)<br>We moved **Export PNG** below the palette in Orbit, a small curve editor built for these examples. The downloaded PNG matched the canvas byte for byte.<br>[Full video](docs/assets/cases/ui/workflow.mp4) · [Result](docs/assets/cases/ui/result.mp4) · [Prompt](docs/assets/cases/ui/prompt.txt) · [Annotation](docs/assets/cases/ui/annotated.png) | ![Demo recording](docs/assets/cases/demo/preview.gif)<br>The script selected **Knot**, dragged **Twist** to 75%, then clicked **Sunset**. The nine-second recording ends with a two-second hold.<br>[Full video](docs/assets/cases/demo/workflow.mp4) · [Result](docs/assets/cases/demo/result.mp4) · [Prompt](docs/assets/cases/demo/prompt.txt) · [Annotation](docs/assets/cases/demo/annotated.png) |
+
+| Photo editing | Bug fix |
+| --- | --- |
+| ![Photo editing](docs/assets/cases/photo/preview.gif)<br>The fox moved right, but its center landed at about 65% of the image width. The arrow pointed to 72%. Some grass changed too.<br>[Full video](docs/assets/cases/photo/workflow.mp4) · [Result](docs/assets/cases/photo/result.mp4) · [Prompt](docs/assets/cases/photo/prompt.txt) · [Annotation](docs/assets/cases/photo/annotated.png)<br>[Photo](docs/assets/cases/photo/result.png) · [Image tool request](docs/assets/cases/photo/editor-request.txt) | ![Bug fix](docs/assets/cases/bug/preview.gif)<br>Typing the same keys produced `Movefoxright` in the Windows app and `Move fox right` in a patched test copy. The patch is confined to that copy.<br>[Full video](docs/assets/cases/bug/workflow.mp4) · [Result](docs/assets/cases/bug/result.mp4) · [Prompt](docs/assets/cases/bug/prompt.txt) · [Annotation](docs/assets/cases/bug/annotated.png) |
+
+The UI task used the text shown in the app preview. The other three used **Primary Copy**. Published prompts use a relative PNG path. For the photo, the agent interpreted the arrow and sent a separate request to the image editor.
+
+Photo and bug examples · [NPS / Neal Herbert](NOTICE)
+
 ### Supported Environment
 
 - **Primary Target Platforms**: Windows + macOS (Tauri v2 · React/TypeScript · Rust)
@@ -182,6 +198,22 @@ drawprompt-format: 1
 照片来源：[NPS / Neal Herbert, *Hunting fox, Hayden Valley*](https://commons.wikimedia.org/wiki/File:Hunting_fox%2C_Hayden_Valley_%2832953742594%29.jpg) · [使用条款](NOTICE)
 
 </details>
+
+### 四个任务，四次首次尝试
+
+我们录下了 Windows 应用的实际操作，并为每个任务单独开启一个 Codex 会话。每个会话只收到原始文件或源代码、Mode 0 指令及标注 PNG。没有提供先前的对话、示例结果或额外的坐标 JSON。视频将操作录像与各会话的首次结果剪辑在一起。
+
+| 界面开发 | 自动录制演示 |
+| --- | --- |
+| ![界面开发](docs/assets/cases/ui/preview.gif)<br>在为演示编写的曲线编辑器 Orbit 中，将 **Export PNG** 移到调色板下方。下载的 PNG 与画布导出的数据逐字节一致。<br>[完整录像](docs/assets/cases/ui/workflow.mp4) · [结果视频](docs/assets/cases/ui/result.mp4) · [指令](docs/assets/cases/ui/prompt.txt) · [标注图](docs/assets/cases/ui/annotated.png) | ![自动录制演示](docs/assets/cases/demo/preview.gif)<br>脚本选择 **Knot**，把 **Twist** 拖到 75%，再点击 **Sunset**。录像长 9 秒，最后停留 2 秒。<br>[完整录像](docs/assets/cases/demo/workflow.mp4) · [结果视频](docs/assets/cases/demo/result.mp4) · [指令](docs/assets/cases/demo/prompt.txt) · [标注图](docs/assets/cases/demo/annotated.png) |
+
+| 照片编辑 | 修复输入错误 |
+| --- | --- |
+| ![照片编辑](docs/assets/cases/photo/preview.gif)<br>红狐向右移动，但其中心约在画面宽度的 65% 处，箭头指向 72% 处。部分草丛也发生了变化。<br>[完整录像](docs/assets/cases/photo/workflow.mp4) · [结果视频](docs/assets/cases/photo/result.mp4) · [指令](docs/assets/cases/photo/prompt.txt) · [标注图](docs/assets/cases/photo/annotated.png)<br>[结果照片](docs/assets/cases/photo/result.png) · [图片编辑请求](docs/assets/cases/photo/editor-request.txt) | ![修复输入错误](docs/assets/cases/bug/preview.gif)<br>输入相同的按键，Windows 应用显示 `Movefoxright`，打补丁的测试副本显示 `Move fox right`。修复仅应用于测试副本。<br>[完整录像](docs/assets/cases/bug/workflow.mp4) · [结果视频](docs/assets/cases/bug/result.mp4) · [指令](docs/assets/cases/bug/prompt.txt) · [标注图](docs/assets/cases/bug/annotated.png) |
+
+界面任务使用应用预览中的文本，其他三个任务使用 **Primary Copy** 复制的文本。公开的指令将 PNG 路径改为相对路径。照片任务中，智能体解读箭头后向图片编辑工具发送了单独的请求。
+
+照片编辑与错误修复示例 · [NPS / Neal Herbert](NOTICE)
 
 ### 支持环境
 
@@ -297,6 +329,22 @@ Khronos glTF サンプルのキツネを改変 · PixelMannen, tomkranis, AsoboS
 
 </details>
 
+### 4 つの作業と最初の結果
+
+Windows 版の操作を録画し、作業ごとに新しい Codex セッションを開きました。渡したのは元のファイルまたはソースコード、Mode 0 の指示、注釈付き PNG です。以前の会話、完成例、座標 JSON は渡していません。動画では操作の録画と各セッションの最初の結果をつないでいます。
+
+| UI 開発 | デモの自動録画 |
+| --- | --- |
+| ![UI 開発](docs/assets/cases/ui/preview.gif)<br>この例のために作った曲線エディター Orbit で、**Export PNG** をパレットの下に移動しました。ダウンロードした PNG はキャンバスの出力とバイト単位で一致しました。<br>[全編](docs/assets/cases/ui/workflow.mp4) · [結果の動画](docs/assets/cases/ui/result.mp4) · [指示文](docs/assets/cases/ui/prompt.txt) · [注釈画像](docs/assets/cases/ui/annotated.png) | ![デモの自動録画](docs/assets/cases/demo/preview.gif)<br>スクリプトが **Knot** を選び、**Twist** を 75% までドラッグして **Sunset** をクリックしました。録画は 9 秒間で、最後の 2 秒間は結果を表示します。<br>[全編](docs/assets/cases/demo/workflow.mp4) · [結果の動画](docs/assets/cases/demo/result.mp4) · [指示文](docs/assets/cases/demo/prompt.txt) · [注釈画像](docs/assets/cases/demo/annotated.png) |
+
+| 写真編集 | 入力不具合の修正 |
+| --- | --- |
+| ![写真編集](docs/assets/cases/photo/preview.gif)<br>キツネは右に移動しましたが、中心は画面幅の約 65% の位置でした。矢印の先は 72% です。草の形も一部変わりました。<br>[全編](docs/assets/cases/photo/workflow.mp4) · [結果の動画](docs/assets/cases/photo/result.mp4) · [指示文](docs/assets/cases/photo/prompt.txt) · [注釈画像](docs/assets/cases/photo/annotated.png)<br>[編集後の写真](docs/assets/cases/photo/result.png) · [画像編集ツールへの指示](docs/assets/cases/photo/editor-request.txt) | ![入力不具合の修正](docs/assets/cases/bug/preview.gif)<br>同じキー操作で、Windows 版には `Movefoxright`、修正したテスト用コピーには `Move fox right` と表示されました。修正はテスト用コピーだけに適用しました。<br>[全編](docs/assets/cases/bug/workflow.mp4) · [結果の動画](docs/assets/cases/bug/result.mp4) · [指示文](docs/assets/cases/bug/prompt.txt) · [注釈画像](docs/assets/cases/bug/annotated.png) |
+
+UI の例にはアプリのプレビューに表示された文を、ほかの 3 例には **Primary Copy** の出力を使いました。公開用に PNG のパスを相対パスにしました。写真の例では、エージェントが矢印を読み取り、画像編集ツールに別途指示を送りました。
+
+写真編集と不具合修正の例 · [NPS / Neal Herbert](NOTICE)
+
 ### 対応環境
 
 - **主要ターゲットプラットフォーム**：Windows + macOS 同時対応（Tauri v2 · React/TypeScript · Rust）
@@ -410,6 +458,22 @@ Khronos glTF 샘플 여우 모델 수정 · PixelMannen, tomkranis, AsoboStudio,
 사진 제공 [NPS / Neal Herbert, *Hunting fox, Hayden Valley*](https://commons.wikimedia.org/wiki/File:Hunting_fox%2C_Hayden_Valley_%2832953742594%29.jpg) · [이용 조건](NOTICE)
 
 </details>
+
+### 네 가지 작업의 첫 결과
+
+Windows 앱을 자동 조작해 녹화하고 작업마다 새 Codex 세션을 열었습니다. 각 세션에 전달한 자료는 원본 파일이나 소스 코드, Mode 0 지시문, 주석 PNG입니다. 이전 대화, 완성 예시, 별도 좌표 JSON은 전달하지 않았습니다. 영상은 앱 조작 녹화와 각 세션의 첫 결과를 이어 붙였습니다.
+
+| UI 개발 | 시연 자동 녹화 |
+| --- | --- |
+| ![UI 개발](docs/assets/cases/ui/preview.gif)<br>예제용으로 만든 곡선 편집기 Orbit에서 **Export PNG** 버튼을 팔레트 아래로 옮겼습니다. 내려받은 PNG는 캔버스 출력과 바이트 단위로 일치했습니다.<br>[전체 영상](docs/assets/cases/ui/workflow.mp4) · [결과 영상](docs/assets/cases/ui/result.mp4) · [지시문](docs/assets/cases/ui/prompt.txt) · [주석 PNG](docs/assets/cases/ui/annotated.png) | ![시연 자동 녹화](docs/assets/cases/demo/preview.gif)<br>스크립트가 **Knot**을 선택하고 **Twist**를 75%까지 드래그한 뒤 **Sunset**을 눌렀습니다. 9초 녹화의 마지막 2초는 결과 화면입니다.<br>[전체 영상](docs/assets/cases/demo/workflow.mp4) · [결과 영상](docs/assets/cases/demo/result.mp4) · [지시문](docs/assets/cases/demo/prompt.txt) · [주석 PNG](docs/assets/cases/demo/annotated.png) |
+
+| 사진 편집 | 입력 버그 수정 |
+| --- | --- |
+| ![사진 편집](docs/assets/cases/photo/preview.gif)<br>여우가 오른쪽으로 이동했지만 중심은 화면 너비의 약 65% 지점에 멈췄습니다. 화살표 끝은 72% 지점이었고 주변 풀도 일부 달라졌습니다.<br>[전체 영상](docs/assets/cases/photo/workflow.mp4) · [결과 영상](docs/assets/cases/photo/result.mp4) · [지시문](docs/assets/cases/photo/prompt.txt) · [주석 PNG](docs/assets/cases/photo/annotated.png)<br>[편집 사진](docs/assets/cases/photo/result.png) · [이미지 도구에 보낸 요청](docs/assets/cases/photo/editor-request.txt) | ![입력 버그 수정](docs/assets/cases/bug/preview.gif)<br>같은 키를 입력했을 때 Windows 앱은 `Movefoxright`, 수정한 테스트 복사본은 `Move fox right`로 표시했습니다. 수정은 테스트 복사본에만 적용했습니다.<br>[전체 영상](docs/assets/cases/bug/workflow.mp4) · [결과 영상](docs/assets/cases/bug/result.mp4) · [지시문](docs/assets/cases/bug/prompt.txt) · [주석 PNG](docs/assets/cases/bug/annotated.png) |
+
+UI 사례에는 앱 미리보기 원문을, 나머지 세 사례에는 **Primary Copy** 출력을 썼습니다. 공개용 지시문의 PNG 경로는 상대 경로로 바꿨습니다. 사진은 에이전트가 화살표를 해석해 이미지 편집 도구에 별도로 요청했습니다.
+
+사진 편집과 버그 수정 사례 · [NPS / Neal Herbert](NOTICE)
 
 ### 지원 환경
 

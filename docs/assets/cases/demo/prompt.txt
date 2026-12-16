@@ -1,0 +1,10 @@
+drawprompt-format: 1
+[Language] en
+[Reference Image] annotated.png
+[Task] Interpret the visual edit intent from the annotated image and observed geometry below. Confirm any ambiguous or conflicting details before acting.
+[Observed Geometry]
+- 1) [target / ellipse] region: top-right (88.5%, 22.3%, 10.4%x9.6%) | memo: "Click Knot"
+- 2) [target / ellipse] region: middle-right (71.1%, 50.7%, 27.4%x7.4%) | memo: "Twist to 75%"
+- 3) [target / ellipse] region: bottom-right (77.9%, 67.5%, 7.9%x9.2%) | memo: "Click Sunset"
+[Global Note] Record a demo of #1, #2, #3 in order. Show cursor, drag slowly, hold result 2s.
+[Execution Policy] Always confirm when target or action is ambiguous/conflicting, and operate strictly within the host agent's existing approval policy.

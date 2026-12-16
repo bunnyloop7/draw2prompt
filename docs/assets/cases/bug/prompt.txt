@@ -1,0 +1,8 @@
+drawprompt-format: 1
+[Language] en
+[Reference Image] annotated.png
+[Task] Interpret the visual edit intent from the annotated image and observed geometry below. Confirm any ambiguous or conflicting details before acting.
+[Observed Geometry]
+- 1) [target / ellipse] region: bottom-left (1.7%, 90.8%, 20.6%x7.8%) | memo: "Spaces lost here"
+[Global Note] Fix typing in global memo. 'Move fox right' loses spaces. Keep output trimmed.
+[Execution Policy] Always confirm when target or action is ambiguous/conflicting, and operate strictly within the host agent's existing approval policy.
