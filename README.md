@@ -6,19 +6,29 @@
 
 ## English
 
-Draw **what to change and how** directly on a screenshot or photo, and `draw2prompt` turns your annotations into structured instructions and an annotated image ready for coding agents or AI video/image generation tools.
+“Move the fox a little to the right.” How far is a little? **Circle the fox and draw an arrow to the spot you mean.** `draw2prompt` turns those marks and your notes into a structured prompt and an annotated PNG for a coding agent.
+
+1. Pause a video at the moment you want to change and capture that frame. You can also capture an app window or open a photo.
+2. Circle the target and draw an arrow to show direction or destination. Add a short note for timing or constraints, such as “Start at 1 s. Keep the camera still.”
+3. With the default settings (Mode 0, local coding agent), click **Primary Copy** and paste the prompt into your agent. Attach the annotated PNG if the agent cannot open the path in the prompt. Give it access to the original file or code you want it to edit.
+
+The prompt records which target each arrow belongs to, its direction and length, and your notes. The PNG shows the exact points you drew on.
+
+[Animation](#example-en-animation) · [UI development](#example-en-ui) · [Demo recording](#example-en-demo) · [Photo editing](#example-en-photo) · [Bug fix](#example-en-bug)
+
+<a name="example-en-animation"></a>
 
 ### Two arrows, one fox
 
-Pause the [original clip](docs/assets/fox-original.mp4) at **1.00 s** and open that frame in the Windows app. Lasso the fox. The first arrow shows how to lift its tail. The second marks where its nose should land.
+Use two arrows when **one part of a character moves and the whole character changes position**. Here the fox raises its tail before it pounces.
+
+Pause the [original clip](docs/assets/fox-original.mp4) at **1.00 s**, capture the frame and lasso the fox once. Draw up and left from the tail and write `Lift tail`. Draw from the nose to the landing spot and write `Pounce — nose here`. We specified the timing, snow spray and fixed camera in the global note and supplied the original Blender scene.
 
 ![Draw two motion arrows on the paused frame, copy the prompt and watch the first Blender render](docs/assets/fox-workflow.gif)
 
 [Watch the demo and comparison](docs/assets/fox-workflow.mp4) · [First render](docs/assets/fox-result.mp4) · [Annotated frame](docs/assets/fox-frame.png) · [Copied prompt](docs/assets/fox-prompt.txt) · [Geometry](docs/assets/fox-geometry.json)
 
-We pasted the timing and camera note into draw2prompt and clicked **Primary Copy**. A fresh Codex session received the original Blender scene, the Mode 0 text and its annotated PNG. We withheld the previous conversation, demo, edit code and geometry JSON.
-
-The video combines an automated recording of the Windows app with playback of the agent’s first Blender render. We kept the animation unchanged. At landing (2.33 s), the projected center of the nose was **1.7 px** from the arrow tip in the 960×540 frame. Only the local image path has been replaced in the published prompt.
+The prompt links both arrows to the fox (`#1`). The agent could see where each arrow started in the PNG and used the notes to animate the tail joints first, then move the whole fox in Blender. At landing (2.33 s), the projected center of the nose was **1.7 px** from the arrow tip in the 960×540 frame.
 
 <details>
 <summary>Mode 0 · English text copied from the app</summary>
@@ -43,7 +53,7 @@ Fox adapted from the Khronos glTF samples · PixelMannen, tomkranis, AsoboStudio
 <details>
 <summary>Photo example · Marking the tail and the landing spot</summary>
 
-**The tail flicks up as the fox dives down into the snow.**
+This short clip shows how to describe the same movement on a still photo for an image or video tool.
 
 Trace the fox once with the lasso (#1). Draw from the tail toward the upper left (#2, `Lift tail`), then from the nose toward the landing spot at the lower right (#3, `Dive into snow`). Keep the camera fixed and ask for powder to fly up on impact.
 
@@ -69,21 +79,66 @@ Photo credit: [NPS / Neal Herbert, *Hunting fox, Hayden Valley*](https://commons
 
 </details>
 
-### Four tasks, four first attempts
+### Four more ways to use draw2prompt
 
-We recorded the Windows app and gave each task to a fresh Codex session. Each received the original file or source code, the Mode 0 text and its annotated PNG. No previous conversation, example result or separate geometry JSON was supplied. The clips pair the recorded steps with the first output from each session.
+<a name="example-en-ui"></a>
 
-| UI development | Demo recording |
-| --- | --- |
-| ![UI development](docs/assets/cases/ui/preview.gif)<br>We moved **Export PNG** below the palette in Orbit, a small curve editor built for these examples. The downloaded PNG matched the canvas byte for byte.<br>[Full video](docs/assets/cases/ui/workflow.mp4) · [Result](docs/assets/cases/ui/result.mp4) · [Prompt](docs/assets/cases/ui/prompt.txt) · [Annotation](docs/assets/cases/ui/annotated.png) | ![Demo recording](docs/assets/cases/demo/preview.gif)<br>The script selected **Knot**, dragged **Twist** to 75%, then clicked **Sunset**. The nine-second recording ends with a two-second hold.<br>[Full video](docs/assets/cases/demo/workflow.mp4) · [Result](docs/assets/cases/demo/result.mp4) · [Prompt](docs/assets/cases/demo/prompt.txt) · [Annotation](docs/assets/cases/demo/annotated.png) |
+#### UI development
 
-| Photo editing | Bug fix |
-| --- | --- |
-| ![Photo editing](docs/assets/cases/photo/preview.gif)<br>The fox moved right, but its center landed at about 65% of the image width. The arrow pointed to 72%. Some grass changed too.<br>[Full video](docs/assets/cases/photo/workflow.mp4) · [Result](docs/assets/cases/photo/result.mp4) · [Prompt](docs/assets/cases/photo/prompt.txt) · [Annotation](docs/assets/cases/photo/annotated.png)<br>[Photo](docs/assets/cases/photo/result.png) · [Image tool request](docs/assets/cases/photo/editor-request.txt) | ![Bug fix](docs/assets/cases/bug/preview.gif)<br>The video compares the original `Movefoxright` with `Move fox right` in a test copy. The same fix is now in the app’s source.<br>[Full video](docs/assets/cases/bug/workflow.mp4) · [Result](docs/assets/cases/bug/result.mp4) · [Prompt](docs/assets/cases/bug/prompt.txt) · [Annotation](docs/assets/cases/bug/annotated.png) |
+“Move the button down” leaves the destination open to interpretation. In Orbit, a curve editor built for these examples, we circled **Export PNG** and drew an arrow to the space below the palette. The note specified a full-width coral button that still downloads a PNG.
 
-The UI task used the text shown in the app preview. The other three used **Primary Copy**. Published prompts use a relative PNG path. For the photo, the agent interpreted the arrow and sent a separate request to the image editor.
+![UI development](docs/assets/cases/ui/preview.gif)
+
+[Full video](docs/assets/cases/ui/workflow.mp4) · [Result](docs/assets/cases/ui/result.mp4) · [Prompt](docs/assets/cases/ui/prompt.txt) · [Annotation](docs/assets/cases/ui/annotated.png)
+
+The agent changed the HTML and CSS. Clicking the relocated button downloaded a PNG that matched the canvas output byte for byte.
+
+<a name="example-en-demo"></a>
+
+#### Demo recording
+
+For a product tour or tutorial, mark the controls in the order you want to use them. In Orbit we marked **① Click Knot → ② Slowly drag Twist to 75% → ③ Click Sunset** and asked for a two-second hold at the end.
+
+![Demo recording](docs/assets/cases/demo/preview.gif)
+
+[Full video](docs/assets/cases/demo/workflow.mp4) · [Result](docs/assets/cases/demo/result.mp4) · [Prompt](docs/assets/cases/demo/prompt.txt) · [Annotation](docs/assets/cases/demo/annotated.png)
+
+We ran the script the agent wrote and recorded the actual clicks and drag. The nine-second clip includes the final two-second hold.
+
+<a name="example-en-photo"></a>
+
+#### Photo editing
+
+To change the composition while keeping the pose, mark which part of the subject should reach the arrow tip. We circled the fox and drew **from its center to the new center**. We asked to keep its size and pose and fill the old spot with snow.
+
+![Photo editing](docs/assets/cases/photo/preview.gif)
+
+[Full video](docs/assets/cases/photo/workflow.mp4) · [Result](docs/assets/cases/photo/result.mp4) · [Prompt](docs/assets/cases/photo/prompt.txt) · [Annotation](docs/assets/cases/photo/annotated.png) · [Photo](docs/assets/cases/photo/result.png) · [Image tool request](docs/assets/cases/photo/editor-request.txt)
+
+The agent interpreted the arrow and sent a request to the image editor. The fox moved right, but its center landed about 65% across the frame. The target was 72%. Some grass changed too.
+
+<a name="example-en-bug"></a>
+
+#### Bug fix
+
+If you know where a bug appears but not which code handles it, circle the affected control. We marked the **global note** field in `draw2prompt` and explained that typing `Move fox right` produced `Movefoxright`.
+
+![Bug fix](docs/assets/cases/bug/preview.gif)
+
+[Full video](docs/assets/cases/bug/workflow.mp4) · [Result](docs/assets/cases/bug/result.mp4) · [Prompt](docs/assets/cases/bug/prompt.txt) · [Annotation](docs/assets/cases/bug/annotated.png)
+
+The agent preserved spaces while typing and trimmed only the ends on export. The video compares identical keystrokes in the original and a patched test copy. The same fix is now in the app’s source.
 
 Photo and bug examples · [NPS / Neal Herbert](NOTICE)
+
+<details>
+<summary>How we tested the five examples</summary>
+
+All five videos pair a recording of automated actions in the Windows app with the first result from a fresh Codex session. Each session received the original file or code, the Mode 0 prompt and its annotated PNG. We supplied no earlier conversation, example result or separate geometry JSON.
+
+The UI example used the text in the app preview. The other four used **Primary Copy**. In the published prompts, only the PNG paths have been changed to relative paths.
+
+</details>
 
 ### Supported Environment
 
@@ -136,19 +191,29 @@ For signing status, macOS Gatekeeper, and Screen Recording permission instructio
 
 ## 中文
 
-在屏幕截图或照片上直接画出**要修改什么以及如何修改**，`draw2prompt` 会将其转换为可直接交给编程代理或 AI 视频/图像生成工具的结构化指令与标注图像。
+“把狐狸往右移一点。”一点是多远？**圈出狐狸，画一支箭头指向你想放置它的位置。** `draw2prompt` 会把这些标记和备注整理成结构化提示词和标注 PNG，供编程智能体使用。
+
+1. 将视频暂停在想修改的时刻，截取这一帧。也可以截取应用窗口或直接打开照片。
+2. 圈出目标，用箭头指明方向或终点。时间和限制条件可以简短地写在备注里，比如“从第 1 秒开始，保持镜头固定”。
+3. 在默认设置（Mode 0，本地编程智能体）下点击**默认复制**，将提示词粘贴给智能体。如果智能体无法打开提示词中的本地路径，请一并附上标注 PNG。还要让它能访问待修改的原始文件或代码。
+
+提示词记录每支箭头关联的目标、方向、长度和备注。标注 PNG 让智能体看到箭头具体从哪里出发、指向哪里。
+
+[动画制作](#example-zh-animation) · [界面开发](#example-zh-ui) · [录制演示](#example-zh-demo) · [照片编辑](#example-zh-photo) · [修复错误](#example-zh-bug)
+
+<a name="example-zh-animation"></a>
 
 ### 用两支箭头标出红狐的动作和落点
 
-将[原视频](docs/assets/fox-original.mp4)暂停在 **1.00 秒**，用 Windows 桌面应用打开这一帧。用套索圈住红狐，第一支箭头标出尾巴上扬的方向，第二支箭头指向鼻尖落地的位置。
+当角色既有**局部动作**，又要**整体移动**时，可以分别用两支箭头表示。这里要让红狐先抬起尾巴，再扑向雪地。
+
+将[原视频](docs/assets/fox-original.mp4)暂停在 **1.00 秒**，截取画面，用套索圈住红狐。从尾巴向左上方画箭头，注明 `Lift tail`（抬起尾巴）。再从鼻尖向落点画箭头，注明 `Pounce — nose here`（扑过去，让鼻尖落在这里）。我们在全局备注中注明“第 1 秒抬尾，然后扑下，扬起雪粉，镜头固定”，并提供原始 Blender 场景。
 
 ![在暂停画面上画两支箭头，复制指令并查看 Blender 首次渲染的结果](docs/assets/fox-workflow.gif)
 
 [操作录像与前后对比](docs/assets/fox-workflow.mp4) · [首次渲染](docs/assets/fox-result.mp4) · [标注画面](docs/assets/fox-frame.png) · [复制的指令](docs/assets/fox-prompt.txt) · [几何数据](docs/assets/fox-geometry.json)
 
-粘贴时间和镜头要求后，点击 **Primary Copy**。新的 Codex 会话收到了原始 Blender 场景、Mode 0 文本及其引用的标注 PNG。我们没有提供之前的对话、演示、修改代码或几何 JSON。
-
-视频将 Windows 应用的自动化操作录像与智能体编写代码后在 Blender 中首次渲染的结果剪辑在一起，动画未再调整。落地时（2.33 秒），鼻子中心在 960×540 画面上的投影与箭头尖端相距 **1.7 像素**。公开的指令只替换了本地图片路径。
+提示词把两支箭头都关联到 1 号目标红狐。智能体从标注 PNG 中看到不同的起点，结合备注，在 Blender 中先调整尾部关节，再移动整只红狐。落地时（2.33 秒），鼻子中心在 960×540 画面上的投影与箭头尖端相距 **1.7 像素**。
 
 <details>
 <summary>Mode 0 · 从应用复制的英文文本</summary>
@@ -173,7 +238,7 @@ drawprompt-format: 1
 <details>
 <summary>照片示例 · 标注尾巴动作和落点</summary>
 
-**尾巴向上扬，红狐向右下方扑进雪里。**
+这段短片演示如何在静态照片上标出同样的动作，生成供图片或视频工具使用的指令。
 
 用套索圈出红狐（#1）。从尾巴向左上方画箭头（#2，`Lift tail`），再从鼻尖向右下方的落点画箭头（#3，`Dive into snow`）。在全局备注中写明固定镜头，落地时扬起雪粉。
 
@@ -199,21 +264,66 @@ drawprompt-format: 1
 
 </details>
 
-### 四个任务，四次首次尝试
+### 另外四种用法
 
-我们录下了 Windows 应用的实际操作，并为每个任务单独开启一个 Codex 会话。每个会话只收到原始文件或源代码、Mode 0 指令及标注 PNG。没有提供先前的对话、示例结果或额外的坐标 JSON。视频将操作录像与各会话的首次结果剪辑在一起。
+<a name="example-zh-ui"></a>
 
-| 界面开发 | 自动录制演示 |
-| --- | --- |
-| ![界面开发](docs/assets/cases/ui/preview.gif)<br>在为演示编写的曲线编辑器 Orbit 中，将 **Export PNG** 移到调色板下方。下载的 PNG 与画布导出的数据逐字节一致。<br>[完整录像](docs/assets/cases/ui/workflow.mp4) · [结果视频](docs/assets/cases/ui/result.mp4) · [指令](docs/assets/cases/ui/prompt.txt) · [标注图](docs/assets/cases/ui/annotated.png) | ![自动录制演示](docs/assets/cases/demo/preview.gif)<br>脚本选择 **Knot**，把 **Twist** 拖到 75%，再点击 **Sunset**。录像长 9 秒，最后停留 2 秒。<br>[完整录像](docs/assets/cases/demo/workflow.mp4) · [结果视频](docs/assets/cases/demo/result.mp4) · [指令](docs/assets/cases/demo/prompt.txt) · [标注图](docs/assets/cases/demo/annotated.png) |
+#### 界面开发
 
-| 照片编辑 | 修复输入错误 |
-| --- | --- |
-| ![照片编辑](docs/assets/cases/photo/preview.gif)<br>红狐向右移动，但其中心约在画面宽度的 65% 处，箭头指向 72% 处。部分草丛也发生了变化。<br>[完整录像](docs/assets/cases/photo/workflow.mp4) · [结果视频](docs/assets/cases/photo/result.mp4) · [指令](docs/assets/cases/photo/prompt.txt) · [标注图](docs/assets/cases/photo/annotated.png)<br>[结果照片](docs/assets/cases/photo/result.png) · [图片编辑请求](docs/assets/cases/photo/editor-request.txt) | ![修复输入错误](docs/assets/cases/bug/preview.gif)<br>视频对比了相同按键下的原版输出 `Movefoxright` 和测试副本输出 `Move fox right`。同一修复已应用到应用源码中。<br>[完整录像](docs/assets/cases/bug/workflow.mp4) · [结果视频](docs/assets/cases/bug/result.mp4) · [指令](docs/assets/cases/bug/prompt.txt) · [标注图](docs/assets/cases/bug/annotated.png) |
+只说“把按钮移到下方”，智能体很难判断是哪个区域的下方。在为演示编写的曲线编辑器 Orbit 中，我们圈出 **Export PNG**，将箭头指向调色板下方的空位。备注要求按钮改成珊瑚色、占满面板宽度，并保留下载功能。
 
-界面任务使用应用预览中的文本，其他三个任务使用 **Primary Copy** 复制的文本。公开的指令将 PNG 路径改为相对路径。照片任务中，智能体解读箭头后向图片编辑工具发送了单独的请求。
+![界面开发](docs/assets/cases/ui/preview.gif)
+
+[完整录像](docs/assets/cases/ui/workflow.mp4) · [结果视频](docs/assets/cases/ui/result.mp4) · [指令](docs/assets/cases/ui/prompt.txt) · [标注图](docs/assets/cases/ui/annotated.png)
+
+智能体修改了 HTML 和 CSS。点击移动后的按钮，下载的 PNG 与画布导出的数据逐字节一致。
+
+<a name="example-zh-demo"></a>
+
+#### 录制演示
+
+制作产品介绍或教程时，可以按操作顺序标记控件。我们在 Orbit 中标出 **① 点击 Knot → ② 将 Twist 缓慢拖到 75% → ③ 点击 Sunset**，并要求最后停留 2 秒。
+
+![自动录制演示](docs/assets/cases/demo/preview.gif)
+
+[完整录像](docs/assets/cases/demo/workflow.mp4) · [结果视频](docs/assets/cases/demo/result.mp4) · [指令](docs/assets/cases/demo/prompt.txt) · [标注图](docs/assets/cases/demo/annotated.png)
+
+我们运行了智能体编写的脚本，录下实际的点击和拖动过程。视频共 9 秒，含末尾停留的 2 秒。
+
+<a name="example-zh-photo"></a>
+
+#### 照片编辑
+
+如果只想调整构图，可以标明主体的哪个部位要移到箭头尖端。我们圈出红狐，**从身体中心画到新的中心位置**，并要求保留姿势和大小，用雪填补原来的位置。
+
+![照片编辑](docs/assets/cases/photo/preview.gif)
+
+[完整录像](docs/assets/cases/photo/workflow.mp4) · [结果视频](docs/assets/cases/photo/result.mp4) · [指令](docs/assets/cases/photo/prompt.txt) · [标注图](docs/assets/cases/photo/annotated.png) · [结果照片](docs/assets/cases/photo/result.png) · [图片编辑请求](docs/assets/cases/photo/editor-request.txt)
+
+智能体根据箭头向图片编辑工具发出请求。红狐向右移动了，但中心约在从左往右 65% 处，目标是 72% 处。部分草丛也发生了变化。
+
+<a name="example-zh-bug"></a>
+
+#### 修复错误
+
+知道哪里出错但不清楚对应的代码时，可以直接圈出出问题的控件。我们标出 `draw2prompt` 的**全局备注**输入框，说明输入 `Move fox right` 后会变成 `Movefoxright`。
+
+![修复输入错误](docs/assets/cases/bug/preview.gif)
+
+[完整录像](docs/assets/cases/bug/workflow.mp4) · [结果视频](docs/assets/cases/bug/result.mp4) · [指令](docs/assets/cases/bug/prompt.txt) · [标注图](docs/assets/cases/bug/annotated.png)
+
+智能体修改了代码，输入时保留空格，导出时才去掉首尾空格。视频对比了原版与测试副本在相同按键下的表现。同一修复已应用到应用源码中。
 
 照片编辑与错误修复示例 · [NPS / Neal Herbert](NOTICE)
+
+<details>
+<summary>五个示例的测试方法</summary>
+
+这五段视频都将 Windows 应用的自动化操作录像与首次结果剪辑在一起。每个任务都使用新的 Codex 会话，只提供原始文件或代码、Mode 0 提示词和标注 PNG。没有提供之前的对话、成品示例或额外的坐标 JSON。
+
+界面开发示例采用应用预览中的原文，其余四个示例采用**默认复制**的输出。公开的提示词只将 PNG 路径改成了相对路径。
+
+</details>
 
 ### 支持环境
 
@@ -266,19 +376,29 @@ npm run dev:desktop
 
 ## 日本語
 
-スクリーンショットや写真の上に**何をどう変えたいか**を直接描くだけで、`draw2prompt` がコーディングエージェントや AI 動画・画像生成ツールに渡せる構造化プロンプトと注釈付き画像を生成します。
+「キツネを少し右に移動して」と頼むとき、どこまでが「少し」でしょうか。**キツネを囲み、移動先まで矢印を引いてみてください。** `draw2prompt` が図形とメモから、コーディングエージェントに渡せる構造化プロンプトと注釈付き PNG を作ります。
+
+1. 動画を編集したい瞬間で止め、そのフレームをキャプチャします。アプリの画面をキャプチャしたり、写真を開いたりすることもできます。
+2. 対象を囲み、矢印で方向や到達点を示します。タイミングや条件は「1 秒後に開始。カメラは固定」のように短く書き添えます。
+3. 初期設定（Mode 0、ローカルのコーディングエージェント）で**標準コピー**を押し、プロンプトをエージェントに貼り付けます。エージェントが文中のパスを開けない場合は注釈付き PNG も添付します。編集対象の元ファイルやコードにもアクセスできるようにしてください。
+
+プロンプトには、矢印がどの対象に結び付くか、向き、長さ、メモが記録されます。PNG を見ると、矢印の始点と終点が画面のどこにあるか分かります。
+
+[アニメーション](#example-ja-animation) · [UI 開発](#example-ja-ui) · [デモ録画](#example-ja-demo) · [写真編集](#example-ja-photo) · [不具合修正](#example-ja-bug)
+
+<a name="example-ja-animation"></a>
 
 ### 2 本の矢印でしっぽの動きと着地点を伝える
 
-[元の動画](docs/assets/fox-original.mp4)を **1.00 秒**で止め、そのフレームを Windows 版アプリで開きます。投げ縄でキツネを囲み、1 本目の矢印でしっぽを上げる方向、2 本目で鼻先の着地点を示します。
+**体の一部の動きと全身の移動**を別々に指定したいときは、矢印を 2 本使います。ここでは、キツネがしっぽを上げてから雪に飛び込みます。
+
+[元の動画](docs/assets/fox-original.mp4)を **1.00 秒**で止めて画面をキャプチャし、投げ縄でキツネを囲みます。しっぽから左上に矢印を引いて `Lift tail`（しっぽを上げる）、鼻先から着地点まで引いて `Pounce — nose here`（ここに鼻先が着くように飛び込む）と書きます。全体メモには「1 秒後にしっぽを上げてから飛び込む。雪しぶきあり。カメラは固定」と書き、元の Blender シーンも渡しました。
 
 ![静止画に矢印を描き、指示をコピーして Blender の初回レンダリングを見る](docs/assets/fox-workflow.gif)
 
 [操作録画と前後の比較](docs/assets/fox-workflow.mp4) · [初回レンダリング](docs/assets/fox-result.mp4) · [注釈付き画像](docs/assets/fox-frame.png) · [コピーした指示](docs/assets/fox-prompt.txt) · [座標データ](docs/assets/fox-geometry.json)
 
-動きのタイミングとカメラの指示を貼り付け、**Primary Copy** を押しました。新しい Codex セッションに渡したのは元の Blender シーン、Mode 0 のテキスト、参照先の注釈付き PNG です。以前の会話やデモ、編集コード、座標 JSON は渡していません。
-
-動画では Windows 版アプリを自動操作した録画に、エージェントがコードを書いて Blender で初めてレンダリングした映像をそのままつなぎました。着地時（2.33 秒）、960×540 の画面に投影した鼻の中心と矢印の先端との距離は **1.7 ピクセル**でした。公開した指示は画像のローカルパスだけを置き換えました。
+プロンプトでは両方の矢印が 1 番のキツネに結び付きます。エージェントは PNG でそれぞれの始点を確認し、メモに従って Blender でしっぽの関節を動かしてから全身を移動させました。着地時（2.33 秒）、960×540 の画面に投影した鼻の中心と矢印の先端との距離は **1.7 ピクセル**でした。
 
 <details>
 <summary>Mode 0 · アプリからコピーした英語の指示</summary>
@@ -303,7 +423,7 @@ Khronos glTF サンプルのキツネを改変 · PixelMannen, tomkranis, AsoboS
 <details>
 <summary>写真の例 · しっぽの動きと着地点を示す</summary>
 
-**しっぽを跳ね上げながら、キツネが右下の雪に飛び込む。**
+この短い動画では、写真に同じ動きを描き込み、画像・動画ツール向けの指示を作る手順を紹介します。
 
 投げ縄でキツネを囲みます（#1）。しっぽから左上へ矢印を引き（#2、`Lift tail`）、鼻先から右下の着地点へもう一本引きます（#3、`Dive into snow`）。全体メモには、カメラを固定して着地時に雪しぶきを上げるように書きます。
 
@@ -329,21 +449,66 @@ Khronos glTF サンプルのキツネを改変 · PixelMannen, tomkranis, AsoboS
 
 </details>
 
-### 4 つの作業と最初の結果
+### そのほかの 4 つの活用例
 
-Windows 版の操作を録画し、作業ごとに新しい Codex セッションを開きました。渡したのは元のファイルまたはソースコード、Mode 0 の指示、注釈付き PNG です。以前の会話、完成例、座標 JSON は渡していません。動画では操作の録画と各セッションの最初の結果をつないでいます。
+<a name="example-ja-ui"></a>
 
-| UI 開発 | デモの自動録画 |
-| --- | --- |
-| ![UI 開発](docs/assets/cases/ui/preview.gif)<br>この例のために作った曲線エディター Orbit で、**Export PNG** をパレットの下に移動しました。ダウンロードした PNG はキャンバスの出力とバイト単位で一致しました。<br>[全編](docs/assets/cases/ui/workflow.mp4) · [結果の動画](docs/assets/cases/ui/result.mp4) · [指示文](docs/assets/cases/ui/prompt.txt) · [注釈画像](docs/assets/cases/ui/annotated.png) | ![デモの自動録画](docs/assets/cases/demo/preview.gif)<br>スクリプトが **Knot** を選び、**Twist** を 75% までドラッグして **Sunset** をクリックしました。録画は 9 秒間で、最後の 2 秒間は結果を表示します。<br>[全編](docs/assets/cases/demo/workflow.mp4) · [結果の動画](docs/assets/cases/demo/result.mp4) · [指示文](docs/assets/cases/demo/prompt.txt) · [注釈画像](docs/assets/cases/demo/annotated.png) |
+#### UI 開発
 
-| 写真編集 | 入力不具合の修正 |
-| --- | --- |
-| ![写真編集](docs/assets/cases/photo/preview.gif)<br>キツネは右に移動しましたが、中心は画面幅の約 65% の位置でした。矢印の先は 72% です。草の形も一部変わりました。<br>[全編](docs/assets/cases/photo/workflow.mp4) · [結果の動画](docs/assets/cases/photo/result.mp4) · [指示文](docs/assets/cases/photo/prompt.txt) · [注釈画像](docs/assets/cases/photo/annotated.png)<br>[編集後の写真](docs/assets/cases/photo/result.png) · [画像編集ツールへの指示](docs/assets/cases/photo/editor-request.txt) | ![入力不具合の修正](docs/assets/cases/bug/preview.gif)<br>動画では同じキー入力で、修正前の `Movefoxright` とテスト用コピーの `Move fox right` を比較しています。同じ修正をアプリのソースコードにも適用しました。<br>[全編](docs/assets/cases/bug/workflow.mp4) · [結果の動画](docs/assets/cases/bug/result.mp4) · [指示文](docs/assets/cases/bug/prompt.txt) · [注釈画像](docs/assets/cases/bug/annotated.png) |
+「ボタンを下に移動して」だけでは、どの領域の下かが曖昧です。作例用の曲線エディター Orbit で **Export PNG** を囲み、パレット下の空きスペースまで矢印を引きました。色はコーラル、幅はパネルいっぱいにし、ダウンロード機能を維持するよう書き添えました。
 
-UI の例にはアプリのプレビューに表示された文を、ほかの 3 例には **Primary Copy** の出力を使いました。公開用に PNG のパスを相対パスにしました。写真の例では、エージェントが矢印を読み取り、画像編集ツールに別途指示を送りました。
+![UI 開発](docs/assets/cases/ui/preview.gif)
+
+[全編](docs/assets/cases/ui/workflow.mp4) · [結果の動画](docs/assets/cases/ui/result.mp4) · [指示文](docs/assets/cases/ui/prompt.txt) · [注釈画像](docs/assets/cases/ui/annotated.png)
+
+エージェントが HTML と CSS を変更しました。移動後のボタンからダウンロードした PNG は、キャンバスの出力とバイト単位で一致しました。
+
+<a name="example-ja-demo"></a>
+
+#### デモ録画
+
+製品紹介やチュートリアルを作るときは、操作する順に画面に印を付けます。Orbit で **① Knot をクリック → ② Twist を 75% までゆっくりドラッグ → ③ Sunset をクリック** と指定し、最後に結果を 2 秒間見せるように頼みました。
+
+![デモの自動録画](docs/assets/cases/demo/preview.gif)
+
+[全編](docs/assets/cases/demo/workflow.mp4) · [結果の動画](docs/assets/cases/demo/result.mp4) · [指示文](docs/assets/cases/demo/prompt.txt) · [注釈画像](docs/assets/cases/demo/annotated.png)
+
+エージェントが書いたスクリプトを実行し、実際のクリックとドラッグを録画しました。最後の 2 秒間を含めて 9 秒の動画です。
+
+<a name="example-ja-photo"></a>
+
+#### 写真編集
+
+ポーズを保ったまま構図を変えるときは、被写体のどの部分を矢印の先に合わせるか示します。キツネを囲み、**体の中心から移動後の中心まで**矢印を引きました。姿勢と大きさを保ち、元の位置は雪で埋めるように指定しました。
+
+![写真編集](docs/assets/cases/photo/preview.gif)
+
+[全編](docs/assets/cases/photo/workflow.mp4) · [結果の動画](docs/assets/cases/photo/result.mp4) · [指示文](docs/assets/cases/photo/prompt.txt) · [注釈画像](docs/assets/cases/photo/annotated.png) · [編集後の写真](docs/assets/cases/photo/result.png) · [画像編集ツールへの指示](docs/assets/cases/photo/editor-request.txt)
+
+エージェントが矢印を読み取り、画像編集ツールに指示を送りました。キツネは右に移動しましたが、中心は左端から画面幅の約 65% の位置でした。目標は 72% で、草の形も一部変わりました。
+
+<a name="example-ja-bug"></a>
+
+#### 不具合修正
+
+不具合が起きる場所は分かっても、どのコードが関係するか分からないときは、該当する入力欄を囲みます。`draw2prompt` の**全体メモ**欄を示し、`Move fox right` と入力すると `Movefoxright` になると書きました。
+
+![入力不具合の修正](docs/assets/cases/bug/preview.gif)
+
+[全編](docs/assets/cases/bug/workflow.mp4) · [結果の動画](docs/assets/cases/bug/result.mp4) · [指示文](docs/assets/cases/bug/prompt.txt) · [注釈画像](docs/assets/cases/bug/annotated.png)
+
+エージェントは入力中の空白を保ち、出力時にだけ前後の空白を取り除くように修正しました。動画では同じキー操作で修正前とテスト用コピーを比較しています。同じ修正をアプリのソースコードにも適用しました。
 
 写真編集と不具合修正の例 · [NPS / Neal Herbert](NOTICE)
+
+<details>
+<summary>5 つの作例の検証方法</summary>
+
+5 本の動画は、Windows 版を自動操作した録画と各作業の最初の結果をつないだものです。作業ごとに新しい Codex セッションを開き、元のファイルまたはコード、Mode 0 のプロンプト、注釈付き PNG を渡しました。以前の会話、完成例、別の座標 JSON は渡していません。
+
+UI 開発の例ではアプリのプレビューに表示された原文を、ほかの 4 例では**標準コピー**の出力を使いました。公開したプロンプトは PNG のパスだけを相対パスに変更しています。
+
+</details>
 
 ### 対応環境
 
@@ -396,19 +561,29 @@ npm run dev:desktop
 
 ## 한국어
 
-화면 캡처나 사진 위에 **무엇을 어떻게 바꿀지** 그리면, `draw2prompt`가 코딩 에이전트나 영상·이미지 생성 도구에 전달할 지시문과 주석 이미지를 만듭니다.
+“여우를 오른쪽으로 조금 옮겨 주세요.” ‘조금’이 정확히 어디까지일까요? **여우를 감싸고 원하는 위치까지 화살표를 그리세요.** `draw2prompt`가 그림과 메모를 바탕으로 코딩 에이전트에 전달할 프롬프트와 주석 PNG를 만듭니다.
+
+1. 영상을 원하는 순간에 멈추고 그 화면을 캡처하세요. 앱 화면을 캡처하거나 사진 파일을 열어도 됩니다.
+2. 바꿀 대상을 동그라미로 표시하고 방향이나 도착점을 화살표로 그리세요. 시점이나 유지할 조건은 “1초 뒤 시작, 카메라 고정”처럼 짧게 적으세요.
+3. 기본 설정(Mode 0, 로컬 코딩 에이전트)에서 **기본 복사**를 누르고 프롬프트를 에이전트의 대화창에 붙여넣으세요. 에이전트가 프롬프트에 적힌 경로를 열 수 없으면 주석 PNG도 첨부하세요. 실제로 수정할 원본 파일이나 코드도 열 수 있어야 합니다.
+
+프롬프트에는 각 화살표가 연결된 대상과 방향, 길이, 메모가 담깁니다. 주석 PNG를 보면 화살표가 화면의 어느 지점에서 시작해 어디서 끝나는지 알 수 있습니다.
+
+[애니메이션](#example-ko-animation) · [UI 개발](#example-ko-ui) · [시연 녹화](#example-ko-demo) · [사진 편집](#example-ko-photo) · [버그 수정](#example-ko-bug)
+
+<a name="example-ko-animation"></a>
 
 ### 화살표 두 개로 꼬리 동작과 착지점 지정하기
 
-[원본 영상](docs/assets/fox-original.mp4)을 **1.00초**에서 멈추고 그 프레임을 Windows 앱에서 엽니다. 라쏘로 여우를 감싼 뒤 첫 화살표로 꼬리를 들어 올릴 방향을, 두 번째 화살표로 코끝이 닿을 지점을 표시합니다.
+애니메이션에서 **꼬리만 움직이는 동작과 여우 전체가 뛰어드는 경로**를 따로 지시하고 싶을 때 쓰는 방법입니다.
+
+[원본 영상](docs/assets/fox-original.mp4)을 **1.00초**에서 멈춰 화면을 캡처합니다. 라쏘로 여우를 한 번 감쌉니다. 꼬리에서 왼쪽 위로 화살표를 그려 `Lift tail`이라고 적고, 코끝에서 착지점까지 두 번째 화살표를 그려 `Pounce — nose here`라고 적습니다. 전체 메모에 “1초에 꼬리를 들고 나서 뛰어들게 해 주세요. 착지할 때 눈가루가 튀고 카메라는 고정되도록 해 주세요”라고 적고 원본 Blender 장면도 전달했습니다.
 
 ![정지 화면에 두 화살표를 그리고 지시문을 복사한 뒤 Blender 첫 렌더 결과를 보는 과정](docs/assets/fox-workflow.gif)
 
 [실제 조작 영상과 전후 비교](docs/assets/fox-workflow.mp4) · [첫 결과 영상](docs/assets/fox-result.mp4) · [주석 이미지](docs/assets/fox-frame.png) · [복사한 지시문](docs/assets/fox-prompt.txt) · [좌표 데이터](docs/assets/fox-geometry.json)
 
-동작 시점과 카메라 지시를 전체 메모에 붙여넣고 **Primary Copy**를 눌렀습니다. 새 Codex 세션에 전달한 자료는 원본 Blender 장면, Mode 0 지시문, 지시문이 가리키는 주석 PNG입니다. 이전 대화와 시연 영상, 편집 코드, 좌표 JSON은 전달하지 않았습니다.
-
-Windows 앱을 자동 조작한 녹화와 코딩 에이전트가 Blender에서 구현한 첫 결과를 이어 붙였습니다. 동작은 다시 손보지 않았습니다. 착지 시점(2.33초)에 960×540 화면에 투영한 코 중심과 화살표 끝의 거리는 **1.7px**이었습니다. 공개한 지시문은 로컬 이미지 경로만 바꿨습니다.
+프롬프트에서 두 화살표는 모두 여우(`#1`)에 연결됩니다. 에이전트는 PNG에서 각각의 시작점을 보고, 메모에 따라 Blender에서 꼬리 관절을 먼저 움직인 뒤 몸 전체를 이동시켰습니다. 착지 시점(2.33초)에 960×540 화면에 투영한 코 중심과 화살표 끝의 거리는 **1.7px**이었습니다.
 
 <details>
 <summary>Mode 0 · 앱에서 복사한 영어 지시문</summary>
@@ -433,7 +608,7 @@ Khronos glTF 샘플 여우 모델 수정 · PixelMannen, tomkranis, AsoboStudio,
 <details>
 <summary>사진 예시 · 꼬리 동작과 착지점 표시하기</summary>
 
-**여우가 꼬리를 치켜들며 오른쪽 아래 눈밭에 뛰어듭니다.**
+이 짧은 영상은 사진 한 장에 같은 동작을 표시해 이미지·영상 도구에 쓸 지시문을 만드는 과정을 보여줍니다.
 
 라쏘로 여우를 한 번만 감쌉니다(#1). 꼬리 끝에서 왼쪽 위로 화살표를 그려 `Lift tail`(#2), 코끝에서 오른쪽 아래 착지점까지 그려 `Dive into snow`(#3)라고 적습니다. 전체 메모에는 카메라를 고정하고 착지할 때 눈가루가 튀도록 요청합니다.
 
@@ -459,21 +634,66 @@ Khronos glTF 샘플 여우 모델 수정 · PixelMannen, tomkranis, AsoboStudio,
 
 </details>
 
-### 네 가지 작업의 첫 결과
+### 다른 네 가지 활용 사례
 
-Windows 앱을 자동 조작해 녹화하고 작업마다 새 Codex 세션을 열었습니다. 각 세션에 전달한 자료는 원본 파일이나 소스 코드, Mode 0 지시문, 주석 PNG입니다. 이전 대화, 완성 예시, 별도 좌표 JSON은 전달하지 않았습니다. 영상은 앱 조작 녹화와 각 세션의 첫 결과를 이어 붙였습니다.
+<a name="example-ko-ui"></a>
 
-| UI 개발 | 시연 자동 녹화 |
-| --- | --- |
-| ![UI 개발](docs/assets/cases/ui/preview.gif)<br>예제용으로 만든 곡선 편집기 Orbit에서 **Export PNG** 버튼을 팔레트 아래로 옮겼습니다. 내려받은 PNG는 캔버스 출력과 바이트 단위로 일치했습니다.<br>[전체 영상](docs/assets/cases/ui/workflow.mp4) · [결과 영상](docs/assets/cases/ui/result.mp4) · [지시문](docs/assets/cases/ui/prompt.txt) · [주석 PNG](docs/assets/cases/ui/annotated.png) | ![시연 자동 녹화](docs/assets/cases/demo/preview.gif)<br>스크립트가 **Knot**을 선택하고 **Twist**를 75%까지 드래그한 뒤 **Sunset**을 눌렀습니다. 9초 녹화의 마지막 2초는 결과 화면입니다.<br>[전체 영상](docs/assets/cases/demo/workflow.mp4) · [결과 영상](docs/assets/cases/demo/result.mp4) · [지시문](docs/assets/cases/demo/prompt.txt) · [주석 PNG](docs/assets/cases/demo/annotated.png) |
+#### UI 개발
 
-| 사진 편집 | 입력 버그 수정 |
-| --- | --- |
-| ![사진 편집](docs/assets/cases/photo/preview.gif)<br>여우가 오른쪽으로 이동했지만 중심은 화면 너비의 약 65% 지점에 멈췄습니다. 화살표 끝은 72% 지점이었고 주변 풀도 일부 달라졌습니다.<br>[전체 영상](docs/assets/cases/photo/workflow.mp4) · [결과 영상](docs/assets/cases/photo/result.mp4) · [지시문](docs/assets/cases/photo/prompt.txt) · [주석 PNG](docs/assets/cases/photo/annotated.png)<br>[편집 사진](docs/assets/cases/photo/result.png) · [이미지 도구에 보낸 요청](docs/assets/cases/photo/editor-request.txt) | ![입력 버그 수정](docs/assets/cases/bug/preview.gif)<br>영상은 같은 키를 입력한 원본의 `Movefoxright`와 테스트 복사본의 `Move fox right`를 비교합니다. 같은 수정을 앱 소스 코드에도 적용했습니다.<br>[전체 영상](docs/assets/cases/bug/workflow.mp4) · [결과 영상](docs/assets/cases/bug/result.mp4) · [지시문](docs/assets/cases/bug/prompt.txt) · [주석 PNG](docs/assets/cases/bug/annotated.png) |
+“버튼을 아래로 옮겨 주세요”라고 하면 어느 영역의 아래인지 모호합니다. 예제용 곡선 편집기 Orbit에서 **Export PNG** 버튼을 감싸고 팔레트 아래의 빈자리까지 화살표를 그렸습니다. 메모에는 “산호색, 패널 너비에 맞춤, 다운로드 기능 유지”라고 적었습니다.
 
-UI 사례에는 앱 미리보기 원문을, 나머지 세 사례에는 **Primary Copy** 출력을 썼습니다. 공개용 지시문의 PNG 경로는 상대 경로로 바꿨습니다. 사진은 에이전트가 화살표를 해석해 이미지 편집 도구에 별도로 요청했습니다.
+![UI 개발](docs/assets/cases/ui/preview.gif)
 
-사진 편집과 버그 수정 사례 · [NPS / Neal Herbert](NOTICE)
+[전체 영상](docs/assets/cases/ui/workflow.mp4) · [결과 영상](docs/assets/cases/ui/result.mp4) · [지시문](docs/assets/cases/ui/prompt.txt) · [주석 PNG](docs/assets/cases/ui/annotated.png)
+
+에이전트가 HTML과 CSS를 수정했습니다. 옮긴 버튼을 눌러 내려받은 PNG는 캔버스 출력과 바이트 단위로 일치했습니다.
+
+<a name="example-ko-demo"></a>
+
+#### 시연 녹화
+
+제품 소개나 사용법 영상을 만들 때는 조작할 순서대로 화면에 표시하세요. Orbit에서 **① Knot 클릭 → ② Twist를 75%까지 천천히 드래그 → ③ Sunset 클릭**을 지정하고 마지막 화면을 2초간 보여 달라고 적었습니다.
+
+![시연 자동 녹화](docs/assets/cases/demo/preview.gif)
+
+[전체 영상](docs/assets/cases/demo/workflow.mp4) · [결과 영상](docs/assets/cases/demo/result.mp4) · [지시문](docs/assets/cases/demo/prompt.txt) · [주석 PNG](docs/assets/cases/demo/annotated.png)
+
+에이전트가 작성한 스크립트를 실행해 실제 클릭과 드래그를 녹화했습니다. 결과 영상은 마지막 2초를 포함해 9초입니다.
+
+<a name="example-ko-photo"></a>
+
+#### 사진 편집
+
+사진의 구도만 바꾸고 싶다면 피사체의 어느 부분을 기준으로 옮길지 표시하세요. 여우를 감싸고 **몸 중심에서 새 중심 위치까지** 화살표를 그린 뒤, 자세와 크기를 유지하고 빈자리는 눈으로 채워 달라고 적었습니다.
+
+![사진 편집](docs/assets/cases/photo/preview.gif)
+
+[전체 영상](docs/assets/cases/photo/workflow.mp4) · [결과 영상](docs/assets/cases/photo/result.mp4) · [지시문](docs/assets/cases/photo/prompt.txt) · [주석 PNG](docs/assets/cases/photo/annotated.png) · [편집 사진](docs/assets/cases/photo/result.png) · [이미지 도구에 보낸 요청](docs/assets/cases/photo/editor-request.txt)
+
+에이전트가 화살표를 해석해 이미지 편집 도구에 요청했습니다. 여우는 오른쪽으로 이동했지만 중심은 화면 왼쪽에서 약 65% 지점에 놓였습니다. 목표는 72%였고 주변 풀도 일부 달라졌습니다.
+
+<a name="example-ko-bug"></a>
+
+#### 버그 수정
+
+문제가 생긴 입력칸을 코드에서 찾기 어려울 때는 화면에서 바로 짚으세요. `draw2prompt`의 **전체 메모** 칸을 감싸고 `Move fox right`를 입력하면 `Movefoxright`가 된다고 적었습니다.
+
+![입력 버그 수정](docs/assets/cases/bug/preview.gif)
+
+[전체 영상](docs/assets/cases/bug/workflow.mp4) · [결과 영상](docs/assets/cases/bug/result.mp4) · [지시문](docs/assets/cases/bug/prompt.txt) · [주석 PNG](docs/assets/cases/bug/annotated.png)
+
+에이전트가 입력 중 공백을 보존하고 내보낼 때만 양끝을 정리하도록 수정했습니다. 영상에서 같은 키를 입력한 원본과 테스트 복사본을 비교할 수 있습니다. 같은 수정을 앱 소스 코드에도 적용했습니다.
+
+사진 편집과 버그 수정 영상에 사용한 사진 · [NPS / Neal Herbert](NOTICE)
+
+<details>
+<summary>다섯 사례를 검증한 방법</summary>
+
+다섯 영상은 Windows 앱을 자동 조작한 녹화와 작업별 첫 결과를 이어 붙였습니다. 작업마다 이전 대화가 없는 새 Codex 세션에 원본 파일이나 코드, Mode 0 프롬프트, 주석 PNG를 전달했습니다. 완성 예시와 별도 좌표 JSON은 주지 않았습니다.
+
+UI 개발에는 앱 미리보기 원문을, 나머지 네 사례에는 **기본 복사** 출력을 썼습니다. 공개한 프롬프트에서는 주석 PNG 경로만 상대 경로로 바꿨습니다.
+
+</details>
 
 ### 지원 환경
 
