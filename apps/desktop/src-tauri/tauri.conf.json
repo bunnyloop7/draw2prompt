@@ -1,0 +1,45 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "draw2prompt",
+  "version": "1.0.0",
+  "identifier": "io.github.bunnyloop7.draw2prompt",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "main",
+        "title": "draw2prompt",
+        "width": 1180,
+        "height": 780,
+        "visible": true,
+        "resizable": true
+      },
+      {
+        "label": "overlay",
+        "title": "draw2prompt-overlay",
+        "width": 1280,
+        "height": 720,
+        "visible": false,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' blob: data: http://drawframe.localhost drawframe://localhost; style-src 'self' 'unsafe-inline'; connect-src 'self' http://drawframe.localhost drawframe://localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "copyright": "Copyright 2026 bunnyloop7 (https://github.com/bunnyloop7)",
+    "license": "Apache-2.0"
+  }
+}

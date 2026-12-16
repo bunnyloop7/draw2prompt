@@ -9,11 +9,12 @@
     "apps/*"
   ],
   "scripts": {
-    "typecheck": "npm --workspace @draw2prompt/core run typecheck && npm --workspace @draw2prompt/browser-harness run typecheck",
+    "typecheck": "npm --workspace @draw2prompt/core run typecheck && npm --workspace @draw2prompt/browser-harness run typecheck && npm --workspace @draw2prompt/desktop run typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
-    "build": "npm --workspace @draw2prompt/core run build && npm --workspace @draw2prompt/browser-harness run build",
+    "build": "npm --workspace @draw2prompt/core run build && npm --workspace @draw2prompt/browser-harness run build && npm --workspace @draw2prompt/desktop run build",
     "dev:harness": "npm --workspace @draw2prompt/browser-harness run dev",
+    "dev:desktop": "npm --workspace @draw2prompt/desktop run tauri -- dev",
     "ci:check": "node scripts/ci/check-repo.mjs"
   },
   "devDependencies": {
