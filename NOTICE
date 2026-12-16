@@ -18,3 +18,20 @@ Original JPEG SHA-256: e5c08194d93781398d8d61f2d4c1c3796dde01d9c50c791052be97942
 Public Domain Mark 1.0 (U.S. Government work). No claim to original U.S. Government works.
 https://www.nps.gov/aboutus/disclaimer.htm
 The photograph was resized and annotated in a draw2prompt demonstration.
+
+Animated README demo (docs/assets/fox-*):
+Fox from the Khronos glTF Sample Assets, retrieved 2026-12-16.
+https://github.com/KhronosGroup/glTF-Sample-Assets/tree/4995a638c96dbc94376d3d6164e70fee3ac7f7a2/Models/Fox
+Fox.glb SHA-256: d97044e701822bac5a62696459b27d7b375aada5de8574ed4362edbba94771f7
+Model by PixelMannen (2014, CC0 1.0).
+https://opengameart.org/content/fox-and-shiba
+https://creativecommons.org/publicdomain/zero/1.0/
+Rig and animation by tomkranis (2014, CC BY 4.0).
+https://sketchfab.com/3d-models/low-poly-fox-by-pixelmannen-animated-371dea88d7e04a76af5763f2a36866bc
+glTF conversion by AsoboStudio and scurest (2017, CC BY 4.0).
+https://github.com/KhronosGroup/glTF-Sample-Models/pull/150#issuecomment-406300118
+The adapted fox retains the Creative Commons Attribution 4.0 license.
+https://creativecommons.org/licenses/by/4.0/
+The scene uses the Survey animation with new facial details, materials,
+lighting and scenery. The edited clip adds a tail lift, a pounce and snow
+particles. Both clips were rendered in Blender 5.3.1 for this demonstration.

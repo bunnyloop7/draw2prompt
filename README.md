@@ -8,7 +8,32 @@
 
 Draw **what to change and how** directly on a screenshot or photo, and `draw2prompt` turns your annotations into structured instructions and an annotated image ready for coding agents or AI video/image generation tools.
 
-### One fox, two movements
+### Turn a glance into a pounce
+
+Pause the original clip at **1.00 s**. Lasso the fox once. Draw from its tail up and left for `Lift tail`, then from its nose to the landing spot for `Pounce here`.
+
+![Original animation, two arrows on the paused frame, the resulting prompt and the fox pouncing into snow](docs/assets/fox-workflow.gif)
+
+[Full demo and comparison · 20s](docs/assets/fox-workflow.mp4) · [Original](docs/assets/fox-original.mp4) · [Edited clip](docs/assets/fox-result.mp4) · [Annotated frame](docs/assets/fox-frame.png) · [Geometry](docs/assets/fox-geometry.json)
+
+Both arrows refer to the same fox. draw2prompt generated the instructions below from the captured frame. A coding agent used them and the arrow coordinates to animate the tail joints and move the whole fox in Blender. The camera stays fixed. The last shot compares the two renders in sync.
+
+<details>
+<summary>Mode 0 · Local Coding Agent · selected output</summary>
+
+```text
+- 1) [target / lasso] region: center (17.4%, 39.2%, 36.7%x38.0%) | memo: "Red fox"
+- 2) [subject motion / arrow] from #1 up-left (245.72deg, 17.0% of diagonal) | memo: "Lift tail"
+- 3) [subject motion / arrow] from #1 down-right (27.45deg, 22.6% of diagonal) | memo: "Pounce here"
+[Global Note] At 1s, lift tail, then pounce. Snow spray. Fixed camera.
+```
+
+</details>
+
+Fox adapted from the Khronos glTF samples · PixelMannen, tomkranis, AsoboStudio, scurest · [Credits and licenses](NOTICE)
+
+<details>
+<summary>Photo example · How to move the fox without changing its pose</summary>
 
 **The tail flicks up as the fox dives down into the snow.**
 
@@ -33,6 +58,8 @@ Both arrows link to #1. The notes distinguish a change in pose from a change in 
 </details>
 
 Photo credit: [NPS / Neal Herbert, *Hunting fox, Hayden Valley*](https://commons.wikimedia.org/wiki/File:Hunting_fox%2C_Hayden_Valley_%2832953742594%29.jpg) · [License & Terms](NOTICE)
+
+</details>
 
 ### Supported Environment
 
@@ -87,7 +114,32 @@ For signing status, macOS Gatekeeper, and Screen Recording permission instructio
 
 在屏幕截图或照片上直接画出**要修改什么以及如何修改**，`draw2prompt` 会将其转换为可直接交给编程代理或 AI 视频/图像生成工具的结构化指令与标注图像。
 
-### 一只红狐，两个动作
+### 让四处张望的红狐扑进雪里
+
+在原视频的 **1.00 秒**处暂停并截取画面。用套索圈住红狐，从尾巴向左上方画一支箭头，注明 `Lift tail`（抬起尾巴）。再从鼻尖向落点画一支箭头，注明 `Pounce here`（扑到这里）。
+
+![原视频、暂停画面上的两个箭头、生成的指令和红狐扑入雪地的结果](docs/assets/fox-workflow.gif)
+
+[完整演示与对比 · 20 秒](docs/assets/fox-workflow.mp4) · [原视频](docs/assets/fox-original.mp4) · [修改后的视频](docs/assets/fox-result.mp4) · [标注画面](docs/assets/fox-frame.png) · [几何数据](docs/assets/fox-geometry.json)
+
+两个箭头都关联到同一只红狐。draw2prompt 根据截图生成下方指令。编程智能体结合指令和箭头坐标，在 Blender 中调整尾部关节和整只红狐的运动轨迹。镜头固定，片尾同步对比修改前后的画面。
+
+<details>
+<summary>Mode 0 · 本地编程智能体 · 输出节选（保留英文备注）</summary>
+
+```text
+- 1) [目标区域 / 套索] 位置：中央 (17.4%, 39.2%, 36.7%×38.0%) · 备注："Red fox"
+- 2) [主体移动 / 箭头] 从 #1 出发向左上（245.72°，占对角线 17.0%） · 备注："Lift tail"
+- 3) [主体移动 / 箭头] 从 #1 出发向右下（27.45°，占对角线 22.6%） · 备注："Pounce here"
+[全局备注] At 1s, lift tail, then pounce. Snow spray. Fixed camera.
+```
+
+</details>
+
+红狐改编自 Khronos glTF 示例 · PixelMannen, tomkranis, AsoboStudio, scurest · [署名与许可](NOTICE)
+
+<details>
+<summary>照片示例 · 保持姿势不变，只调整位置</summary>
 
 **尾巴向上扬，红狐向右下方扑进雪里。**
 
@@ -112,6 +164,8 @@ For signing status, macOS Gatekeeper, and Screen Recording permission instructio
 </details>
 
 照片来源：[NPS / Neal Herbert, *Hunting fox, Hayden Valley*](https://commons.wikimedia.org/wiki/File:Hunting_fox%2C_Hayden_Valley_%2832953742594%29.jpg) · [使用条款](NOTICE)
+
+</details>
 
 ### 支持环境
 
@@ -166,7 +220,32 @@ npm run dev:desktop
 
 スクリーンショットや写真の上に**何をどう変えたいか**を直接描くだけで、`draw2prompt` がコーディングエージェントや AI 動画・画像生成ツールに渡せる構造化プロンプトと注釈付き画像を生成します。
 
-### キツネのしっぽと着地点を別々に指定する
+### 周囲を見回すキツネを雪に飛び込ませる
+
+元の動画を **1.00 秒**で止め、画面をキャプチャします。投げ縄でキツネを囲み、しっぽから左上へ `Lift tail`（しっぽを上げる）、鼻先から着地点へ `Pounce here`（ここに飛び込む）と矢印を引きます。
+
+![元の動画、静止画に描いた二本の矢印、生成された指示、雪に飛び込むキツネ](docs/assets/fox-workflow.gif)
+
+[操作と比較の動画 · 20秒](docs/assets/fox-workflow.mp4) · [元の動画](docs/assets/fox-original.mp4) · [編集後の動画](docs/assets/fox-result.mp4) · [注釈付き画像](docs/assets/fox-frame.png) · [座標データ](docs/assets/fox-geometry.json)
+
+二本の矢印は同じキツネにリンクされています。draw2prompt がキャプチャ画像から生成した指示と矢印の座標を使い、コーディングエージェントが Blender でしっぽの関節と全身の移動経路を調整しました。カメラは固定し、最後に編集前後を同期再生します。
+
+<details>
+<summary>Mode 0 · ローカルコーディングエージェント · 出力の抜粋（メモは英語のまま）</summary>
+
+```text
+- 1) [対象指定 / 投げ縄] 位置: 中央 (17.4%, 39.2%, 36.7%×38.0%) ・メモ: "Red fox"
+- 2) [被写体移動 / 矢印] #1から左上方向（245.72°、対角線比 17.0%）を指示 ・メモ: "Lift tail"
+- 3) [被写体移動 / 矢印] #1から右下方向（27.45°、対角線比 22.6%）を指示 ・メモ: "Pounce here"
+[全体メモ] At 1s, lift tail, then pounce. Snow spray. Fixed camera.
+```
+
+</details>
+
+Khronos glTF サンプルのキツネを改変 · PixelMannen, tomkranis, AsoboStudio, scurest · [クレジットとライセンス](NOTICE)
+
+<details>
+<summary>写真の例 · 姿勢を保ったまま位置だけを変更する</summary>
 
 **しっぽを跳ね上げながら、キツネが右下の雪に飛び込む。**
 
@@ -191,6 +270,8 @@ npm run dev:desktop
 </details>
 
 写真提供：[NPS / Neal Herbert, *Hunting fox, Hayden Valley*](https://commons.wikimedia.org/wiki/File:Hunting_fox%2C_Hayden_Valley_%2832953742594%29.jpg) · [利用条件](NOTICE)
+
+</details>
 
 ### 対応環境
 
@@ -245,7 +326,32 @@ npm run dev:desktop
 
 화면 캡처나 사진 위에 **무엇을 어떻게 바꿀지** 그리면, `draw2prompt`가 코딩 에이전트나 영상·이미지 생성 도구에 전달할 지시문과 주석 이미지를 만듭니다.
 
-### 꼬리 동작과 착지 위치를 따로 그리기
+### 주위를 살피던 여우가 눈밭으로 뛰어들게 하기
+
+원본 영상을 **1.00초**에서 멈추고 화면을 캡처합니다. 라쏘로 여우를 한 번 감싼 뒤 꼬리에서 왼쪽 위로 화살표를 그려 `Lift tail`(꼬리 들기), 코끝에서 착지점까지 그려 `Pounce here`(여기로 뛰어들기)라고 적습니다.
+
+![원본 재생부터 정지 화면의 화살표 두 개, 생성된 지시문, 여우가 눈밭에 뛰어드는 결과까지](docs/assets/fox-workflow.gif)
+
+[전체 시연과 전후 비교 · 20초](docs/assets/fox-workflow.mp4) · [원본 영상](docs/assets/fox-original.mp4) · [수정 영상](docs/assets/fox-result.mp4) · [주석 화면](docs/assets/fox-frame.png) · [좌표 데이터](docs/assets/fox-geometry.json)
+
+두 화살표는 같은 여우를 가리킵니다. draw2prompt가 캡처 화면에서 아래 지시문을 만들고, 코딩 에이전트가 지시문과 화살표 좌표를 바탕으로 Blender에서 꼬리 관절과 몸 전체의 이동 경로를 조정했습니다. 카메라는 고정했고, 영상 마지막에는 원본과 수정본을 같은 시점에 재생합니다.
+
+<details>
+<summary>Mode 0 · 로컬 코딩 에이전트 출력 일부 (입력한 영어 메모 유지)</summary>
+
+```text
+- 1) [대상 지정 / 라쏘] 위치: 중앙 (17.4%, 39.2%, 36.7%×38.0%) · 메모: "Red fox"
+- 2) [피사체 이동 / 화살표] 1번 대상에서 왼쪽 위(245.72°, 대각선 대비 17.0%) 지시 · 메모: "Lift tail"
+- 3) [피사체 이동 / 화살표] 1번 대상에서 오른쪽 아래(27.45°, 대각선 대비 22.6%) 지시 · 메모: "Pounce here"
+[전체 메모] At 1s, lift tail, then pounce. Snow spray. Fixed camera.
+```
+
+</details>
+
+Khronos glTF 샘플 여우 모델 수정 · PixelMannen, tomkranis, AsoboStudio, scurest · [제작자와 이용 조건](NOTICE)
+
+<details>
+<summary>사진 예시 · 자세를 유지하면서 위치만 바꾸기</summary>
 
 **여우가 꼬리를 치켜들며 오른쪽 아래 눈밭에 뛰어듭니다.**
 
@@ -270,6 +376,8 @@ npm run dev:desktop
 </details>
 
 사진 제공 [NPS / Neal Herbert, *Hunting fox, Hayden Valley*](https://commons.wikimedia.org/wiki/File:Hunting_fox%2C_Hayden_Valley_%2832953742594%29.jpg) · [이용 조건](NOTICE)
+
+</details>
 
 ### 지원 환경
 
