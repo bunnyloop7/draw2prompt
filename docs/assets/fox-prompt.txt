@@ -1,0 +1,10 @@
+drawprompt-format: 1
+[Language] en
+[Reference Image] fox-frame.png
+[Task] Interpret the visual edit intent from the annotated image and observed geometry below. Confirm any ambiguous or conflicting details before acting.
+[Observed Geometry]
+- 1) [target / lasso] region: center (17.3%, 38.9%, 36.7%x38.0%) | memo: "Red fox"
+- 2) [subject motion / arrow] from #1 up-left (245.72deg, 17.0% of diagonal) | memo: "Lift tail"
+- 3) [subject motion / arrow] from #1 down-right (30.83deg, 19.9% of diagonal) | memo: "Pounce — nose here"
+[Global Note] At 1s, lift tail, then pounce. Snow spray. Fixed camera.
+[Execution Policy] Always confirm when target or action is ambiguous/conflicting, and operate strictly within the host agent's existing approval policy.
