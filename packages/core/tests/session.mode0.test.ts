@@ -4,17 +4,22 @@ import {
   addStrokeShape,
   createCanvasSession,
   cycleShapeKind,
+  DEFAULT_LANGUAGE,
   deleteSelectedItem,
   ERROR_CATALOG,
   exportSessionGeometry,
   formatMode0Output,
+  getUiMessages,
   isImeComposing,
+  LANGUAGE_OPTIONS,
   maskSensitiveText,
   redoSession,
   resolveShortcutCommand,
   setGlobalMemo,
   setManualShapeLinks,
+  SUPPORTED_LANGUAGES,
   toWslPath,
+  UI_MESSAGES,
   undoSession,
   updateShapeMemo,
   updateShapeSemantic,
@@ -217,14 +222,78 @@ describe("Mode 0 prompt formatting, security masking, and error catalog", () => 
     expect(masked).toContain("***REDACTED***");
   });
 
-  it("contains complete ko and en entries for every ErrorCode", () => {
+  it("defaults Mode 0 output to English and formats en, zh, ja, ko cleanly", () => {
+    let s = createCanvasSession("cap_fmt_i18n", {
+      source: "screen",
+      width_px: 1920,
+      height_px: 1080,
+      crop_px: [0, 0, 1920, 1080],
+      scale_factor: 1
+    });
+    s = addStrokeShape(s, makeLine(200, 400, 800, 400));
+    s = setGlobalMemo(s, "Keep camera steady");
+    s = addRedactionBox(s, [10, 10, 200, 60]);
+
+    const doc = exportSessionGeometry(s);
+
+    // Default language (omitted) is English
+    const defaultOut = formatMode0Output(doc, {
+      profile: "local_cli_agent",
+      imagePath: "C:\\tmp\\cap_fmt_i18n.png"
+    });
+    expect(DEFAULT_LANGUAGE).toBe("en");
+    expect(defaultOut).toContain("[Language] en");
+    expect(defaultOut).toContain("[Reference Image]");
+    expect(defaultOut).toContain("[Observed Geometry]");
+    expect(defaultOut).toContain("[Needs Confirmation]");
+
+    // Chinese (zh)
+    const zhOut = formatMode0Output(doc, {
+      profile: "video_image_tool",
+      language: "zh"
+    });
+    expect(zhOut).toContain("[语言] zh");
+    expect(zhOut).toContain("[任务请求]");
+    expect(zhOut).toContain("[观测信息]");
+    expect(zhOut).toContain("[全局备注] Keep camera steady");
+    expect(zhOut).toContain("[遮挡区域]");
+    expect(zhOut).toContain("[需要确认]");
+    expect(zhOut).toContain("[执行条件]");
+
+    // Japanese (ja)
+    const jaOut = formatMode0Output(doc, {
+      profile: "video_image_tool",
+      language: "ja"
+    });
+    expect(jaOut).toContain("[言語] ja");
+    expect(jaOut).toContain("[作業依頼]");
+    expect(jaOut).toContain("[観測情報]");
+    expect(jaOut).toContain("[全体メモ] Keep camera steady");
+    expect(jaOut).toContain("[マスク領域]");
+    expect(jaOut).toContain("[要確認]");
+    expect(jaOut).toContain("[実行条件]");
+  });
+
+  it("contains complete en, zh, ja, ko entries for every ErrorCode and UI dictionary", () => {
+    expect(SUPPORTED_LANGUAGES).toEqual(["en", "zh", "ja", "ko"]);
+    expect(LANGUAGE_OPTIONS.map((o) => o.code)).toEqual(["en", "zh", "ja", "ko"]);
+
     const codes = Object.keys(ERROR_CATALOG) as ErrorCode[];
     expect(codes.length).toBeGreaterThanOrEqual(15);
     for (const code of codes) {
-      expect(ERROR_CATALOG[code].ko.cause.length).toBeGreaterThan(5);
-      expect(ERROR_CATALOG[code].ko.nextAction.length).toBeGreaterThan(5);
-      expect(ERROR_CATALOG[code].en.cause.length).toBeGreaterThan(5);
-      expect(ERROR_CATALOG[code].en.nextAction.length).toBeGreaterThan(5);
+      for (const lang of SUPPORTED_LANGUAGES) {
+        expect(ERROR_CATALOG[code][lang].cause.length).toBeGreaterThan(4);
+        expect(ERROR_CATALOG[code][lang].nextAction.length).toBeGreaterThan(4);
+      }
     }
+
+    for (const lang of SUPPORTED_LANGUAGES) {
+      const ui = UI_MESSAGES[lang];
+      expect(ui.statusMode0Offline.length).toBeGreaterThan(3);
+      expect(ui.copyPrimaryBtn.length).toBeGreaterThan(3);
+      expect(ui.shapeKinds.arrow.length).toBeGreaterThan(0);
+      expect(ui.semanticButtons.target.length).toBeGreaterThan(0);
+    }
+    expect(getUiMessages(undefined)).toBe(UI_MESSAGES.en);
   });
 });

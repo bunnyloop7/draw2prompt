@@ -49,7 +49,7 @@ export interface SettingsV1Dto {
   global_shortcut: string;
   active_profile: "local_cli_agent" | "gui_web_vlm" | "video_image_tool";
   active_host: "codex" | "claude_code" | "antigravity" | "opencode" | "kiro" | "generic";
-  output_language: "ko" | "en";
+  output_language: "en" | "zh" | "ja" | "ko";
   skill_installed_by_host: Record<string, boolean>;
   render_memo_labels_on_image: boolean;
   wsl_path_conversion: boolean;

@@ -8,3 +8,4 @@ export * from "./commands/session.js";
 export * from "./renderer/canvas.js";
 export * from "./prompt/mode0.js";
 export * from "./errors/catalog.js";
+export * from "./i18n/ui.js";

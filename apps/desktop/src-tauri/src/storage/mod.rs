@@ -44,8 +44,10 @@ pub enum AgentHostId {
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../../src/types/generated/")]
 pub enum OutputLanguage {
-    Ko,
     En,
+    Zh,
+    Ja,
+    Ko,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -210,7 +212,7 @@ impl Default for SettingsV1 {
             global_shortcut: default_shortcut,
             active_profile: OutputProfileId::LocalCliAgent,
             active_host: AgentHostId::Codex,
-            output_language: OutputLanguage::Ko,
+            output_language: OutputLanguage::En,
             skill_installed_by_host: HashMap::new(),
             render_memo_labels_on_image: true,
             wsl_path_conversion: false,
@@ -449,13 +451,28 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("draw2prompt_test_{}", uuid::Uuid::new_v4()));
         let file = dir.join("settings.json");
         let mut settings = SettingsV1::default();
+        assert_eq!(settings.output_language, OutputLanguage::En);
         settings.last_capture_mode = CaptureRegionMode::Window;
+        settings.output_language = OutputLanguage::Ja;
         settings.edge_snap_strength_pct = 75;
 
         save_settings_atomic(&file, &settings).unwrap();
         let loaded = load_settings(&file).unwrap();
         assert_eq!(loaded.last_capture_mode, CaptureRegionMode::Window);
+        assert_eq!(loaded.output_language, OutputLanguage::Ja);
         assert_eq!(loaded.edge_snap_strength_pct, 75);
+
+        for (lang, expected) in [
+            (OutputLanguage::En, "\"en\""),
+            (OutputLanguage::Zh, "\"zh\""),
+            (OutputLanguage::Ja, "\"ja\""),
+            (OutputLanguage::Ko, "\"ko\""),
+        ] {
+            let serialized = serde_json::to_string(&lang).unwrap();
+            assert_eq!(serialized, expected);
+            let roundtrip: OutputLanguage = serde_json::from_str(&serialized).unwrap();
+            assert_eq!(roundtrip, lang);
+        }
 
         let _ = fs::remove_dir_all(&dir);
     }

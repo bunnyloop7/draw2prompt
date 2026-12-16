@@ -3,10 +3,13 @@ import {
   addStrokeShape,
   createCanvasSession,
   cycleShapeKind,
+  DEFAULT_LANGUAGE,
   deleteSelectedItem,
   exportSessionGeometry,
   formatMode0Output,
+  getUiMessages,
   isImeComposing,
+  normalizeLanguage,
   redoSession,
   renderAnnotations,
   resolveShortcutCommand,
@@ -28,30 +31,55 @@ import {
 } from "@draw2prompt/core";
 
 const STORAGE_CAPTURE_MODE_KEY = "draw2prompt.lastCaptureMode";
+const STORAGE_LANGUAGE_KEY = "draw2prompt.language";
 
 const canvas = document.getElementById("stageCanvas") as HTMLCanvasElement;
 const ctx = canvas.getContext("2d")!;
+const prototypeBadge = document.getElementById("prototypeBadge") as HTMLSpanElement;
+const statusPill = document.getElementById("statusPill") as HTMLSpanElement;
+const openImageLabel = document.getElementById("openImageLabel") as HTMLSpanElement;
 const fileInput = document.getElementById("fileInput") as HTMLInputElement;
 const demoBtn = document.getElementById("demoBtn") as HTMLButtonElement;
 const captureModeSelect = document.getElementById("captureModeSelect") as HTMLSelectElement;
+const captureRegionOpt = document.getElementById("captureRegionOpt") as HTMLOptionElement;
+const captureFullscreenOpt = document.getElementById("captureFullscreenOpt") as HTMLOptionElement;
+const topbarLangSelect = document.getElementById("topbarLangSelect") as HTMLSelectElement;
 const recropBtn = document.getElementById("recropBtn") as HTMLButtonElement;
 const redactBtn = document.getElementById("redactBtn") as HTMLButtonElement;
 const undoBtn = document.getElementById("undoBtn") as HTMLButtonElement;
 const redoBtn = document.getElementById("redoBtn") as HTMLButtonElement;
+const semanticColorLabel = document.getElementById("semanticColorLabel") as HTMLSpanElement;
 const cropHint = document.getElementById("cropHint") as HTMLDivElement;
 const chipBar = document.getElementById("chipBar") as HTMLSpanElement;
 const globalMemoInput = document.getElementById("globalMemoInput") as HTMLInputElement;
 const copyPrimaryBtn = document.getElementById("copyPrimaryBtn") as HTMLButtonElement;
 const copySecondaryBtn = document.getElementById("copySecondaryBtn") as HTMLButtonElement;
 const downloadPngBtn = document.getElementById("downloadPngBtn") as HTMLButtonElement;
+const outputProfileSettingsTitle = document.getElementById(
+  "outputProfileSettingsTitle"
+) as HTMLHeadingElement;
+const profileLabel = document.getElementById("profileLabel") as HTMLSpanElement;
 const profileSelect = document.getElementById("profileSelect") as HTMLSelectElement;
+const profileLocalCliOpt = document.getElementById("profileLocalCliOpt") as HTMLOptionElement;
+const profileGuiWebOpt = document.getElementById("profileGuiWebOpt") as HTMLOptionElement;
+const profileVideoImageOpt = document.getElementById(
+  "profileVideoImageOpt"
+) as HTMLOptionElement;
+const hostLabel = document.getElementById("hostLabel") as HTMLSpanElement;
 const hostSelect = document.getElementById("hostSelect") as HTMLSelectElement;
+const langLabel = document.getElementById("langLabel") as HTMLSpanElement;
 const langSelect = document.getElementById("langSelect") as HTMLSelectElement;
 const skillToggle = document.getElementById("skillToggle") as HTMLInputElement;
+const skillToggleLabel = document.getElementById("skillToggleLabel") as HTMLSpanElement;
 const memoLabelToggle = document.getElementById("memoLabelToggle") as HTMLInputElement;
+const memoLabelToggleLabel = document.getElementById("memoLabelToggleLabel") as HTMLSpanElement;
 const wslToggle = document.getElementById("wslToggle") as HTMLInputElement;
+const wslToggleLabel = document.getElementById("wslToggleLabel") as HTMLSpanElement;
+const shapesCardTitle = document.getElementById("shapesCardTitle") as HTMLHeadingElement;
 const shapeList = document.getElementById("shapeList") as HTMLDivElement;
+const mode0PreviewTitle = document.getElementById("mode0PreviewTitle") as HTMLHeadingElement;
 const promptPreview = document.getElementById("promptPreview") as HTMLPreElement;
+const geometryJsonTitle = document.getElementById("geometryJsonTitle") as HTMLHeadingElement;
 const jsonPreview = document.getElementById("jsonPreview") as HTMLPreElement;
 const toast = document.getElementById("toast") as HTMLDivElement;
 
@@ -63,6 +91,7 @@ let liveStroke: RawPoint[] = [];
 let redactDragStart: [number, number] | null = null;
 let redactDragCurrent: [number, number] | null = null;
 let toastTimer: number | null = null;
+let currentLanguage: OutputLanguage = loadInitialLanguage();
 
 function loadSavedCaptureMode(): CaptureRegionMode {
   const saved = localStorage.getItem(STORAGE_CAPTURE_MODE_KEY);
@@ -71,6 +100,70 @@ function loadSavedCaptureMode(): CaptureRegionMode {
 
 function saveCaptureMode(mode: CaptureRegionMode): void {
   localStorage.setItem(STORAGE_CAPTURE_MODE_KEY, mode);
+}
+
+function loadInitialLanguage(): OutputLanguage {
+  const params = new URLSearchParams(window.location.search);
+  const fromQuery = params.get("lang");
+  if (fromQuery) return normalizeLanguage(fromQuery);
+  const saved = localStorage.getItem(STORAGE_LANGUAGE_KEY);
+  if (saved) return normalizeLanguage(saved);
+  return DEFAULT_LANGUAGE;
+}
+
+function setCurrentLanguage(next: OutputLanguage): void {
+  currentLanguage = normalizeLanguage(next);
+  localStorage.setItem(STORAGE_LANGUAGE_KEY, currentLanguage);
+  langSelect.value = currentLanguage;
+  topbarLangSelect.value = currentLanguage;
+  applyUiLanguage();
+  renderInspector();
+}
+
+function applyUiLanguage(): void {
+  const ui = getUiMessages(currentLanguage);
+  document.documentElement.lang = currentLanguage;
+
+  prototypeBadge.textContent = ui.prototypeBadge;
+  statusPill.textContent = ui.statusMode0Offline;
+  openImageLabel.textContent = ui.openImage;
+  demoBtn.textContent = ui.demoScene;
+  captureModeSelect.title = ui.captureModeTitle;
+  captureRegionOpt.textContent = ui.captureModeRegion;
+  captureFullscreenOpt.textContent = ui.captureModeFullscreen;
+  topbarLangSelect.title = ui.languageLabel;
+  topbarLangSelect.setAttribute("aria-label", ui.languageLabel);
+  recropBtn.textContent = ui.recrop;
+  redactBtn.textContent = ui.redactBtn;
+  redactBtn.title = ui.redactTitle;
+  undoBtn.textContent = ui.undo;
+  redoBtn.textContent = ui.redo;
+
+  semanticColorLabel.textContent = ui.semanticColorLabel;
+  document.querySelectorAll<HTMLButtonElement>(".sem-btn[data-semantic]").forEach((btn) => {
+    const role = btn.dataset.semantic as SemanticRole | undefined;
+    if (role) btn.textContent = ui.semanticButtons[role];
+  });
+
+  cropHint.textContent = ui.cropHint;
+  globalMemoInput.placeholder = ui.globalMemoPlaceholder;
+  copyPrimaryBtn.textContent = ui.copyPrimaryBtn;
+  copySecondaryBtn.textContent = ui.copySecondaryHarnessBtn;
+  downloadPngBtn.textContent = ui.savePngBtn;
+
+  outputProfileSettingsTitle.textContent = ui.outputProfileSettingsTitle;
+  profileLabel.textContent = ui.profileLabel;
+  profileLocalCliOpt.textContent = ui.profileLocalCli;
+  profileGuiWebOpt.textContent = ui.profileGuiWeb;
+  profileVideoImageOpt.textContent = ui.profileVideoImage;
+  hostLabel.textContent = ui.hostLabel;
+  langLabel.textContent = ui.languageLabel;
+  skillToggleLabel.textContent = ui.skillInstalledLabel;
+  memoLabelToggleLabel.textContent = ui.renderMemoLabelsLabel;
+  wslToggleLabel.textContent = ui.wslPathLabel;
+  shapesCardTitle.textContent = ui.shapesCardTitle;
+  mode0PreviewTitle.textContent = ui.mode0PreviewTitle;
+  geometryJsonTitle.textContent = ui.geometryJsonTitle;
 }
 
 let session: CanvasSessionState = createCanvasSession("cap_demo_001", {
@@ -231,8 +324,9 @@ function renderCanvas(): void {
 }
 
 function renderInspector(): void {
+  const ui = getUiMessages(currentLanguage);
   redactBtn.classList.toggle("active", session.activeTool === "redact");
-  document.querySelectorAll<HTMLButtonElement>(".sem-btn").forEach((btn) => {
+  document.querySelectorAll<HTMLButtonElement>(".sem-btn[data-semantic]").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.semantic === session.activeSemantic);
   });
 
@@ -240,17 +334,11 @@ function renderInspector(): void {
   chipBar.innerHTML = "";
   const selected = session.shapes.find((s) => s.id === session.selectedShapeId);
   if (selected) {
-    const kinds: Array<[ShapeKind, string]> = [
-      ["arrow", "화살표"],
-      ["lasso", "라쏘"],
-      ["line", "머리 없는 선"],
-      ["rect", "사각형"],
-      ["ellipse", "원"]
-    ];
-    for (const [k, label] of kinds) {
+    const kinds: ShapeKind[] = ["arrow", "lasso", "line", "rect", "ellipse"];
+    for (const k of kinds) {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.textContent = label;
+      btn.textContent = ui.shapeKinds[k];
       btn.className = `sem-btn${selected.kind === k ? " active" : ""}`;
       btn.onclick = () => {
         session = setShapeKind(session, selected.id, k);
@@ -272,11 +360,13 @@ function renderInspector(): void {
 
     const top = document.createElement("div");
     top.className = "shape-row-top";
-    top.innerHTML = `<strong>#${shape.n} [${shape.kind}] (${shape.semantic})</strong>`;
+    const titleEl = document.createElement("strong");
+    titleEl.textContent = `#${shape.n} [${ui.shapeKinds[shape.kind]}] (${ui.semanticNames[shape.semantic]})`;
+    top.appendChild(titleEl);
 
     const delBtn = document.createElement("button");
     delBtn.type = "button";
-    delBtn.textContent = "삭제";
+    delBtn.textContent = ui.deleteBtn;
     delBtn.onclick = (ev) => {
       ev.stopPropagation();
       session = { ...session, selectedShapeId: shape.id, selectedRedactionId: null };
@@ -287,7 +377,7 @@ function renderInspector(): void {
 
     const memoInput = document.createElement("input");
     memoInput.type = "text";
-    memoInput.placeholder = `#${shape.n} 메모 입력`;
+    memoInput.placeholder = ui.shapeMemoPlaceholder(shape.n);
     memoInput.value = shape.memo ?? "";
     memoInput.onfocus = () => {
       session = { ...session, inputMode: "text_edit", selectedShapeId: shape.id };
@@ -317,13 +407,19 @@ function renderInspector(): void {
       if (closedTargets.length > 0) {
         const linkRow = document.createElement("div");
         linkRow.className = "shape-row-top";
+
         const fromSel = document.createElement("select");
-        fromSel.innerHTML = `<option value="">시작 연결 없음</option>${closedTargets
-          .map(
-            (t) =>
-              `<option value="${t.id}" ${shape.fromIds.includes(t.id) ? "selected" : ""}>시작: #${t.n}</option>`
-          )
-          .join("")}`;
+        const fromNoneOpt = document.createElement("option");
+        fromNoneOpt.value = "";
+        fromNoneOpt.textContent = ui.fromLinkNone;
+        fromSel.appendChild(fromNoneOpt);
+        for (const t of closedTargets) {
+          const opt = document.createElement("option");
+          opt.value = t.id;
+          opt.textContent = ui.fromLinkTarget(t.n);
+          opt.selected = shape.fromIds.includes(t.id);
+          fromSel.appendChild(opt);
+        }
         fromSel.onchange = () => {
           session = setManualShapeLinks(
             session,
@@ -335,12 +431,17 @@ function renderInspector(): void {
         };
 
         const toSel = document.createElement("select");
-        toSel.innerHTML = `<option value="">도착 연결 없음</option>${closedTargets
-          .map(
-            (t) =>
-              `<option value="${t.id}" ${shape.toIds.includes(t.id) ? "selected" : ""}>도착: #${t.n}</option>`
-          )
-          .join("")}`;
+        const toNoneOpt = document.createElement("option");
+        toNoneOpt.value = "";
+        toNoneOpt.textContent = ui.toLinkNone;
+        toSel.appendChild(toNoneOpt);
+        for (const t of closedTargets) {
+          const opt = document.createElement("option");
+          opt.value = t.id;
+          opt.textContent = ui.toLinkTarget(t.n);
+          opt.selected = shape.toIds.includes(t.id);
+          toSel.appendChild(opt);
+        }
         toSel.onchange = () => {
           session = setManualShapeLinks(
             session,
@@ -350,6 +451,7 @@ function renderInspector(): void {
           );
           renderAll();
         };
+
         linkRow.appendChild(fromSel);
         linkRow.appendChild(toSel);
         row.appendChild(linkRow);
@@ -363,7 +465,7 @@ function renderInspector(): void {
   const mode0 = formatMode0Output(doc, {
     profile: profileSelect.value as OutputProfileId,
     host: hostSelect.value as AgentHostId,
-    language: langSelect.value as OutputLanguage,
+    language: currentLanguage,
     skillInstalled: skillToggle.checked,
     imagePath: `C:\\Users\\<user>\\AppData\\Local\\draw2prompt\\tmp\\${doc.capture_id}.png`,
     wslPath: wslToggle.checked
@@ -389,9 +491,10 @@ async function renderExportPngBlob(): Promise<Blob> {
 }
 
 async function copyPrimary(): Promise<void> {
+  const ui = getUiMessages(currentLanguage);
   if (selectingRegion) {
     applyCrop([0, 0, sourceCanvas.width, sourceCanvas.height]);
-    showToast("화면 전체 영역 확정");
+    showToast(ui.statusFullscreenConfirmed);
     return;
   }
   const profile = profileSelect.value as OutputProfileId;
@@ -400,24 +503,26 @@ async function copyPrimary(): Promise<void> {
     return;
   }
   await navigator.clipboard.writeText(promptPreview.textContent ?? "");
-  showToast("Mode 0 구조화 텍스트 복사 완료");
+  showToast(ui.statusMode0Copied);
 }
 
 async function copyAnnotatedImage(): Promise<void> {
+  const ui = getUiMessages(currentLanguage);
   const blob = await renderExportPngBlob();
   if ("ClipboardItem" in window && navigator.clipboard?.write) {
     await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-    showToast("주석 PNG 이미지 복사 완료");
+    showToast(ui.statusPngCopied);
   } else {
-    showToast("브라우저 이미지 클립보드 미지원 — PNG 저장을 사용하세요");
+    showToast(ui.statusClipboardImageUnsupported);
   }
 }
 
 async function copySecondary(): Promise<void> {
+  const ui = getUiMessages(currentLanguage);
   const profile = profileSelect.value as OutputProfileId;
   if (profile === "gui_web_vlm") {
     await navigator.clipboard.writeText(promptPreview.textContent ?? "");
-    showToast("Mode 0 텍스트(대체) 복사 완료");
+    showToast(ui.statusMode0FallbackCopied);
   } else {
     await copyAnnotatedImage();
   }
@@ -580,6 +685,14 @@ captureModeSelect.onchange = () => {
   }
 };
 
+topbarLangSelect.onchange = () => {
+  setCurrentLanguage(normalizeLanguage(topbarLangSelect.value));
+};
+
+langSelect.onchange = () => {
+  setCurrentLanguage(normalizeLanguage(langSelect.value));
+};
+
 recropBtn.onclick = () => {
   selectingRegion = true;
   renderCanvas();
@@ -618,13 +731,14 @@ globalMemoInput.onkeydown = (e) => {
   }
 };
 
-for (const el of [profileSelect, hostSelect, langSelect, skillToggle, memoLabelToggle, wslToggle]) {
+for (const el of [profileSelect, hostSelect, skillToggle, memoLabelToggle, wslToggle]) {
   el.onchange = () => renderAll();
 }
 
 copyPrimaryBtn.onclick = () => void copyPrimary();
 copySecondaryBtn.onclick = () => void copySecondary();
 downloadPngBtn.onclick = async () => {
+  const ui = getUiMessages(currentLanguage);
   const blob = await renderExportPngBlob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -632,7 +746,7 @@ downloadPngBtn.onclick = async () => {
   a.download = `${session.captureId}.png`;
   a.click();
   URL.revokeObjectURL(url);
-  showToast("주석 PNG 저장 완료");
+  showToast(ui.statusPngSaved);
 };
 
 async function loadImageBlob(blob: Blob, source: "file" | "clipboard"): Promise<void> {
@@ -657,4 +771,7 @@ window.addEventListener("paste", (e) => {
 
 demoBtn.onclick = () => buildDemoScene();
 
+langSelect.value = currentLanguage;
+topbarLangSelect.value = currentLanguage;
+applyUiLanguage();
 buildDemoScene();

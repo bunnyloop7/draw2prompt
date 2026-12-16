@@ -129,4 +129,13 @@ export type AgentHostId =
   | "kiro"
   | "generic";
 
-export type OutputLanguage = "ko" | "en";
+export type OutputLanguage = "en" | "zh" | "ja" | "ko";
+
+export const SUPPORTED_LANGUAGES: readonly OutputLanguage[] = [
+  "en",
+  "zh",
+  "ja",
+  "ko"
+] as const;
+
+export const DEFAULT_LANGUAGE: OutputLanguage = "en";

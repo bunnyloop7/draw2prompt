@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ko">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -10,21 +10,27 @@
     <header class="topbar">
       <div class="brand">
         <strong>draw2prompt</strong>
-        <span class="badge">Slice 0 Prototype</span>
-        <span id="statusPill" class="status-pill">Mode 0 · 외부 전송 OFF</span>
+        <span id="prototypeBadge" class="badge">Slice 0 Prototype</span>
+        <span id="statusPill" class="status-pill">Mode 0 · External transfer OFF</span>
       </div>
       <div class="toolbar">
         <label class="file-btn">
-          이미지 열기
+          <span id="openImageLabel">Open Image</span>
           <input id="fileInput" type="file" accept="image/png,image/jpeg,image/webp,image/bmp" hidden />
         </label>
-        <button id="demoBtn" type="button">데모 화면</button>
-        <select id="captureModeSelect" title="캡처 영역 모드(마지막 선택 기억)">
-          <option value="region">사각 영역 (기본)</option>
-          <option value="fullscreen">화면 전체</option>
+        <button id="demoBtn" type="button">Demo Scene</button>
+        <select id="captureModeSelect" title="Capture region mode (remembers last selection)">
+          <option id="captureRegionOpt" value="region">Region (Default)</option>
+          <option id="captureFullscreenOpt" value="fullscreen">Fullscreen</option>
         </select>
-        <button id="recropBtn" type="button">영역 다시 선택</button>
-        <button id="redactBtn" type="button" title="단축키 R">가리기 (R)</button>
+        <select id="topbarLangSelect" aria-label="Language" title="Language">
+          <option value="en" selected>English</option>
+          <option value="zh">中文</option>
+          <option value="ja">日本語</option>
+          <option value="ko">한국어</option>
+        </select>
+        <button id="recropBtn" type="button">Re-select Region</button>
+        <button id="redactBtn" type="button" title="Shortcut R">Redact (R)</button>
         <button id="undoBtn" type="button" title="Ctrl+Z">Undo</button>
         <button id="redoBtn" type="button" title="Ctrl+Shift+Z">Redo</button>
       </div>
@@ -33,12 +39,12 @@
     <main class="layout">
       <section class="stage-panel">
         <div class="semantic-bar">
-          <span>의미 색상:</span>
-          <button data-semantic="unspecified" class="sem-btn active">0 기본</button>
-          <button data-semantic="target" class="sem-btn">1 대상 지정</button>
-          <button data-semantic="subject_motion" class="sem-btn">2 피사체 이동</button>
-          <button data-semantic="camera_motion" class="sem-btn">3 카메라</button>
-          <button data-semantic="composition" class="sem-btn">4 목표 구도</button>
+          <span id="semanticColorLabel">Semantic color:</span>
+          <button data-semantic="unspecified" class="sem-btn active">0 Default</button>
+          <button data-semantic="target" class="sem-btn">1 Target</button>
+          <button data-semantic="subject_motion" class="sem-btn">2 Subject Motion</button>
+          <button data-semantic="camera_motion" class="sem-btn">3 Camera</button>
+          <button data-semantic="composition" class="sem-btn">4 Composition</button>
           <span class="sep">|</span>
           <span id="chipBar" class="chip-bar"></span>
         </div>
@@ -46,7 +52,7 @@
         <div class="canvas-wrap">
           <canvas id="stageCanvas"></canvas>
           <div id="cropHint" class="crop-hint hidden">
-            사각 영역을 드래그해 선택하거나 Enter로 화면 전체를 확정하세요.
+            Drag to select a rectangular region, or press Enter for fullscreen.
           </div>
         </div>
 
@@ -54,32 +60,32 @@
           <input
             id="globalMemoInput"
             type="text"
-            placeholder="전체 한 줄 메모 (한글 IME 조합 중 Enter 안전)"
+            placeholder="Global one-line note (IME Enter-safe)"
           />
           <button id="copyPrimaryBtn" class="primary" type="button">
-            Enter · 기본 복사
+            Enter · Primary Copy
           </button>
           <button id="copySecondaryBtn" type="button">
-            Shift+Enter · 대체 복사(PNG)
+            Shift+Enter · Alternate Copy (PNG)
           </button>
-          <button id="downloadPngBtn" type="button">PNG 저장</button>
+          <button id="downloadPngBtn" type="button">Save PNG</button>
         </div>
       </section>
 
       <aside class="inspector">
         <section class="card">
-          <h3>출력 프로파일 설정</h3>
+          <h3 id="outputProfileSettingsTitle">Output Profile Settings</h3>
           <div class="grid2">
             <label>
-              프로파일
+              <span id="profileLabel">Profile</span>
               <select id="profileSelect">
-                <option value="local_cli_agent">로컬 코딩 에이전트</option>
-                <option value="gui_web_vlm">GUI / 웹 / 채팅 VLM</option>
-                <option value="video_image_tool">영상·이미지 툴</option>
+                <option id="profileLocalCliOpt" value="local_cli_agent">Local Coding Agent</option>
+                <option id="profileGuiWebOpt" value="gui_web_vlm">GUI / Web / Chat VLM</option>
+                <option id="profileVideoImageOpt" value="video_image_tool">Video / Image Tool</option>
               </select>
             </label>
             <label>
-              호스트
+              <span id="hostLabel">Host</span>
               <select id="hostSelect">
                 <option value="codex">Codex ($drawprompt)</option>
                 <option value="claude_code">Claude Code (/drawprompt)</option>
@@ -90,39 +96,41 @@
               </select>
             </label>
             <label>
-              언어
+              <span id="langLabel">Language</span>
               <select id="langSelect">
+                <option value="en" selected>English (en)</option>
+                <option value="zh">中文 (zh)</option>
+                <option value="ja">日本語 (ja)</option>
                 <option value="ko">한국어 (ko)</option>
-                <option value="en">English (en)</option>
               </select>
             </label>
             <label class="checkbox">
               <input id="skillToggle" type="checkbox" />
-              스킬 설치됨 (접두어)
+              <span id="skillToggleLabel">Skill installed (prefix)</span>
             </label>
             <label class="checkbox">
               <input id="memoLabelToggle" type="checkbox" checked />
-              이미지에 메모 표시
+              <span id="memoLabelToggleLabel">Show memo labels on image</span>
             </label>
             <label class="checkbox">
               <input id="wslToggle" type="checkbox" />
-              WSL 경로 변환
+              <span id="wslToggleLabel">WSL path conversion</span>
             </label>
           </div>
         </section>
 
         <section class="card">
-          <h3>도형 목록 & 메모 / 대상 연결</h3>
+          <h3 id="shapesCardTitle">Shapes &amp; Memos / Target Links</h3>
           <div id="shapeList" class="shape-list"></div>
         </section>
 
         <section class="card">
-          <h3>Mode 0 출력 미리보기</h3>
+          <h3 id="mode0PreviewTitle">Mode 0 Output Preview</h3>
           <pre id="promptPreview" class="code-box"></pre>
         </section>
 
         <section class="card">
-          <h3>Geometry JSON v1</h3>
+          <h3 id="geometryJsonTitle">Geometry JSON v1</h3>
           <pre id="jsonPreview" class="code-box small"></pre>
         </section>
       </aside>
