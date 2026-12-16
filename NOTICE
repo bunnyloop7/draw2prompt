@@ -7,3 +7,14 @@ https://github.com/bunnyloop7/draw2prompt
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
 You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
+
+README demo photograph (docs/assets/demo-*):
+"Hunting fox, Hayden Valley" (2016-03-01), NPS / Neal Herbert,
+Yellowstone National Park, U.S. National Park Service.
+https://www.flickr.com/photos/yellowstonenps/32953742594/
+https://commons.wikimedia.org/wiki/File:Hunting_fox,_Hayden_Valley_(32953742594).jpg
+Wikimedia Commons file revision 2020-03-13 05:52 UTC, retrieved 2026-12-16.
+Original JPEG SHA-256: e5c08194d93781398d8d61f2d4c1c3796dde01d9c50c791052be97942fe0ddba
+Public Domain Mark 1.0 (U.S. Government work). No claim to original U.S. Government works.
+https://www.nps.gov/aboutus/disclaimer.htm
+The photograph was resized and annotated in a draw2prompt demonstration.
