@@ -1,0 +1,157 @@
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import Ajv2020 from "ajv/dist/2020.js";
+import {
+  buildGeometryDocumentV1,
+  computeArrowMetrics,
+  validateGeometryIntegrity,
+  type EditableShape,
+  type GeometryDocumentV1
+} from "../src/index.js";
+
+const schemaPath = path.resolve(
+  import.meta.dirname,
+  "../../../schemas/geometry.v1.schema.json"
+);
+const schema = JSON.parse(fs.readFileSync(schemaPath, "utf8"));
+const ajv = new Ajv2020({ allErrors: true, strict: true });
+const validateSchema = ajv.compile(schema);
+
+describe("geometry.v1.schema.json and canonical math", () => {
+  it("validates the canonical example from docs/02 with exact physical-px math", () => {
+    const crop: [number, number, number, number] = [0, 0, 1920, 1080];
+    // 12.5% of 1920 = 240px, 40.1% of 1080 = 433.08px
+    // 40.2% of 1920 = 771.84px, 42.0% of 1080 = 453.6px
+    const startPx: [number, number] = [240, 433.08];
+    const endPx: [number, number] = [771.84, 453.6];
+
+    const metrics = computeArrowMetrics([startPx, endPx], crop);
+    expect(metrics.angle_deg).toBe(2.21);
+    expect(metrics.direction_8).toBe("right");
+    expect(metrics.length_ratio).toBe(0.2416);
+    expect(metrics.rotation_dir).toBeNull();
+
+    const shapes: EditableShape[] = [
+      {
+        id: "s1",
+        n: 1,
+        kind: "lasso",
+        semantic: "target",
+        semanticSource: "user",
+        rawPoints: [
+          { x: 153.6, y: 324 },
+          { x: 345.6, y: 324 },
+          { x: 345.6, y: 561.6 },
+          { x: 153.6, y: 561.6 }
+        ],
+        displayPointsPx: [
+          [153.6, 324],
+          [345.6, 324],
+          [345.6, 561.6],
+          [153.6, 561.6]
+        ],
+        fromIds: [],
+        toIds: [],
+        targetSource: "auto",
+        memo: "인물",
+        snapDisabled: false
+      },
+      {
+        id: "s2",
+        n: 2,
+        kind: "arrow",
+        semantic: "subject_motion",
+        semanticSource: "user",
+        rawPoints: [
+          { x: startPx[0], y: startPx[1] },
+          { x: endPx[0], y: endPx[1] }
+        ],
+        displayPointsPx: [startPx, endPx],
+        fromIds: ["s1"],
+        toIds: [],
+        targetSource: "auto",
+        memo: "천천히 이동",
+        snapDisabled: false
+      }
+    ];
+
+    const doc = buildGeometryDocumentV1({
+      captureId: "cap_01JEXAMPLE0000000000000001",
+      frame: {
+        source: "screen",
+        width_px: 3840,
+        height_px: 2160,
+        crop_px: crop,
+        scale_factor: 1.5
+      },
+      shapes,
+      redactions: [{ id: "r1", bboxPx: [1440, 21.6, 441.6, 86.4] }],
+      globalMemo: "카메라는 고정"
+    });
+
+    const valid = validateSchema(doc);
+    expect(validateSchema.errors).toBeNull();
+    expect(valid).toBe(true);
+    expect(validateGeometryIntegrity(doc)).toEqual([]);
+    expect(doc.shapes[1]?.arrow?.angle_deg).toBe(2.21);
+    expect(doc.shapes[1]?.arrow?.length_ratio).toBe(0.2416);
+    expect(doc.shapes[1]?.semantic).toBe("subject_motion");
+    expect(doc.shapes[1]?.semantic_source).toBe("user");
+  });
+
+  it("forces scale_factor to null for clipboard/file inputs and validates integrity checks", () => {
+    const doc = buildGeometryDocumentV1({
+      captureId: "cap_file_01",
+      frame: {
+        source: "file",
+        width_px: 1080,
+        height_px: 1920,
+        crop_px: [0, 0, 1080, 1920],
+        scale_factor: 2
+      },
+      shapes: [],
+      redactions: [],
+      globalMemo: null
+    });
+
+    expect(doc.frame.scale_factor).toBeNull();
+    expect(validateSchema(doc)).toBe(true);
+    expect(validateGeometryIntegrity(doc)).toEqual([]);
+
+    const broken: GeometryDocumentV1 = {
+      ...doc,
+      frame: { ...doc.frame, crop_px: [500, 500, 1000, 1900] },
+      shapes: [
+        {
+          id: "s1",
+          n: 1,
+          kind: "arrow",
+          semantic: "unspecified",
+          semantic_source: "inferred",
+          points: [
+            [10, 10],
+            [50, 50]
+          ],
+          bbox: [10, 10, 40, 40],
+          grid: "top-left",
+          arrow: {
+            start: [10, 10],
+            end: [50, 50],
+            angle_deg: 60.64,
+            direction_8: "down-right",
+            length_ratio: 0.4,
+            rotation_dir: null
+          },
+          from_ids: ["s999"],
+          to_ids: ["s1"],
+          target_source: "auto",
+          memo: null
+        }
+      ]
+    };
+
+    const issues = validateGeometryIntegrity(broken);
+    expect(issues.length).toBeGreaterThanOrEqual(3);
+  });
+});

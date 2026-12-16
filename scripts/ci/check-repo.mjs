@@ -1,0 +1,115 @@
+import fs from "node:fs";
+import path from "node:path";
+import process from "node:process";
+
+const ROOT = path.resolve(import.meta.dirname, "../..");
+const failures = [];
+
+function check(condition, message) {
+  if (!condition) failures.push(message);
+}
+
+// 1. LICENSE & NOTICE checks
+const licensePath = path.join(ROOT, "LICENSE");
+const noticePath = path.join(ROOT, "NOTICE");
+check(fs.existsSync(licensePath), "Missing LICENSE file");
+check(fs.existsSync(noticePath), "Missing NOTICE file");
+
+if (fs.existsSync(licensePath)) {
+  const license = fs.readFileSync(licensePath, "utf8");
+  check(license.includes("Apache License") && license.includes("Version 2.0"), "LICENSE must contain Apache License 2.0");
+}
+if (fs.existsSync(noticePath)) {
+  const notice = fs.readFileSync(noticePath, "utf8");
+  check(notice.includes("https://github.com/bunnyloop7"), "NOTICE must include https://github.com/bunnyloop7");
+}
+
+// 2. Geometry JSON Schema & SKILL.md frontmatter checks
+const schemaPath = path.join(ROOT, "schemas/geometry.v1.schema.json");
+check(fs.existsSync(schemaPath), "Missing schemas/geometry.v1.schema.json");
+if (fs.existsSync(schemaPath)) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(schemaPath, "utf8"));
+    check(parsed.properties?.schema_version?.const === 1, "geometry schema_version must be const 1");
+  } catch (err) {
+    failures.push(`Invalid JSON in schemas/geometry.v1.schema.json: ${err.message}`);
+  }
+}
+
+const skillPath = path.join(ROOT, "skills/drawprompt/SKILL.md");
+check(fs.existsSync(skillPath), "Missing skills/drawprompt/SKILL.md");
+if (fs.existsSync(skillPath)) {
+  const skillText = fs.readFileSync(skillPath, "utf8");
+  check(skillText.startsWith("---"), "skills/drawprompt/SKILL.md must start with YAML frontmatter");
+  check(skillText.includes("name: drawprompt"), "SKILL.md frontmatter missing name: drawprompt");
+  check(skillText.includes("format_version: 1"), "SKILL.md frontmatter missing format_version: 1");
+}
+
+// 3. Walk text files for secrets and leaked personal paths
+const IGNORE_DIRS = new Set(["node_modules", ".git", "dist", "coverage", "target"]);
+const TEXT_EXTS = new Set([".md", ".ts", ".tsx", ".js", ".mjs", ".json", ".rs", ".toml", ".html", ".css", ".yml", ".yaml"]);
+
+const SECRET_PATTERNS = [
+  { name: "OpenAI/Anthropic style key", re: /\bsk-(?:proj-|ant-)?[A-Za-z0-9_-]{24,}\b/ },
+  { name: "GitHub token", re: /\bgh[pousr]_[A-Za-z0-9]{24,}\b/ },
+  { name: "Private key block", re: /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/ },
+  { name: "AWS access key", re: /\bAKIA[0-9A-Z]{16}\b/ }
+];
+
+const PERSONAL_PATH_RE = /(?:[A-Za-z]:\\Users\\(?!<user>)[A-Za-z0-9._-]+|\/Users\/(?!<user>)[A-Za-z0-9._-]+)/;
+
+function walk(dir) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (IGNORE_DIRS.has(entry.name)) continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      walk(full);
+      continue;
+    }
+    const ext = path.extname(entry.name);
+    if (!TEXT_EXTS.has(ext) && entry.name !== "NOTICE" && entry.name !== "LICENSE") continue;
+    const rel = path.relative(ROOT, full).replaceAll("\\", "/");
+    if (rel === "scripts/ci/check-repo.mjs") continue;
+    const text = fs.readFileSync(full, "utf8");
+    for (const pat of SECRET_PATTERNS) {
+      if (pat.re.test(text)) {
+        failures.push(`Potential secret (${pat.name}) in ${rel}`);
+      }
+    }
+    if (PERSONAL_PATH_RE.test(text)) {
+      failures.push(`Potential personal user path leaked in ${rel}`);
+    }
+  }
+}
+
+walk(ROOT);
+
+// 4. Relative markdown link checks in README.md and docs/*.md
+const mdFiles = [
+  path.join(ROOT, "README.md"),
+  ...fs.readdirSync(path.join(ROOT, "docs")).filter((f) => f.endsWith(".md")).map((f) => path.join(ROOT, "docs", f))
+];
+
+const LINK_RE = /\[[^\]]+\]\(([^)]+)\)/g;
+for (const md of mdFiles) {
+  const content = fs.readFileSync(md, "utf8");
+  const dir = path.dirname(md);
+  for (const match of content.matchAll(LINK_RE)) {
+    const rawTarget = match[1].trim();
+    if (/^(?:https?:|mailto:|#)/.test(rawTarget)) continue;
+    const cleanTarget = rawTarget.split("#")[0];
+    if (!cleanTarget) continue;
+    const resolved = path.resolve(dir, cleanTarget);
+    if (!fs.existsSync(resolved)) {
+      failures.push(`Broken markdown link in ${path.relative(ROOT, md)}: ${rawTarget}`);
+    }
+  }
+}
+
+if (failures.length > 0) {
+  console.error("CI repository checks FAILED:");
+  for (const f of failures) console.error(`  - ${f}`);
+  process.exit(1);
+}
+
+console.log("CI repository checks PASSED (LICENSE, NOTICE, schema, secrets, personal paths, markdown links).");

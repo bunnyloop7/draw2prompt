@@ -1,0 +1,230 @@
+import { describe, expect, it } from "vitest";
+import {
+  addRedactionBox,
+  addStrokeShape,
+  createCanvasSession,
+  cycleShapeKind,
+  deleteSelectedItem,
+  ERROR_CATALOG,
+  exportSessionGeometry,
+  formatMode0Output,
+  isImeComposing,
+  maskSensitiveText,
+  redoSession,
+  resolveShortcutCommand,
+  setGlobalMemo,
+  setManualShapeLinks,
+  toWslPath,
+  undoSession,
+  updateShapeMemo,
+  updateShapeSemantic,
+  validateGeometryIntegrity,
+  type ErrorCode,
+  type RawPoint
+} from "../src/index.js";
+
+function makeRect(x: number, y: number, w: number, h: number): RawPoint[] {
+  const pts: RawPoint[] = [];
+  const edge = (x1: number, y1: number, x2: number, y2: number) => {
+    for (let i = 0; i < 10; i++) {
+      const t = i / 10;
+      pts.push({ x: x1 + (x2 - x1) * t, y: y1 + (y2 - y1) * t });
+    }
+  };
+  edge(x, y, x + w, y);
+  edge(x + w, y, x + w, y + h);
+  edge(x + w, y + h, x, y + h);
+  edge(x, y + h, x, y);
+  pts.push({ x: x + 1, y: y + 1 });
+  return pts;
+}
+
+function makeLine(x1: number, y1: number, x2: number, y2: number): RawPoint[] {
+  return [
+    { x: x1, y: y1 },
+    { x: (x1 + x2) / 2, y: (y1 + y2) / 2 },
+    { x: x2, y: y2 }
+  ];
+}
+
+describe("session state, immutable numbering, target linking, undo/redo, IME", () => {
+  const baseFrame = {
+    source: "screen" as const,
+    width_px: 1920,
+    height_px: 1080,
+    crop_px: [0, 0, 1920, 1080] as [number, number, number, number],
+    scale_factor: 1
+  };
+
+  it("auto-links from_ids/to_ids to smallest containing target and supports manual override", () => {
+    let s = createCanvasSession("cap_links_1", baseFrame);
+    // Large outer box s1
+    s = addStrokeShape(s, makeRect(50, 50, 400, 400));
+    // Smaller inner box s2
+    s = addStrokeShape(s, makeRect(100, 100, 100, 100));
+    // Destination box s3
+    s = addStrokeShape(s, makeRect(700, 100, 150, 150));
+    // Arrow from inside s2 to inside s3 -> should pick s2 (smaller than s1) and s3
+    s = addStrokeShape(s, makeLine(150, 150, 760, 170));
+
+    const arrow = s.shapes[3]!;
+    expect(arrow.fromIds).toEqual(["s2"]);
+    expect(arrow.toIds).toEqual(["s3"]);
+    expect(arrow.targetSource).toBe("auto");
+
+    // Manual override changes targetSource to "user"
+    s = setManualShapeLinks(s, arrow.id, ["s1"], []);
+    expect(s.shapes[3]?.fromIds).toEqual(["s1"]);
+    expect(s.shapes[3]?.toIds).toEqual([]);
+    expect(s.shapes[3]?.targetSource).toBe("user");
+  });
+
+  it("keeps shape numbers immutable on delete, prunes dangling links, and restores via Undo/Redo", () => {
+    let s = createCanvasSession("cap_undo_1", baseFrame);
+    s = addStrokeShape(s, makeRect(100, 100, 120, 120)); // s1, n=1
+    s = addStrokeShape(s, makeLine(150, 150, 500, 150)); // s2, n=2 (links to s1)
+    s = updateShapeMemo(s, "s2", "오른쪽 이동");
+    s = updateShapeSemantic(s, "s2", "subject_motion");
+    s = addRedactionBox(s, [1500, 20, 300, 80]); // r1
+
+    // Delete s1 -> s2 stays n=2 and loses dangling link to s1
+    s = { ...s, selectedShapeId: "s1", selectedRedactionId: null };
+    s = deleteSelectedItem(s);
+    expect(s.shapes.map((x) => x.n)).toEqual([2]);
+    expect(s.shapes[0]?.fromIds).toEqual([]);
+
+    // Adding a new shape gets n=3 (never reuses 1)
+    s = addStrokeShape(s, makeLine(200, 300, 400, 300));
+    expect(s.shapes.map((x) => x.n)).toEqual([2, 3]);
+
+    // Undo restores before s3, then before s1 deletion
+    s = undoSession(s);
+    expect(s.shapes.map((x) => x.n)).toEqual([2]);
+    s = undoSession(s);
+    expect(s.shapes.map((x) => x.n)).toEqual([1, 2]);
+    expect(s.shapes[1]?.fromIds).toEqual(["s1"]);
+
+    // Redo re-applies deletion
+    s = redoSession(s);
+    expect(s.shapes.map((x) => x.n)).toEqual([2]);
+
+    // Kind cycling via Tab preserves rawPoints
+    s = cycleShapeKind(s, "s2");
+    expect(s.shapes[0]?.kind).toBe("lasso");
+
+    const doc = exportSessionGeometry(s);
+    expect(validateGeometryIntegrity(doc)).toEqual([]);
+  });
+
+  it("guards Korean IME Enter and maps Korean layout keys via event.code", () => {
+    expect(isImeComposing({ code: "Enter", key: "Enter", isComposing: true })).toBe(true);
+    expect(isImeComposing({ code: "Enter", key: "Process", keyCode: 229 })).toBe(true);
+    expect(
+      resolveShortcutCommand(
+        { code: "Enter", key: "Enter", isComposing: true },
+        "text_edit"
+      )
+    ).toBeNull();
+    expect(
+      resolveShortcutCommand(
+        { code: "Enter", key: "Enter", keyCode: 229 },
+        "canvas"
+      )
+    ).toBeNull();
+
+    // Korean keyboard layout sends key="ㄷ" with code="KeyE"
+    expect(resolveShortcutCommand({ code: "KeyE", key: "ㄷ" }, "canvas")).toBe("open_editor");
+    expect(resolveShortcutCommand({ code: "KeyM", key: "ㅡ" }, "canvas")).toBe(
+      "edit_selected_memo"
+    );
+    expect(resolveShortcutCommand({ code: "KeyR", key: "ㄱ" }, "canvas")).toBe(
+      "toggle_redact_tool"
+    );
+    expect(
+      resolveShortcutCommand({ code: "Enter", key: "Enter", shiftKey: true }, "canvas")
+    ).toBe("confirm_copy_secondary");
+    expect(
+      resolveShortcutCommand({ code: "KeyZ", key: "ㅋ", ctrlKey: true }, "canvas")
+    ).toBe("undo");
+    expect(
+      resolveShortcutCommand(
+        { code: "KeyZ", key: "ㅋ", ctrlKey: true, shiftKey: true },
+        "canvas"
+      )
+    ).toBe("redo");
+  });
+});
+
+describe("Mode 0 prompt formatting, security masking, and error catalog", () => {
+  it("formats Mode 0 with drawprompt-format: 1, default skillInstalled=false, host prefixes, WSL path, and ko/en", () => {
+    let s = createCanvasSession("cap_fmt_1", {
+      source: "screen",
+      width_px: 1920,
+      height_px: 1080,
+      crop_px: [0, 0, 1920, 1080],
+      scale_factor: 1
+    });
+    s = addStrokeShape(s, makeLine(200, 400, 800, 400));
+    s = setGlobalMemo(s, "배경 유지");
+    s = addRedactionBox(s, [10, 10, 200, 60]);
+
+    const doc = exportSessionGeometry(s);
+
+    // Default skillInstalled=false: no /drawprompt or $drawprompt prefix
+    const koDefault = formatMode0Output(doc, {
+      profile: "local_cli_agent",
+      host: "claude_code",
+      language: "ko",
+      imagePath: "C:\\tmp\\cap_fmt_1.png"
+    });
+    expect(koDefault.startsWith("drawprompt-format: 1")).toBe(true);
+    expect(koDefault).not.toContain("/drawprompt\n");
+    expect(koDefault).toContain("[참고 이미지] C:\\tmp\\cap_fmt_1.png");
+    expect(koDefault).toContain("[가려진 영역]");
+    expect(koDefault).toContain("[확인 필요]");
+
+    // skillInstalled=true + Codex + WSL path
+    const codexWsl = formatMode0Output(doc, {
+      profile: "local_cli_agent",
+      host: "codex",
+      language: "en",
+      skillInstalled: true,
+      imagePath: "C:\\tmp\\cap_fmt_1.png",
+      wslPath: true
+    });
+    expect(codexWsl.startsWith("$drawprompt\ndrawprompt-format: 1")).toBe(true);
+    expect(codexWsl).toContain("[Reference Image] /mnt/c/tmp/cap_fmt_1.png");
+    expect(codexWsl).toContain("[Redactions] 1 sensitive region(s)");
+
+    // Video/image tool profile omits local path
+    const videoPrompt = formatMode0Output(doc, {
+      profile: "video_image_tool",
+      language: "en",
+      imagePath: "C:\\tmp\\cap_fmt_1.png"
+    });
+    expect(videoPrompt).not.toContain("[Reference Image]");
+    expect(videoPrompt).toContain("AI video/image generation tool");
+  });
+
+  it("masks secrets and converts Windows paths to WSL", () => {
+    expect(toWslPath("C:\\Users\\<user>\\file.png")).toBe("/mnt/c/Users/<user>/file.png");
+    expect(toWslPath("D:\\projects\\cap.png")).toBe("/mnt/d/projects/cap.png");
+    const fakeKey = "sk-proj-" + "a".repeat(26);
+    const fakeBearer = "Bearer " + "secretTokenValue1234567890";
+    const masked = maskSensitiveText(`token ${fakeKey} and ${fakeBearer}`);
+    expect(masked).not.toContain("a".repeat(26));
+    expect(masked).not.toContain("secretTokenValue1234567890");
+    expect(masked).toContain("***REDACTED***");
+  });
+
+  it("contains complete ko and en entries for every ErrorCode", () => {
+    const codes = Object.keys(ERROR_CATALOG) as ErrorCode[];
+    expect(codes.length).toBeGreaterThanOrEqual(15);
+    for (const code of codes) {
+      expect(ERROR_CATALOG[code].ko.cause.length).toBeGreaterThan(5);
+      expect(ERROR_CATALOG[code].ko.nextAction.length).toBeGreaterThan(5);
+      expect(ERROR_CATALOG[code].en.cause.length).toBeGreaterThan(5);
+      expect(ERROR_CATALOG[code].en.nextAction.length).toBeGreaterThan(5);
+    }
+  });
+});

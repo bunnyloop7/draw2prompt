@@ -1,0 +1,26 @@
+{
+  "name": "draw2prompt",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "typecheck": "npm --workspace @draw2prompt/core run typecheck && npm --workspace @draw2prompt/browser-harness run typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "build": "npm --workspace @draw2prompt/core run build && npm --workspace @draw2prompt/browser-harness run build",
+    "dev:harness": "npm --workspace @draw2prompt/browser-harness run dev",
+    "ci:check": "node scripts/ci/check-repo.mjs"
+  },
+  "devDependencies": {
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1",
+    "typescript": "^5.9.3",
+    "vite": "^6.2.0",
+    "vitest": "^3.1.1"
+  }
+}

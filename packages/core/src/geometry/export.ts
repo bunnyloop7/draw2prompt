@@ -1,0 +1,134 @@
+import type {
+  EditableRedaction,
+  EditableShape,
+  GeometryDocumentV1,
+  GeometryFrame,
+  GeometryRedaction,
+  GeometryShape
+} from "../types.js";
+import {
+  bboxPxToPct,
+  computeArrowMetrics,
+  computeBBoxPx,
+  computeGridCell,
+  pxToPct
+} from "./math.js";
+
+export interface BuildGeometryInput {
+  captureId: string;
+  frame: GeometryFrame;
+  shapes: readonly EditableShape[];
+  redactions: readonly EditableRedaction[];
+  globalMemo: string | null;
+}
+
+export function buildGeometryDocumentV1(
+  input: BuildGeometryInput
+): GeometryDocumentV1 {
+  const crop = input.frame.crop_px;
+  const frame: GeometryFrame = {
+    ...input.frame,
+    scale_factor: input.frame.source === "screen" ? input.frame.scale_factor : null
+  };
+
+  const shapes: GeometryShape[] = input.shapes.map((s) => {
+    const pointsPct = s.displayPointsPx.map((pt) => pxToPct(pt, crop));
+    const bboxPx = computeBBoxPx(s.displayPointsPx);
+    const bbox = bboxPxToPct(bboxPx, crop);
+    const grid = computeGridCell(bbox);
+
+    const exported: GeometryShape = {
+      id: s.id,
+      n: s.n,
+      kind: s.kind,
+      semantic: s.semantic,
+      semantic_source: s.semanticSource,
+      points: pointsPct,
+      bbox,
+      grid,
+      from_ids: [...s.fromIds],
+      to_ids: [...s.toIds],
+      target_source: s.targetSource,
+      memo: s.memo && s.memo.trim().length > 0 ? s.memo.trim() : null
+    };
+
+    if (s.kind === "arrow") {
+      exported.arrow = computeArrowMetrics(s.displayPointsPx, crop);
+    }
+
+    return exported;
+  });
+
+  const redactions: GeometryRedaction[] = input.redactions.map((r) => ({
+    id: r.id,
+    bbox: bboxPxToPct(r.bboxPx, crop)
+  }));
+
+  const trimmedGlobal =
+    input.globalMemo && input.globalMemo.trim().length > 0
+      ? input.globalMemo.trim()
+      : null;
+
+  return {
+    schema: "draw2prompt/geometry",
+    schema_version: 1,
+    capture_id: input.captureId,
+    frame,
+    shapes,
+    redactions,
+    global_memo: trimmedGlobal
+  };
+}
+
+export interface IntegrityIssue {
+  path: string;
+  message: string;
+}
+
+export function validateGeometryIntegrity(
+  doc: GeometryDocumentV1
+): IntegrityIssue[] {
+  const issues: IntegrityIssue[] = [];
+  const [cx, cy, cw, ch] = doc.frame.crop_px;
+  if (cx + cw > doc.frame.width_px || cy + ch > doc.frame.height_px) {
+    issues.push({
+      path: "frame.crop_px",
+      message: "crop_px exceeds frame width_px/height_px bounds"
+    });
+  }
+  if (doc.frame.source !== "screen" && doc.frame.scale_factor !== null) {
+    issues.push({
+      path: "frame.scale_factor",
+      message: "scale_factor must be null when source is clipboard or file"
+    });
+  }
+
+  const idSet = new Set<string>();
+  const nSet = new Set<number>();
+  for (const s of doc.shapes) {
+    if (idSet.has(s.id)) {
+      issues.push({ path: `shapes.${s.id}`, message: `Duplicate shape id ${s.id}` });
+    }
+    idSet.add(s.id);
+    if (nSet.has(s.n)) {
+      issues.push({ path: `shapes.${s.id}.n`, message: `Duplicate shape number ${s.n}` });
+    }
+    nSet.add(s.n);
+    if (s.kind === "arrow" && !s.arrow) {
+      issues.push({ path: `shapes.${s.id}.arrow`, message: "Arrow shape missing arrow metrics" });
+    }
+  }
+
+  for (const s of doc.shapes) {
+    for (const ref of [...s.from_ids, ...s.to_ids]) {
+      if (!idSet.has(ref) || ref === s.id) {
+        issues.push({
+          path: `shapes.${s.id}`,
+          message: `Invalid target reference "${ref}"`
+        });
+      }
+    }
+  }
+
+  return issues;
+}

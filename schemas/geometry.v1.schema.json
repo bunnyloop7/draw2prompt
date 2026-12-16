@@ -1,0 +1,272 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bunnyloop7/draw2prompt/schemas/geometry.v1.schema.json",
+  "title": "draw2prompt Geometry v1",
+  "description": "Canonical geometry interchange schema for draw2prompt v1.0.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "schema_version",
+    "capture_id",
+    "frame",
+    "shapes",
+    "redactions",
+    "global_memo"
+  ],
+  "properties": {
+    "schema": {
+      "const": "draw2prompt/geometry"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "capture_id": {
+      "type": "string",
+      "minLength": 4,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "frame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "width_px", "height_px", "crop_px", "scale_factor"],
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": ["screen", "clipboard", "file"]
+        },
+        "width_px": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32768
+        },
+        "height_px": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32768
+        },
+        "crop_px": {
+          "type": "array",
+          "description": "[x, y, width, height] in physical capture pixels",
+          "prefixItems": [
+            { "type": "integer", "minimum": 0 },
+            { "type": "integer", "minimum": 0 },
+            { "type": "integer", "minimum": 1 },
+            { "type": "integer", "minimum": 1 }
+          ],
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "scale_factor": {
+          "type": ["number", "null"],
+          "exclusiveMinimum": 0,
+          "maximum": 16
+        }
+      }
+    },
+    "shapes": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "$ref": "#/$defs/shape"
+      }
+    },
+    "redactions": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "$ref": "#/$defs/redaction"
+      }
+    },
+    "global_memo": {
+      "type": ["string", "null"],
+      "maxLength": 1000
+    }
+  },
+  "$defs": {
+    "point_pct": {
+      "type": "array",
+      "prefixItems": [
+        { "type": "number", "minimum": 0, "maximum": 100 },
+        { "type": "number", "minimum": 0, "maximum": 100 }
+      ],
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "bbox_pct": {
+      "type": "array",
+      "description": "[x, y, width, height] in 0..100% relative to frame.crop_px",
+      "prefixItems": [
+        { "type": "number", "minimum": 0, "maximum": 100 },
+        { "type": "number", "minimum": 0, "maximum": 100 },
+        { "type": "number", "minimum": 0, "maximum": 100 },
+        { "type": "number", "minimum": 0, "maximum": 100 }
+      ],
+      "minItems": 4,
+      "maxItems": 4
+    },
+    "grid_cell": {
+      "type": "string",
+      "enum": [
+        "top-left",
+        "top-center",
+        "top-right",
+        "middle-left",
+        "center",
+        "middle-right",
+        "bottom-left",
+        "bottom-center",
+        "bottom-right"
+      ]
+    },
+    "direction_8": {
+      "type": "string",
+      "enum": [
+        "right",
+        "down-right",
+        "down",
+        "down-left",
+        "left",
+        "up-left",
+        "up",
+        "up-right"
+      ]
+    },
+    "arrow_metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "start",
+        "end",
+        "angle_deg",
+        "direction_8",
+        "length_ratio",
+        "rotation_dir"
+      ],
+      "properties": {
+        "start": { "$ref": "#/$defs/point_pct" },
+        "end": { "$ref": "#/$defs/point_pct" },
+        "angle_deg": {
+          "type": "number",
+          "minimum": 0,
+          "exclusiveMaximum": 360
+        },
+        "direction_8": { "$ref": "#/$defs/direction_8" },
+        "length_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "rotation_dir": {
+          "type": ["string", "null"],
+          "enum": ["cw", "ccw", null]
+        }
+      }
+    },
+    "shape": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "n",
+        "kind",
+        "semantic",
+        "semantic_source",
+        "points",
+        "bbox",
+        "grid",
+        "from_ids",
+        "to_ids",
+        "target_source",
+        "memo"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^s[1-9][0-9]*$"
+        },
+        "n": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["arrow", "line", "rect", "ellipse", "lasso"]
+        },
+        "semantic": {
+          "type": "string",
+          "enum": [
+            "unspecified",
+            "target",
+            "subject_motion",
+            "camera_motion",
+            "composition"
+          ]
+        },
+        "semantic_source": {
+          "type": "string",
+          "enum": ["user", "inferred"]
+        },
+        "points": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/point_pct" }
+        },
+        "bbox": { "$ref": "#/$defs/bbox_pct" },
+        "grid": { "$ref": "#/$defs/grid_cell" },
+        "arrow": { "$ref": "#/$defs/arrow_metrics" },
+        "from_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^s[1-9][0-9]*$"
+          }
+        },
+        "to_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^s[1-9][0-9]*$"
+          }
+        },
+        "target_source": {
+          "type": "string",
+          "enum": ["auto", "user"]
+        },
+        "memo": {
+          "type": ["string", "null"],
+          "maxLength": 500
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "kind": { "const": "arrow" } }
+          },
+          "then": {
+            "properties": {
+              "arrow": { "$ref": "#/$defs/arrow_metrics" }
+            },
+            "required": ["arrow"]
+          }
+        }
+      ]
+    },
+    "redaction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "bbox"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^r[1-9][0-9]*$"
+        },
+        "bbox": { "$ref": "#/$defs/bbox_pct" }
+      }
+    }
+  }
+}
