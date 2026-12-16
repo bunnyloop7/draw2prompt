@@ -1,7 +1,9 @@
 import {
+  DEFAULT_EXECUTION_POLICY,
   DEFAULT_LANGUAGE,
   type AgentHostId,
   type Direction8,
+  type ExecutionPolicy,
   type GeometryDocumentV1,
   type GeometryShape,
   type GridCell,
@@ -21,7 +23,26 @@ export interface Mode0FormatOptions {
   imagePath?: string | null;
   /** Convert Windows path C:\... to /mnt/c/... when pasting into WSL terminals. */
   wslPath?: boolean;
+  /** Host-agent execution policy line. Default: confirm_first. */
+  executionPolicy?: ExecutionPolicy;
+  /**
+   * clipboard (default): final local clipboard text.
+   * external: text sent to Mode 1/2 providers; never contains local paths, the temp PNG
+   * placeholder or host skill prefixes.
+   */
+  purpose?: "clipboard" | "external";
 }
+
+/** Placeholder the desktop backend replaces with the saved temp PNG path in the final clipboard text only. */
+export const TEMP_PNG_PATH_PLACEHOLDER = "__TEMP_PNG_PATH__";
+
+/** Localized `[Reference Image]` line prefixes (mirrored by the Rust external-text sanitizer). */
+export const REFERENCE_IMAGE_PREFIXES: readonly string[] = [
+  "[Reference Image]",
+  "[参考图像]",
+  "[参照画像]",
+  "[참고 이미지]"
+];
 
 const HOST_SKILL_PREFIX: Record<AgentHostId, string | null> = {
   claude_code: "/drawprompt",
@@ -360,6 +381,7 @@ interface Mode0Template {
   redactionsLine: (count: number) => string;
   confirmHeader: string;
   executionPolicy: string;
+  executionPolicyFast: string;
 }
 
 const MODE0_TEMPLATES: Record<OutputLanguage, Mode0Template> = {
@@ -377,7 +399,9 @@ const MODE0_TEMPLATES: Record<OutputLanguage, Mode0Template> = {
       `[Redactions] ${n} sensitive region(s) were opaquely masked.`,
     confirmHeader: "[Needs Confirmation]",
     executionPolicy:
-      "[Execution Policy] Always confirm when target or action is ambiguous/conflicting, and operate strictly within the host agent's existing approval policy."
+      "[Execution Policy] Always confirm when target or action is ambiguous/conflicting, and operate strictly within the host agent's existing approval policy.",
+    executionPolicyFast:
+      "[Execution Policy] Fast proceed: act directly only when target, direction and action are unambiguous and within the host agent's existing approval policy. Always confirm first if targets are ambiguous, memo and shapes conflict, subject vs camera motion is unclear, or the action is destructive, external, or approval-gated. Disclose any minor autonomous choice in one line at the end."
   },
   zh: {
     langLine: "[语言] zh",
@@ -393,7 +417,9 @@ const MODE0_TEMPLATES: Record<OutputLanguage, Mode0Template> = {
       `[遮挡区域] 为保护敏感信息，已不透明遮挡 ${n} 处区域。`,
     confirmHeader: "[需要确认]",
     executionPolicy:
-      "[执行条件] 若目标或操作存在歧义或冲突，执行前必须先确认，且严格在宿主代理既有的审批与安全策略范围内执行。"
+      "[执行条件] 若目标或操作存在歧义或冲突，执行前必须先确认，且严格在宿主代理既有的审批与安全策略范围内执行。",
+    executionPolicyFast:
+      "[执行条件] 直接执行：仅当目标、方向和操作均明确且在宿主代理既有审批策略范围内时才直接执行。若目标存在歧义、备注与图形冲突、无法区分主体移动与镜头运动，或涉及删除、外部传输等需审批的操作，必须先确认。自主做出的细微表述选择须在最后用一行说明。"
   },
   ja: {
     langLine: "[言語] ja",
@@ -409,7 +435,9 @@ const MODE0_TEMPLATES: Record<OutputLanguage, Mode0Template> = {
       `[マスク領域] 機密情報保護のため ${n} 箇所を不透明マスク処理しました。`,
     confirmHeader: "[要確認]",
     executionPolicy:
-      "[実行条件] 対象や操作に曖昧さや矛盾がある場合は実行前に必ず確認し、ホストエージェントの既存承認・セキュリティポリシーの範囲内でのみ実行してください。"
+      "[実行条件] 対象や操作に曖昧さや矛盾がある場合は実行前に必ず確認し、ホストエージェントの既存承認・セキュリティポリシーの範囲内でのみ実行してください。",
+    executionPolicyFast:
+      "[実行条件] 即時実行: 対象・方向・操作が明確で、ホストエージェントの既存承認ポリシーの範囲内の場合にのみ即時実行します。対象が曖昧、メモと図形が矛盾、被写体移動とカメラ移動の区別が不可能、または削除・外部送信など承認が必要な操作の場合は必ず事前に確認します。自律的に決めた細かな表現上の選択は最後に1行で開示します。"
   },
   ko: {
     langLine: "[언어] ko",
@@ -425,7 +453,9 @@ const MODE0_TEMPLATES: Record<OutputLanguage, Mode0Template> = {
       `[가려진 영역] 민감 정보 보호를 위해 ${n}개 영역이 불투명 처리되었습니다.`,
     confirmHeader: "[확인 필요]",
     executionPolicy:
-      "[실행 조건] 대상·행동이 모호하거나 충돌하면 실행 전 반드시 확인하고, 대상 에이전트의 기존 승인·보안 정책 범위에서만 진행합니다."
+      "[실행 조건] 대상·행동이 모호하거나 충돌하면 실행 전 반드시 확인하고, 대상 에이전트의 기존 승인·보안 정책 범위에서만 진행합니다.",
+    executionPolicyFast:
+      "[실행 조건] 바로 진행: 대상·방향·행동이 명확하고 대상 에이전트의 기존 승인 정책 범위일 때만 바로 진행합니다. 대상이 모호하거나 메모와 도형이 충돌하거나 피사체/카메라 이동 구분이 불가능하거나 삭제·외부 전송 등 승인이 필요한 작업이면 반드시 먼저 확인합니다. 자율적으로 정한 사소한 표현 선택은 마지막에 1줄로 공개합니다."
   }
 };
 
@@ -436,10 +466,12 @@ export function formatMode0Output(
   const lang: OutputLanguage = options.language ?? DEFAULT_LANGUAGE;
   const host: AgentHostId = options.host ?? "generic";
   const skillInstalled = options.skillInstalled ?? false;
+  const executionPolicy = options.executionPolicy ?? DEFAULT_EXECUTION_POLICY;
+  const forExternal = options.purpose === "external";
   const tpl = MODE0_TEMPLATES[lang];
   const lines: string[] = [];
 
-  if (options.profile === "local_cli_agent" && skillInstalled) {
+  if (!forExternal && options.profile === "local_cli_agent" && skillInstalled) {
     const prefix = HOST_SKILL_PREFIX[host];
     if (prefix) lines.push(prefix);
   }
@@ -447,7 +479,8 @@ export function formatMode0Output(
   lines.push("drawprompt-format: 1");
   lines.push(tpl.langLine);
 
-  if (options.profile === "local_cli_agent" && options.imagePath) {
+  // Local file paths (and the temp PNG placeholder) never leave the machine.
+  if (!forExternal && options.profile === "local_cli_agent" && options.imagePath) {
     const displayPath = options.wslPath
       ? toWslPath(options.imagePath)
       : options.imagePath;
@@ -480,7 +513,9 @@ export function formatMode0Output(
     for (const note of ambiguities) lines.push(`- ${note}`);
   }
 
-  lines.push(tpl.executionPolicy);
+  lines.push(
+    executionPolicy === "fast_proceed" ? tpl.executionPolicyFast : tpl.executionPolicy
+  );
 
   return lines.join("\n");
 }

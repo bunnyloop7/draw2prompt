@@ -103,7 +103,10 @@ export interface EditableShape {
   toIds: string[];
   targetSource: TargetSource;
   memo: string | null;
+  /** True after the user explicitly released edge snap; displayPointsPx is then rebuilt from rawPoints. */
   snapDisabled: boolean;
+  /** True while displayPointsPx holds an edge-snapped polygon (rawPoints stay untouched). */
+  snapApplied: boolean;
 }
 
 export interface EditableRedaction {
@@ -130,6 +133,16 @@ export type AgentHostId =
   | "generic";
 
 export type OutputLanguage = "en" | "zh" | "ja" | "ko";
+
+/**
+ * Host-agent execution policy embedded in Mode 0 output.
+ * - confirm_first (default): summarize and ask before acting.
+ * - fast_proceed: proceed on unambiguous requests, but mandatory confirmation still applies
+ *   for ambiguity, memo/arrow conflicts, subject-vs-camera uncertainty and approval-gated actions.
+ */
+export type ExecutionPolicy = "confirm_first" | "fast_proceed";
+
+export const DEFAULT_EXECUTION_POLICY: ExecutionPolicy = "confirm_first";
 
 export const SUPPORTED_LANGUAGES: readonly OutputLanguage[] = [
   "en",

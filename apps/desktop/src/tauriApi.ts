@@ -1,104 +1,92 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { AdapterSupportTier } from "./types/generated/AdapterSupportTier";
+import type { AgentHostId } from "./types/generated/AgentHostId";
+import type { AnalysisOutcome } from "./types/generated/AnalysisOutcome";
+import type { AnalysisRequest } from "./types/generated/AnalysisRequest";
+import type { BackendGateStatus } from "./types/generated/BackendGateStatus";
+import type { CaptureFrameMeta } from "./types/generated/CaptureFrameMeta";
+import type { CommitResultPayload } from "./types/generated/CommitResultPayload";
+import type { ConnectionStatus } from "./types/generated/ConnectionStatus";
+import type { DefaultEnterBackend } from "./types/generated/DefaultEnterBackend";
+import type { DoctorApprovalTicket } from "./types/generated/DoctorApprovalTicket";
+import type { DoctorReport } from "./types/generated/DoctorReport";
+import type { EditorHandoffPayload } from "./types/generated/EditorHandoffPayload";
+import type { ExternalPayloadPreview } from "./types/generated/ExternalPayloadPreview";
+import type { FastDiagnoseReport } from "./types/generated/FastDiagnoseReport";
+import type { LastResultSummary } from "./types/generated/LastResultSummary";
+import type { Mode1ConfigInput } from "./types/generated/Mode1ConfigInput";
+import type { Mode2ConfigInput } from "./types/generated/Mode2ConfigInput";
+import type { OverlayReadyStage } from "./types/generated/OverlayReadyStage";
+import type { OverlayStatus } from "./types/generated/OverlayStatus";
+import type { ProviderTarget } from "./types/generated/ProviderTarget";
+import type { ProviderVerificationState } from "./types/generated/ProviderVerificationState";
+import type { RecentSessionPayload } from "./types/generated/RecentSessionPayload";
+import type { RecentSessionSummary } from "./types/generated/RecentSessionSummary";
+import type { SessionStateSnapshot } from "./types/generated/SessionStateSnapshot";
+import type { SessionStatus } from "./types/generated/SessionStatus";
+import type { SettingsV1 } from "./types/generated/SettingsV1";
+import type { StartupReport } from "./types/generated/StartupReport";
+import type { UpdateCheckResult } from "./types/generated/UpdateCheckResult";
+import type { UserConsentRecord } from "./types/generated/UserConsentRecord";
+import type { WindowRect } from "./types/generated/WindowRect";
 
-export interface WindowRectDto {
-  title: string;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
+// All DTOs come from the Rust definitions via ts-rs (src/types/generated). The `*Dto` names are
+// kept as aliases so existing UI code keeps compiling.
+export type WindowRectDto = WindowRect;
+export type CaptureFrameMetaDto = CaptureFrameMeta;
+export type SettingsV1Dto = SettingsV1;
+export type FastDiagnoseReportDto = FastDiagnoseReport;
+export type CommitResultDto = CommitResultPayload;
+export type LastResultSummaryDto = LastResultSummary;
+export type {
+  AdapterSupportTier,
+  AgentHostId,
+  AnalysisOutcome,
+  AnalysisRequest,
+  BackendGateStatus,
+  ConnectionStatus,
+  DefaultEnterBackend,
+  DoctorApprovalTicket,
+  DoctorReport,
+  EditorHandoffPayload,
+  ExternalPayloadPreview,
+  Mode1ConfigInput,
+  Mode2ConfigInput,
+  OverlayReadyStage,
+  OverlayStatus,
+  ProviderTarget,
+  ProviderVerificationState,
+  RecentSessionPayload,
+  RecentSessionSummary,
+  SessionStateSnapshot,
+  SessionStatus,
+  StartupReport,
+  UpdateCheckResult,
+  UserConsentRecord
+};
 
-export interface CaptureFrameMetaDto {
-  session_id: string;
-  generation: number;
-  capture_id: string;
-  frame_token: string;
-  source: "screen" | "clipboard" | "file";
-  width_px: number;
-  height_px: number;
-  origin_x: number;
-  origin_y: number;
-  scale_factor: number | null;
-  windows: WindowRectDto[];
-}
+/** Backend → WebView events (see src-tauri/src/lifecycle.rs). */
+export const TAURI_EVENTS = {
+  triggerCapture: "draw2prompt://trigger-capture",
+  overlayPrepare: "draw2prompt://overlay-prepare",
+  overlayClear: "draw2prompt://overlay-clear",
+  captureReady: "draw2prompt://capture-ready",
+  editorOpen: "draw2prompt://editor-open",
+  sessionReopen: "draw2prompt://session-reopen",
+  analysisProgress: "draw2prompt://analysis-progress",
+  updateRequested: "draw2prompt://update-check-requested"
+} as const;
 
-export type DefaultEnterBackend = "mode0" | "mode1" | "mode2";
-export type AdapterSupportTier = "supported" | "experimental" | "unsupported";
-export type ConnectionStatus = "unchecked" | "binary_found" | "verified" | "failed";
-
-export interface UserConsentRecord {
-  accepted: boolean;
-  policy_revision: string;
-  accepted_endpoint_or_binary: string;
-  accepted_model: string;
-  accepted_at_epoch_sec: number | null;
-}
-
-export interface ProviderVerificationState {
-  adapter_support: AdapterSupportTier;
-  connection_status: ConnectionStatus;
-  user_consent: UserConsentRecord;
-  detected_binary_path: string | null;
-  detected_cli_version: string | null;
-  verification_fingerprint: string;
-}
-
-export interface SettingsV1Dto {
-  schema_version: number;
-  last_capture_mode: "region" | "window" | "fullscreen";
-  global_shortcut: string;
-  active_profile: "local_cli_agent" | "gui_web_vlm" | "video_image_tool";
-  active_host: "codex" | "claude_code" | "antigravity" | "opencode" | "kiro" | "generic";
-  output_language: "en" | "zh" | "ja" | "ko";
-  skill_installed_by_host: Record<string, boolean>;
-  render_memo_labels_on_image: boolean;
-  wsl_path_conversion: boolean;
-  edge_snap_strength_pct: number;
-  launch_on_startup: boolean;
-  default_enter_backend: DefaultEnterBackend;
-  mode1: {
-    provider_kind: "openai_compatible" | "gemini" | "anthropic";
-    endpoint_url: string;
-    model_id: string;
-    is_local_server: boolean;
-    timeout_ms: number;
-    verification: ProviderVerificationState;
-  };
-  mode2: {
-    active_cli: "codex" | "claude_code" | "antigravity" | "opencode" | "kiro" | "generic";
-    model_id: string;
-    timeout_ms: number;
-    cli_states: Record<string, ProviderVerificationState>;
-  };
-}
-
-export interface FastDiagnoseReportDto {
-  binary_path: string | null;
-  cli_version: string | null;
-  adapter_support: AdapterSupportTier;
-  connection_status: ConnectionStatus;
-  notes: string[];
-}
-
-export interface CommitResultDto {
-  temp_png_path: string | null;
-  clipboard_written: boolean;
-  clipboard_conflict: boolean;
-}
-
-export interface LastResultSummaryDto {
-  capture_id: string;
-  mode0_text: string;
-  analysis_text: string | null;
-  geometry_json: string;
-  temp_png_path: string | null;
-  age_seconds: number;
+interface ExternalPayloadInput {
+  mode0Text: string;
+  externalText?: string;
+  geometryJson: string;
+  pngBytes: number[];
 }
 
 export const tauriApi = {
-  getSettings: () => invoke<SettingsV1Dto>("get_settings"),
-  saveSettings: (next: SettingsV1Dto) => invoke<SettingsV1Dto>("save_settings", { next }),
-  saveMode1ApiKey: (apiKey: string) => invoke<void>("save_mode1_api_key", { apiKey }),
+  // Session / capture
+  getSessionState: () => invoke<SessionStateSnapshot>("get_session_state"),
   startMonitorCapture: () => invoke<CaptureFrameMetaDto>("start_monitor_capture"),
   getFrameRgbaBinary: (frameToken: string) =>
     invoke<ArrayBuffer>("get_frame_rgba_binary", { frameToken }),
@@ -113,6 +101,57 @@ export const tauriApi = {
     copyMode: "text" | "image";
     saveTempFile: boolean;
   }) => invoke<CommitResultDto>("commit_mode0_copy", payload),
+  getLastResultSummary: () => invoke<LastResultSummaryDto | null>("get_last_result_summary"),
+  recopyLastResult: (asImage: boolean) => invoke<void>("recopy_last_result", { asImage }),
+  /** Esc: keeps the frame + serialized editor state for 5 minutes (re-open). */
+  cancelSession: (editorStateJson?: string) =>
+    invoke<void>("cancel_current_session", { editorStateJson }),
+  reopenRecentSession: () => invoke<RecentSessionPayload>("reopen_recent_session"),
+  getRecentSessionSummary: () =>
+    invoke<RecentSessionSummary | null>("get_recent_session_summary"),
+
+  // Overlay lifecycle (overlay window only, except status / handoff take)
+  overlayAttach: () => invoke<OverlayStatus>("overlay_attach"),
+  overlayReportReady: (frameToken: string, stage: OverlayReadyStage) =>
+    invoke<OverlayStatus>("overlay_report_ready", { frameToken, stage }),
+  overlayReportCleared: () => invoke<OverlayStatus>("overlay_report_cleared"),
+  getOverlayStatus: () => invoke<OverlayStatus>("get_overlay_status"),
+  overlayOpenEditor: (editorStateJson: string) =>
+    invoke<void>("overlay_open_editor", { editorStateJson }),
+  takeEditorHandoff: () => invoke<EditorHandoffPayload | null>("take_editor_handoff"),
+
+  // Settings (main window only for writes)
+  getSettings: () => invoke<SettingsV1Dto>("get_settings"),
+  saveSettings: (next: SettingsV1Dto) => invoke<SettingsV1Dto>("save_settings", { next }),
+  updateGlobalShortcut: (newShortcut: string) =>
+    invoke<SettingsV1Dto>("update_global_shortcut", { newShortcut }),
+  setLaunchOnStartup: (enabled: boolean) =>
+    invoke<SettingsV1Dto>("set_launch_on_startup", { enabled }),
+  getStartupReport: () => invoke<StartupReport>("get_startup_report"),
+  checkForUpdates: () => invoke<UpdateCheckResult>("check_for_updates"),
+
+  // Mode 1 / Mode 2 configuration, diagnosis, doctor, consent, gate
+  saveMode1ApiKey: (apiKey: string) => invoke<void>("save_mode1_api_key", { apiKey }),
+  clearMode1ApiKey: () => invoke<void>("clear_mode1_api_key"),
+  updateMode1Config: (config: Mode1ConfigInput) =>
+    invoke<SettingsV1Dto>("update_mode1_config", { config }),
+  updateMode2Config: (config: Mode2ConfigInput) =>
+    invoke<SettingsV1Dto>("update_mode2_config", { config }),
+  diagnoseMode1Fast: () => invoke<FastDiagnoseReportDto>("diagnose_mode1_fast"),
+  diagnoseCliFast: (host: AgentHostId) =>
+    invoke<FastDiagnoseReportDto>("diagnose_cli_fast", { host }),
+  /** Live doctor makes one real model call (may consume quota): approval first, 2 min, single use. */
+  requestDoctorApproval: (target: ProviderTarget) =>
+    invoke<DoctorApprovalTicket>("request_doctor_approval", { target }),
+  runDoctorLive: (target: ProviderTarget, nonce: string) =>
+    invoke<DoctorReport>("run_doctor_live", { target, nonce }),
+  recordProviderConsent: (target: ProviderTarget, accepted: boolean) =>
+    invoke<BackendGateStatus>("record_provider_consent", { target, accepted }),
+  getBackendGateStatus: () => invoke<BackendGateStatus[]>("get_backend_gate_status"),
+
+  // Background analysis
+  startBackgroundAnalysis: (request: AnalysisRequest) =>
+    invoke<AnalysisOutcome>("start_background_analysis", { request }),
   runMode1BackgroundAnalysis: (payload: {
     captureId: string;
     mode0Text: string;
@@ -125,12 +164,10 @@ export const tauriApi = {
     geometryJson: string;
     pngBytes: number[];
   }) => invoke<CommitResultDto>("run_mode2_background_analysis", payload),
-  updateGlobalShortcut: (newShortcut: string) =>
-    invoke<SettingsV1Dto>("update_global_shortcut", { newShortcut }),
-  getLastResultSummary: () => invoke<LastResultSummaryDto | null>("get_last_result_summary"),
-  recopyLastResult: (asImage: boolean) => invoke<void>("recopy_last_result", { asImage }),
-  cancelSession: () => invoke<void>("cancel_current_session"),
-  diagnoseCliFast: (host: SettingsV1Dto["active_host"]) =>
-    invoke<FastDiagnoseReportDto>("diagnose_cli_fast", { host }),
-  recordConsentTimestamp: () => invoke<number>("record_user_consent_timestamp")
+  cancelAnalysis: () => invoke<boolean>("cancel_analysis"),
+  copyAnalysisResult: () => invoke<SessionStatus>("copy_analysis_result"),
+  previewExternalPayload: (payload: ExternalPayloadInput) =>
+    invoke<ExternalPayloadPreview>("preview_external_payload", { ...payload }),
+  previewExternalPng: (payload: Pick<ExternalPayloadInput, "geometryJson" | "pngBytes">) =>
+    invoke<ArrayBuffer>("preview_external_png", { ...payload })
 };

@@ -5,103 +5,15 @@ import type {
   EditableShape,
   GeometryDocumentV1,
   GeometryFrame,
+  PointPx,
   RawPoint,
   SemanticRole,
   ShapeKind
 } from "../types.js";
 import { classifyStroke, rebuildPointsForKind } from "../geometry/classify.js";
+import { snapLassoToEdges } from "../geometry/edgeSnap.js";
 import { buildGeometryDocumentV1 } from "../geometry/export.js";
 import { computeAutoTargetLinks, pruneDanglingLinks } from "../geometry/links.js";
-
-export type CommandId =
-  | "confirm_copy_primary"
-  | "confirm_copy_secondary"
-  | "cancel_overlay"
-  | "open_editor"
-  | "edit_selected_memo"
-  | "cycle_last_shape_kind"
-  | "delete_selected"
-  | "undo"
-  | "redo"
-  | "set_semantic_1"
-  | "set_semantic_2"
-  | "set_semantic_3"
-  | "set_semantic_4"
-  | "set_semantic_default"
-  | "toggle_redact_tool";
-
-export interface KeyLikeEvent {
-  code: string;
-  key: string;
-  ctrlKey?: boolean;
-  metaKey?: boolean;
-  shiftKey?: boolean;
-  altKey?: boolean;
-  isComposing?: boolean;
-  keyCode?: number;
-}
-
-/**
- * IME composition guard covering both Chromium/WebView2 and WebKit (bug 165004).
- */
-export function isImeComposing(event: KeyLikeEvent): boolean {
-  return Boolean(event.isComposing) || event.keyCode === 229;
-}
-
-/**
- * Resolves keyboard shortcuts using physical event.code so Korean/non-Latin IME
- * states do not break canvas shortcuts.
- */
-export function resolveShortcutCommand(
-  event: KeyLikeEvent,
-  inputMode: CanvasInputMode
-): CommandId | null {
-  if (isImeComposing(event)) return null;
-  const mod = Boolean(event.ctrlKey || event.metaKey);
-
-  if (inputMode === "text_edit") {
-    if (event.code === "Enter" && mod) return "confirm_copy_primary";
-    if (event.code === "Escape") return "cancel_overlay";
-    return null;
-  }
-
-  // Canvas mode shortcuts
-  if (mod && event.code === "KeyZ" && event.shiftKey) return "redo";
-  if (mod && event.code === "KeyY") return "redo";
-  if (mod && event.code === "KeyZ") return "undo";
-
-  if (mod || event.altKey) return null;
-
-  switch (event.code) {
-    case "Enter":
-      return event.shiftKey ? "confirm_copy_secondary" : "confirm_copy_primary";
-    case "Escape":
-      return "cancel_overlay";
-    case "KeyE":
-      return "open_editor";
-    case "KeyM":
-      return "edit_selected_memo";
-    case "Tab":
-      return "cycle_last_shape_kind";
-    case "Delete":
-    case "Backspace":
-      return "delete_selected";
-    case "Digit1":
-      return "set_semantic_1";
-    case "Digit2":
-      return "set_semantic_2";
-    case "Digit3":
-      return "set_semantic_3";
-    case "Digit4":
-      return "set_semantic_4";
-    case "Digit0":
-      return "set_semantic_default";
-    case "KeyR":
-      return "toggle_redact_tool";
-    default:
-      return null;
-  }
-}
 
 interface SessionSnapshot {
   shapes: EditableShape[];
@@ -185,12 +97,40 @@ export function createCanvasSession(
   };
 }
 
+/** Crop-local RGBA pixels used for post-drag edge snap of closed lassos. */
+export interface EdgeSnapSource {
+  rgba: Uint8ClampedArray;
+  width: number;
+  height: number;
+  /** 0..100; 0 disables snapping. */
+  strengthPct: number;
+}
+
+export interface AddStrokeOptions {
+  /** When given, a closed lasso is edge-snapped in the same undo step as its creation. */
+  edgeSnap?: EdgeSnapSource | null;
+}
+
 export function addStrokeShape(
   state: CanvasSessionState,
-  rawPoints: readonly RawPoint[]
+  rawPoints: readonly RawPoint[],
+  options: AddStrokeOptions = {}
 ): CanvasSessionState {
   const classified = classifyStroke(rawPoints, state.frame.scale_factor);
   if (classified.ignored) return state;
+
+  let displayPointsPx = classified.displayPointsPx;
+  let snapApplied = false;
+  const snap = options.edgeSnap;
+  if (classified.kind === "lasso" && snap && snap.strengthPct > 0) {
+    const snapped = snapLassoToEdges(rawPoints, snap.rgba, snap.width, snap.height, {
+      strengthPct: snap.strengthPct
+    });
+    if (snapped.length >= 3) {
+      displayPointsPx = snapped;
+      snapApplied = true;
+    }
+  }
 
   const n = state.nextShapeNumber;
   const id = `s${n}`;
@@ -201,12 +141,13 @@ export function addStrokeShape(
     semantic: state.activeSemantic,
     semanticSource: state.activeSemantic === "unspecified" ? "inferred" : "user",
     rawPoints: rawPoints.map((p) => ({ ...p })),
-    displayPointsPx: classified.displayPointsPx,
+    displayPointsPx,
     fromIds: [],
     toIds: [],
     targetSource: "auto",
     memo: null,
-    snapDisabled: false
+    snapDisabled: false,
+    snapApplied
   };
 
   const links = computeAutoTargetLinks(
@@ -272,7 +213,9 @@ export function setShapeKind(
         s.rawPoints,
         nextKind,
         state.frame.scale_factor
-      )
+      ),
+      // Kind changes always rebuild from untouched rawPoints, so any snap is dropped.
+      snapApplied: false
     };
     if (s.targetSource === "auto") {
       const links = computeAutoTargetLinks(
@@ -304,6 +247,79 @@ export function cycleShapeKind(
   const idx = KIND_CYCLE_ORDER.indexOf(shape.kind);
   const nextKind = KIND_CYCLE_ORDER[(idx + 1) % KIND_CYCLE_ORDER.length]!;
   return setShapeKind(state, id, nextKind);
+}
+
+/**
+ * Applies an edge-snapped polygon to a closed lasso as one undoable step. rawPoints are
+ * never modified, so releasing the snap or undoing restores the hand-drawn path exactly.
+ */
+export function applyEdgeSnapPoints(
+  state: CanvasSessionState,
+  shapeId: string,
+  snappedPointsPx: readonly PointPx[]
+): CanvasSessionState {
+  const target = state.shapes.find((s) => s.id === shapeId);
+  if (!target || target.kind !== "lasso" || snappedPointsPx.length < 3) return state;
+
+  const { undoStack, redoStack } = pushUndo(state);
+  return {
+    ...state,
+    shapes: state.shapes.map((s) =>
+      s.id === shapeId
+        ? {
+            ...s,
+            displayPointsPx: snappedPointsPx.map((p) => [p[0], p[1]] as PointPx),
+            snapApplied: true,
+            snapDisabled: false
+          }
+        : s
+    ),
+    undoStack,
+    redoStack
+  };
+}
+
+/** Runs the local Sobel snap on a lasso's rawPoints and applies it as one undoable step. */
+export function snapLassoShape(
+  state: CanvasSessionState,
+  shapeId: string,
+  source: EdgeSnapSource
+): CanvasSessionState {
+  const target = state.shapes.find((s) => s.id === shapeId);
+  if (!target || target.kind !== "lasso" || source.strengthPct <= 0) return state;
+  const snapped = snapLassoToEdges(target.rawPoints, source.rgba, source.width, source.height, {
+    strengthPct: source.strengthPct
+  });
+  return applyEdgeSnapPoints(state, shapeId, snapped);
+}
+
+/**
+ * "Release snap" chip: restores displayPointsPx from rawPoints and marks the shape so later
+ * automatic snaps are skipped. Undo re-applies the previous snapped polygon.
+ */
+export function releaseEdgeSnap(
+  state: CanvasSessionState,
+  shapeId: string
+): CanvasSessionState {
+  const target = state.shapes.find((s) => s.id === shapeId);
+  if (!target || (!target.snapApplied && target.snapDisabled)) return state;
+
+  const { undoStack, redoStack } = pushUndo(state);
+  return {
+    ...state,
+    shapes: state.shapes.map((s) =>
+      s.id === shapeId
+        ? {
+            ...s,
+            displayPointsPx: rebuildPointsForKind(s.rawPoints, s.kind, state.frame.scale_factor),
+            snapApplied: false,
+            snapDisabled: true
+          }
+        : s
+    ),
+    undoStack,
+    redoStack
+  };
 }
 
 export function updateShapeMemo(

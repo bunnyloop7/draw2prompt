@@ -3,4 +3,8 @@ import type { AdapterSupportTier } from "./AdapterSupportTier";
 import type { ConnectionStatus } from "./ConnectionStatus";
 import type { UserConsentRecord } from "./UserConsentRecord";
 
+/**
+ * Rust-owned verification state. `save_settings` never accepts these fields from the
+ * WebView; they change only through diagnose / doctor / consent IPC commands.
+ */
 export type ProviderVerificationState = { adapter_support: AdapterSupportTier, connection_status: ConnectionStatus, user_consent: UserConsentRecord, detected_binary_path: string | null, detected_cli_version: string | null, verification_fingerprint: string, };

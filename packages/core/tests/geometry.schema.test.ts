@@ -55,7 +55,8 @@ describe("geometry.v1.schema.json and canonical math", () => {
         toIds: [],
         targetSource: "auto",
         memo: "인물",
-        snapDisabled: false
+        snapDisabled: false,
+        snapApplied: false
       },
       {
         id: "s2",
@@ -72,7 +73,8 @@ describe("geometry.v1.schema.json and canonical math", () => {
         toIds: [],
         targetSource: "auto",
         memo: "천천히 이동",
-        snapDisabled: false
+        snapDisabled: false,
+        snapApplied: false
       }
     ];
 

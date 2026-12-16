@@ -1,18 +1,44 @@
+//! Tauri IPC surface. Every command checks the calling window label against a fixed policy:
+//! settings, credentials, doctor and consent are `main`-only; overlay lifecycle reports are
+//! `overlay`-only.
+
+pub mod analysis;
+pub mod settings;
+
 use crate::errors::{AppError, ErrorCode};
+use crate::image_input;
+use crate::lifecycle::{self, MAIN_LABEL, OVERLAY_LABEL};
+use crate::overlay::{OverlayReadyStage, OverlayStatus, ReadyDecision};
 use crate::platform;
-use crate::providers::{self, FastDiagnoseReport};
+use crate::providers::{self, external};
 use crate::state::{
-    AppState, CaptureFrameMeta, LastResultEntry, LastResultSummary, SessionStateSnapshot,
-    SessionStatus, StoredFrame,
+    AppState, CaptureFrameMeta, EditorHandoff, LastResultEntry, LastResultSummary, RecentSession,
+    RecentSessionSummary, SessionStateSnapshot, SessionStatus, StoredFrame,
 };
-use crate::storage::{
-    save_secret_to_keyring, save_settings_atomic, AgentHostId, DefaultEnterBackend, SettingsV1,
-    TempCaptureStore,
-};
+use crate::storage::TempCaptureStore;
 use serde::{Deserialize, Serialize};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Manager, State};
+use std::time::Instant;
+use tauri::{AppHandle, Emitter, State, WebviewWindow};
 use ts_rs::TS;
+
+pub const MAIN_ONLY: &[&str] = &[MAIN_LABEL];
+pub const OVERLAY_ONLY: &[&str] = &[OVERLAY_LABEL];
+pub const ANY_UI: &[&str] = &[MAIN_LABEL, OVERLAY_LABEL];
+
+pub fn label_allowed(label: &str, allowed: &[&str]) -> bool {
+    allowed.contains(&label)
+}
+
+pub fn guard(window: &WebviewWindow, allowed: &[&str]) -> Result<(), AppError> {
+    if label_allowed(window.label(), allowed) {
+        Ok(())
+    } else {
+        Err(AppError::new(
+            ErrorCode::InternalStateError,
+            format!("command not allowed from window '{}'", window.label()),
+        ))
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../src/types/generated/")]
@@ -22,219 +48,91 @@ pub struct CommitResultPayload {
     pub clipboard_conflict: bool,
 }
 
-#[tauri::command]
-pub fn get_session_state(state: State<'_, AppState>) -> Result<SessionStateSnapshot, AppError> {
-    let mut inner = state
-        .inner
-        .lock()
-        .map_err(|_| AppError::new(ErrorCode::ClipboardBusy, "state lock poisoned"))?;
-    let has_last = AppState::get_valid_last_result(&mut inner).is_some();
-    Ok(SessionStateSnapshot {
-        status: inner.status,
-        session_id: inner.session_id.clone(),
-        generation: inner.generation,
-        has_last_result: has_last,
-        active_error: inner.active_error.clone(),
-    })
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/types/generated/")]
+pub struct EditorHandoffPayload {
+    pub session_id: String,
+    pub meta: CaptureFrameMeta,
+    pub editor_state_json: String,
 }
 
 #[tauri::command]
-pub fn get_settings(state: State<'_, AppState>) -> Result<SettingsV1, AppError> {
-    let inner = state
-        .inner
-        .lock()
-        .map_err(|_| AppError::new(ErrorCode::SettingsNewerSchema, "state lock poisoned"))?;
-    Ok(inner.settings.clone())
+pub fn get_session_state(window: WebviewWindow, state: State<'_, AppState>) -> Result<SessionStateSnapshot, AppError> {
+    guard(&window, ANY_UI)?;
+    Ok(state.lock()?.snapshot())
 }
 
+/// Main-window capture (legacy path and editor "capture again"). Hides our own windows first.
 #[tauri::command]
-pub fn save_settings(
-    state: State<'_, AppState>,
-    mut next: SettingsV1,
-) -> Result<SettingsV1, AppError> {
-    // Enforce 3-tier gate before allowing Mode 1 or Mode 2 as default Enter backend.
-    match next.default_enter_backend {
-        DefaultEnterBackend::Mode0 => {}
-        DefaultEnterBackend::Mode1 => {
-            let fp = providers::compute_verification_fingerprint(
-                &next.mode1.endpoint_url,
-                "mode1",
-                &next.mode1.model_id,
-                &next.mode1.verification.user_consent.policy_revision,
-            );
-            if !providers::can_enable_as_default_enter(&next.mode1.verification, &fp) {
-                next.default_enter_backend = DefaultEnterBackend::Mode0;
-                return Err(AppError::new(
-                    ErrorCode::CliUnverified,
-                    "Mode 1 must complete verification and consent before setting as default Enter",
-                ));
-            }
-        }
-        DefaultEnterBackend::Mode2 => {
-            let key = serde_json::to_string(&next.mode2.active_cli)
-                .unwrap_or_default()
-                .trim_matches('"')
-                .to_string();
-            let cli_st = next.mode2.cli_states.get(&key);
-            let eligible = cli_st
-                .map(|st| {
-                    let fp = providers::compute_verification_fingerprint(
-                        st.detected_binary_path.as_deref().unwrap_or(""),
-                        st.detected_cli_version.as_deref().unwrap_or(""),
-                        &next.mode2.model_id,
-                        &st.user_consent.policy_revision,
-                    );
-                    providers::can_enable_as_default_enter(st, &fp)
-                })
-                .unwrap_or(false);
-            if !eligible {
-                next.default_enter_backend = DefaultEnterBackend::Mode0;
-                return Err(AppError::new(
-                    ErrorCode::CliUnverified,
-                    "Mode 2 CLI must pass adapter_support + connection_status + user_consent before setting as default Enter",
-                ));
-            }
-        }
-    }
-
-    let mut inner = state
-        .inner
-        .lock()
-        .map_err(|_| AppError::new(ErrorCode::SettingsNewerSchema, "state lock poisoned"))?;
-    save_settings_atomic(&inner.settings_path, &next)?;
-    inner.settings = next.clone();
-    Ok(next)
-}
-
-#[tauri::command]
-pub fn save_mode1_api_key(api_key: String) -> Result<(), AppError> {
-    if api_key.trim().is_empty() {
-        return Err(AppError::new(
-            ErrorCode::MissingCredential,
-            "API key cannot be empty",
-        ));
-    }
-    save_secret_to_keyring("mode1_api_key", api_key.trim())
-}
-
-#[tauri::command]
-pub fn start_monitor_capture(
+pub async fn start_monitor_capture(
+    window: WebviewWindow,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<CaptureFrameMeta, AppError> {
-    // Ensure overlay is hidden before capturing so we never capture our own window.
-    if let Some(overlay) = app.get_webview_window("overlay") {
-        let _ = overlay.hide();
+    guard(&window, ANY_UI)?;
+    lifecycle::hide_overlay(&app, &state);
+    let app2 = app.clone();
+    let captured = tauri::async_runtime::spawn_blocking(move || lifecycle::capture_hiding_own_windows(&app2, true))
+        .await
+        .map_err(|e| AppError::internal(format!("capture task: {e}")))??;
+    let meta = lifecycle::store_screen_frame(&state, captured)?;
+    // The main-window editor displays this frame (also when the app was resident in the tray).
+    if window.label() == MAIN_LABEL {
+        lifecycle::show_main(&app);
     }
-
-    let captured = platform::capture_monitor_at_cursor()?;
-    let mut inner = state
-        .inner
-        .lock()
-        .map_err(|_| AppError::new(ErrorCode::ScreenPermissionDenied, "state lock poisoned"))?;
-
-    inner.generation += 1;
-    let session_id = format!("sess_{}", uuid::Uuid::new_v4().simple());
-    let capture_id = format!("cap_{}", uuid::Uuid::new_v4().simple());
-    let frame_token = uuid::Uuid::new_v4().simple().to_string();
-
-    let meta = CaptureFrameMeta {
-        session_id: session_id.clone(),
-        generation: inner.generation,
-        capture_id: capture_id.clone(),
-        frame_token: frame_token.clone(),
-        source: "screen".to_string(),
-        width_px: captured.width_px,
-        height_px: captured.height_px,
-        origin_x: captured.origin_x,
-        origin_y: captured.origin_y,
-        scale_factor: Some(captured.scale_factor),
-        windows: captured.windows,
-    };
-
-    // Keep only current session frame in memory to bound RAM footprint.
-    inner.frames.clear();
-    inner.frames.insert(
-        frame_token,
-        StoredFrame {
-            meta: meta.clone(),
-            rgba: captured.rgba,
-        },
-    );
-    inner.session_id = Some(session_id);
-    inner.status = SessionStatus::SelectingRegion;
-    inner.active_error = None;
-
     Ok(meta)
 }
 
-/// Binary IPC path (`tauri::ipc::Response`) returning raw RGBA bytes without JSON serialization.
+/// Binary IPC (`tauri::ipc::Response`): raw RGBA without JSON serialization.
 #[tauri::command]
 pub fn get_frame_rgba_binary(
+    window: WebviewWindow,
     state: State<'_, AppState>,
     frame_token: String,
 ) -> Result<tauri::ipc::Response, AppError> {
-    let inner = state
-        .inner
-        .lock()
-        .map_err(|_| AppError::new(ErrorCode::ImageInvalidOrTooLarge, "state lock poisoned"))?;
+    guard(&window, ANY_UI)?;
+    let inner = state.lock()?;
     let frame = inner.frames.get(&frame_token).ok_or_else(|| {
-        AppError::new(
-            ErrorCode::ImageInvalidOrTooLarge,
-            "frame token expired or unknown",
-        )
+        AppError::new(ErrorCode::SessionExpired, "frame token expired or unknown")
     })?;
     Ok(tauri::ipc::Response::new(frame.rgba.clone()))
 }
 
-#[tauri::command]
-pub fn open_clipboard_image_session(
-    state: State<'_, AppState>,
-) -> Result<CaptureFrameMeta, AppError> {
-    let (w, h, rgba) = platform::read_clipboard_image()?;
-    if w == 0 || h == 0 || (w as u64 * h as u64) > 33_177_600 {
-        return Err(AppError::new(
-            ErrorCode::ImageInvalidOrTooLarge,
-            "clipboard image exceeds 8K pixel safety limit",
-        ));
-    }
-    let mut inner = state
-        .inner
-        .lock()
-        .map_err(|_| AppError::new(ErrorCode::ClipboardBusy, "state lock poisoned"))?;
-    inner.generation += 1;
-    let session_id = format!("sess_{}", uuid::Uuid::new_v4().simple());
-    let capture_id = format!("cap_{}", uuid::Uuid::new_v4().simple());
-    let frame_token = uuid::Uuid::new_v4().simple().to_string();
-
-    let meta = CaptureFrameMeta {
-        session_id: session_id.clone(),
-        generation: inner.generation,
-        capture_id,
-        frame_token: frame_token.clone(),
-        source: "clipboard".to_string(),
-        width_px: w,
-        height_px: h,
-        origin_x: 0,
-        origin_y: 0,
-        scale_factor: None,
-        windows: Vec::new(),
-    };
+fn store_still_frame(state: &AppState, source: &str, w: u32, h: u32, rgba: Vec<u8>) -> Result<CaptureFrameMeta, AppError> {
+    let mut inner = state.lock()?;
+    let (generation, session_id) = inner.begin_new_session(SessionStatus::Annotating)?;
+    let meta = lifecycle::new_frame_meta(session_id, generation, source, w, h, (0, 0), None, Vec::new());
     inner.frames.clear();
-    inner.frames.insert(
-        frame_token,
-        StoredFrame {
-            meta: meta.clone(),
-            rgba,
-        },
-    );
-    inner.session_id = Some(session_id);
-    inner.status = SessionStatus::Annotating;
+    inner.frames.insert(meta.frame_token.clone(), StoredFrame { meta: meta.clone(), rgba });
     Ok(meta)
 }
 
 #[tauri::command]
+pub fn open_clipboard_image_session(window: WebviewWindow, state: State<'_, AppState>) -> Result<CaptureFrameMeta, AppError> {
+    guard(&window, ANY_UI)?;
+    let (w, h, rgba) = platform::read_clipboard_image()?;
+    store_still_frame(&state, "clipboard", w, h, rgba)
+}
+
+/// PNG/JPEG/WebP/BMP, <= 50 MiB, <= 8K pixels; EXIF orientation applied; first animation frame.
+#[tauri::command]
+pub fn open_still_image_bytes(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    bytes: Vec<u8>,
+) -> Result<CaptureFrameMeta, AppError> {
+    guard(&window, ANY_UI)?;
+    let decoded = image_input::decode_still_image(&bytes)?;
+    store_still_frame(&state, "file", decoded.width, decoded.height, decoded.rgba)
+}
+
+/// Mode 0 copy. The temp PNG path (WSL-converted when enabled) is substituted only here, into
+/// the final clipboard text.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn commit_mode0_copy(
+    window: WebviewWindow,
+    app: AppHandle,
     state: State<'_, AppState>,
     capture_id: String,
     mode0_text: String,
@@ -243,52 +141,55 @@ pub fn commit_mode0_copy(
     copy_mode: String,
     save_temp_file: bool,
 ) -> Result<CommitResultPayload, AppError> {
+    guard(&window, ANY_UI)?;
     let clean_png = providers::reencode_clean_sdr_png(&png_bytes)?;
-
-    let temp_dir = {
-        let inner = state
-            .inner
-            .lock()
-            .map_err(|_| AppError::new(ErrorCode::ClipboardBusy, "state lock poisoned"))?;
-        inner.temp_dir.clone()
+    let (temp_dir, wsl) = {
+        let inner = state.lock()?;
+        (inner.temp_dir.clone(), inner.settings.wsl_path_conversion)
     };
-
     let temp_png_path = if save_temp_file {
-        let store = TempCaptureStore::new(temp_dir);
-        let p = store.save_annotated_png(&capture_id, &clean_png)?;
-        Some(p)
+        Some(TempCaptureStore::new(temp_dir).save_annotated_png(&capture_id, &clean_png)?)
     } else {
         None
     };
+    let final_text = external::finalize_clipboard_text(&mode0_text, temp_png_path.as_deref(), wsl);
 
-    let final_text = if let Some(ref p) = temp_png_path {
-        mode0_text.replace("__TEMP_PNG_PATH__", &p.display().to_string())
-    } else {
-        mode0_text
+    let copying = {
+        let mut inner = state.lock()?;
+        inner.transition(SessionStatus::Copying).is_ok()
     };
-
-    if copy_mode == "image" {
-        platform::write_clipboard_png(&clean_png)?;
+    let written = if copy_mode == "image" {
+        platform::write_clipboard_png(&clean_png)
     } else {
-        platform::write_clipboard_text(&final_text)?;
+        platform::write_clipboard_text(&final_text)
+    };
+    let mut inner = state.lock()?;
+    if let Err(e) = written {
+        if copying {
+            let _ = inner.transition(SessionStatus::Failed);
+        }
+        inner.active_error = Some(e.detail.clone());
+        return Err(e);
     }
-
-    let mut inner = state
-        .inner
-        .lock()
-        .map_err(|_| AppError::new(ErrorCode::ClipboardBusy, "state lock poisoned"))?;
+    let session_id = inner.session_id.clone();
     inner.last_result = Some(LastResultEntry {
         capture_id,
+        session_id,
         mode0_text: final_text,
         analysis_text: None,
         geometry_json,
         png_bytes: clean_png,
         temp_png_path: temp_png_path.clone(),
+        clipboard_conflict_pending: false,
         created_at: Instant::now(),
     });
-    inner.status = SessionStatus::Complete;
+    if copying {
+        let _ = inner.transition(SessionStatus::Complete);
+    }
     inner.frames.clear();
-
+    inner.recent_session = None;
+    drop(inner);
+    lifecycle::hide_overlay(&app, &state);
     Ok(CommitResultPayload {
         temp_png_path: temp_png_path.map(|p| p.display().to_string()),
         clipboard_written: true,
@@ -298,44 +199,38 @@ pub fn commit_mode0_copy(
 
 #[tauri::command]
 pub fn get_last_result_summary(
+    window: WebviewWindow,
     state: State<'_, AppState>,
 ) -> Result<Option<LastResultSummary>, AppError> {
-    let mut inner = state
-        .inner
-        .lock()
-        .map_err(|_| AppError::new(ErrorCode::ClipboardBusy, "state lock poisoned"))?;
-    Ok(AppState::get_valid_last_result(&mut inner).map(|r| LastResultSummary {
+    guard(&window, ANY_UI)?;
+    let mut inner = state.lock()?;
+    Ok(inner.valid_last_result().map(|r| LastResultSummary {
         capture_id: r.capture_id.clone(),
+        session_id: r.session_id.clone(),
         mode0_text: r.mode0_text.clone(),
         analysis_text: r.analysis_text.clone(),
         geometry_json: r.geometry_json.clone(),
         temp_png_path: r.temp_png_path.as_ref().map(|p| p.display().to_string()),
+        clipboard_conflict_pending: r.clipboard_conflict_pending,
         age_seconds: r.created_at.elapsed().as_secs(),
     }))
 }
 
+/// Re-copies the last result (5-minute in-memory window) without changing the session state.
 #[tauri::command]
-pub fn recopy_last_result(state: State<'_, AppState>, as_image: bool) -> Result<(), AppError> {
+pub fn recopy_last_result(window: WebviewWindow, state: State<'_, AppState>, as_image: bool) -> Result<(), AppError> {
+    guard(&window, ANY_UI)?;
     let (png, text) = {
-        let mut inner = state
-            .inner
-            .lock()
-            .map_err(|_| AppError::new(ErrorCode::ClipboardBusy, "state lock poisoned"))?;
-        let entry = AppState::get_valid_last_result(&mut inner).ok_or_else(|| {
-            AppError::new(
-                ErrorCode::ProviderCancelled,
-                "no recent result in memory (expired after 5 minutes)",
-            )
+        let mut inner = state.lock()?;
+        let entry = inner.valid_last_result().ok_or_else(|| {
+            AppError::new(ErrorCode::SessionExpired, "no recent result in memory (expired after 5 minutes)")
         })?;
+        entry.clipboard_conflict_pending = false;
         (
             entry.png_bytes.clone(),
-            entry
-                .analysis_text
-                .clone()
-                .unwrap_or_else(|| entry.mode0_text.clone()),
+            entry.analysis_text.clone().unwrap_or_else(|| entry.mode0_text.clone()),
         )
     };
-
     if as_image {
         platform::write_clipboard_png(&png)
     } else {
@@ -343,302 +238,182 @@ pub fn recopy_last_result(state: State<'_, AppState>, as_image: bool) -> Result<
     }
 }
 
+/// Esc: cancels the session (and any analysis) and keeps frame + editor state for 5 minutes.
 #[tauri::command]
-pub fn cancel_current_session(app: AppHandle, state: State<'_, AppState>) -> Result<(), AppError> {
-    if let Some(overlay) = app.get_webview_window("overlay") {
-        let _ = overlay.hide();
+pub fn cancel_current_session(
+    window: WebviewWindow,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    editor_state_json: Option<String>,
+) -> Result<(), AppError> {
+    guard(&window, ANY_UI)?;
+    {
+        let mut inner = state.lock()?;
+        inner.cancel_analysis();
+        let frame_token = inner.frames.keys().next().cloned();
+        if let Some(token) = frame_token {
+            if let Some(frame) = inner.frames.remove(&token) {
+                inner.recent_session = Some(RecentSession {
+                    frame,
+                    editor_state_json: editor_state_json.unwrap_or_else(|| "{}".to_string()),
+                    created_at: Instant::now(),
+                });
+            }
+        }
+        inner.frames.clear();
+        inner.editor_handoff = None;
+        if !inner.status.is_resting() {
+            inner.transition(SessionStatus::Cancelled)?;
+        }
+        inner.generation += 1;
     }
-    let mut inner = state
-        .inner
-        .lock()
-        .map_err(|_| AppError::new(ErrorCode::ProviderCancelled, "state lock poisoned"))?;
-    inner.generation += 1;
-    inner.status = SessionStatus::Cancelled;
-    inner.frames.clear();
+    lifecycle::hide_overlay(&app, &state);
     Ok(())
 }
 
 #[tauri::command]
-pub fn diagnose_cli_fast(host: AgentHostId) -> FastDiagnoseReport {
-    providers::diagnose_cli_fast(host)
-}
-
-#[tauri::command]
-pub async fn run_mode1_background_analysis(
+pub fn reopen_recent_session(
+    window: WebviewWindow,
     app: AppHandle,
     state: State<'_, AppState>,
-    capture_id: String,
-    mode0_text: String,
-    geometry_json: String,
-    png_bytes: Vec<u8>,
-) -> Result<CommitResultPayload, AppError> {
-    // Close overlay immediately while external analysis runs in the background.
-    if let Some(overlay) = app.get_webview_window("overlay") {
-        let _ = overlay.hide();
-    }
-
-    let (gen_at_start, mode1_cfg, clip_seq_start) = {
-        let mut inner = state
-            .inner
-            .lock()
-            .map_err(|_| AppError::new(ErrorCode::ProviderCancelled, "state lock poisoned"))?;
-        inner.status = SessionStatus::AnalyzingBg;
-        let seq = platform::get_clipboard_sequence();
-        inner.analysis_start_clip_seq = seq;
-        (inner.generation, inner.settings.mode1.clone(), seq)
-    };
-
-    let clean_png = providers::reencode_clean_sdr_png(&png_bytes)?;
-    let combined = providers::run_mode1_analysis(&mode1_cfg, &clean_png, &mode0_text).await?;
-
-    // Check cancellation / generation mismatch and external clipboard conflict.
-    let clip_seq_now = platform::get_clipboard_sequence();
-    let clip_changed = clip_seq_start.is_some() && clip_seq_start != clip_seq_now;
-
-    let mut inner = state
-        .inner
-        .lock()
-        .map_err(|_| AppError::new(ErrorCode::ProviderCancelled, "state lock poisoned"))?;
-    if inner.generation != gen_at_start {
-        return Err(AppError::new(
-            ErrorCode::ProviderCancelled,
-            "analysis result discarded because session was cancelled or superseded",
-        ));
-    }
-
-    inner.last_result = Some(LastResultEntry {
-        capture_id,
-        mode0_text,
-        analysis_text: Some(combined.clone()),
-        geometry_json,
-        png_bytes: clean_png,
-        temp_png_path: None,
-        created_at: Instant::now(),
-    });
-
-    if clip_changed {
-        inner.status = SessionStatus::ClipboardConflict;
-        return Ok(CommitResultPayload {
-            temp_png_path: None,
-            clipboard_written: false,
-            clipboard_conflict: true,
-        });
-    }
-
-    drop(inner);
-    platform::write_clipboard_text(&combined)?;
-
-    let mut inner2 = state
-        .inner
-        .lock()
-        .map_err(|_| AppError::new(ErrorCode::ClipboardBusy, "state lock poisoned"))?;
-    inner2.status = SessionStatus::Complete;
-    Ok(CommitResultPayload {
-        temp_png_path: None,
-        clipboard_written: true,
-        clipboard_conflict: false,
-    })
+) -> Result<lifecycle::RecentSessionPayload, AppError> {
+    guard(&window, ANY_UI)?;
+    lifecycle::reopen_recent(&app, &state)
 }
 
 #[tauri::command]
-pub fn record_user_consent_timestamp() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
-
-/// Decodes a validated still image (PNG/JPEG/WebP/BMP, max 8K pixels) into the in-memory frame store.
-#[tauri::command]
-pub fn open_still_image_bytes(
+pub fn get_recent_session_summary(
+    window: WebviewWindow,
     state: State<'_, AppState>,
-    bytes: Vec<u8>,
-) -> Result<CaptureFrameMeta, AppError> {
-    if bytes.is_empty() || bytes.len() > 50 * 1024 * 1024 {
-        return Err(AppError::new(
-            ErrorCode::ImageInvalidOrTooLarge,
-            "image exceeds 50MB input limit or is empty",
-        ));
-    }
-    let decoded = image::load_from_memory(&bytes)
-        .map_err(|e| {
-            AppError::new(
-                ErrorCode::ImageInvalidOrTooLarge,
-                format!("unsupported or corrupted still image: {e}"),
-            )
-        })?
-        .to_rgba8();
-    let (w, h) = decoded.dimensions();
-    if w == 0 || h == 0 || (w as u64 * h as u64) > 33_177_600 {
-        return Err(AppError::new(
-            ErrorCode::ImageInvalidOrTooLarge,
-            "image exceeds 8K pixel safety limit",
-        ));
-    }
+) -> Result<Option<RecentSessionSummary>, AppError> {
+    guard(&window, ANY_UI)?;
+    let mut inner = state.lock()?;
+    Ok(inner.valid_recent_session().map(|r| RecentSessionSummary {
+        session_id: r.frame.meta.session_id.clone(),
+        capture_id: r.frame.meta.capture_id.clone(),
+        width_px: r.frame.meta.width_px,
+        height_px: r.frame.meta.height_px,
+        age_seconds: r.created_at.elapsed().as_secs(),
+    }))
+}
 
-    let mut inner = state
-        .inner
-        .lock()
-        .map_err(|_| AppError::new(ErrorCode::ImageInvalidOrTooLarge, "state lock poisoned"))?;
-    inner.generation += 1;
-    let session_id = format!("sess_{}", uuid::Uuid::new_v4().simple());
-    let capture_id = format!("cap_{}", uuid::Uuid::new_v4().simple());
-    let frame_token = uuid::Uuid::new_v4().simple().to_string();
+// ---------------------------------------------------------------------------
+// Overlay lifecycle (overlay window only)
+// ---------------------------------------------------------------------------
 
-    let meta = CaptureFrameMeta {
-        session_id: session_id.clone(),
-        generation: inner.generation,
-        capture_id,
-        frame_token: frame_token.clone(),
-        source: "file".to_string(),
-        width_px: w,
-        height_px: h,
-        origin_x: 0,
-        origin_y: 0,
-        scale_factor: None,
-        windows: Vec::new(),
+/// Called by the overlay page once loaded: marks it pre-warmed and parks it (cloaked/alpha 0).
+#[tauri::command]
+pub fn overlay_attach(window: WebviewWindow, state: State<'_, AppState>) -> Result<OverlayStatus, AppError> {
+    guard(&window, OVERLAY_ONLY)?;
+    platform::park_overlay_window(&window)?;
+    let mut inner = state.lock()?;
+    inner.overlay.attach();
+    Ok(inner.overlay.status())
+}
+
+#[tauri::command]
+pub fn overlay_report_ready(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    frame_token: String,
+    stage: OverlayReadyStage,
+) -> Result<OverlayStatus, AppError> {
+    guard(&window, OVERLAY_ONLY)?;
+    let decision = state.lock()?.overlay.report(&frame_token, stage, Instant::now());
+    if decision == ReadyDecision::Reveal {
+        platform::reveal_overlay_window(&window)?;
+        state.lock()?.overlay.mark_visible(&frame_token);
+    }
+    Ok(state.lock()?.overlay.status())
+}
+
+#[tauri::command]
+pub fn overlay_report_cleared(window: WebviewWindow, state: State<'_, AppState>) -> Result<OverlayStatus, AppError> {
+    guard(&window, OVERLAY_ONLY)?;
+    let mut inner = state.lock()?;
+    inner.overlay.report_cleared();
+    Ok(inner.overlay.status())
+}
+
+#[tauri::command]
+pub fn get_overlay_status(window: WebviewWindow, state: State<'_, AppState>) -> Result<OverlayStatus, AppError> {
+    guard(&window, ANY_UI)?;
+    Ok(state.lock()?.overlay.status())
+}
+
+/// `E` in the overlay: hand the in-progress editor state to the main window.
+#[tauri::command]
+pub fn overlay_open_editor(
+    window: WebviewWindow,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    editor_state_json: String,
+) -> Result<(), AppError> {
+    guard(&window, OVERLAY_ONLY)?;
+    let (session_id, frame_token) = {
+        let mut inner = state.lock()?;
+        let session_id = inner
+            .session_id
+            .clone()
+            .ok_or_else(|| AppError::new(ErrorCode::SessionExpired, "no active session"))?;
+        let frame_token = inner
+            .frames
+            .keys()
+            .next()
+            .cloned()
+            .ok_or_else(|| AppError::new(ErrorCode::SessionExpired, "no frame for this session"))?;
+        inner.editor_handoff = Some(EditorHandoff {
+            session_id: session_id.clone(),
+            frame_token: frame_token.clone(),
+            editor_state_json,
+        });
+        (session_id, frame_token)
     };
-    inner.frames.clear();
-    inner.frames.insert(
-        frame_token,
-        StoredFrame {
-            meta: meta.clone(),
-            rgba: decoded.into_raw(),
-        },
+    lifecycle::hide_overlay(&app, &state);
+    lifecycle::show_main(&app);
+    let _ = app.emit_to(
+        MAIN_LABEL,
+        lifecycle::EVT_EDITOR_OPEN,
+        serde_json::json!({ "session_id": session_id, "frame_token": frame_token }),
     );
-    inner.session_id = Some(session_id);
-    inner.status = SessionStatus::Annotating;
-    Ok(meta)
+    Ok(())
 }
 
 #[tauri::command]
-pub async fn run_mode2_background_analysis(
-    app: AppHandle,
+pub fn take_editor_handoff(
+    window: WebviewWindow,
     state: State<'_, AppState>,
-    capture_id: String,
-    mode0_text: String,
-    geometry_json: String,
-    png_bytes: Vec<u8>,
-) -> Result<CommitResultPayload, AppError> {
-    if let Some(overlay) = app.get_webview_window("overlay") {
-        let _ = overlay.hide();
+) -> Result<Option<EditorHandoffPayload>, AppError> {
+    guard(&window, MAIN_ONLY)?;
+    let mut inner = state.lock()?;
+    let Some(handoff) = inner.editor_handoff.take() else { return Ok(None) };
+    if inner.session_id.as_deref() != Some(handoff.session_id.as_str()) {
+        return Ok(None);
     }
-
-    let (gen_at_start, host, model_id, timeout_ms, clip_seq_start) = {
-        let mut inner = state
-            .inner
-            .lock()
-            .map_err(|_| AppError::new(ErrorCode::ProviderCancelled, "state lock poisoned"))?;
-        inner.status = SessionStatus::AnalyzingBg;
-        let seq = platform::get_clipboard_sequence();
-        inner.analysis_start_clip_seq = seq;
-        (
-            inner.generation,
-            inner.settings.mode2.active_cli,
-            inner.settings.mode2.model_id.clone(),
-            inner.settings.mode2.timeout_ms,
-            seq,
-        )
-    };
-
-    let clean_png = providers::reencode_clean_sdr_png(&png_bytes)?;
-    let mode0_clone = mode0_text.clone();
-    let combined = tokio::task::spawn_blocking(move || {
-        providers::run_mode2_cli_analysis(host, &model_id, timeout_ms, &clean_png, &mode0_clone)
-    })
-    .await
-    .map_err(|e| AppError::new(ErrorCode::ProcessCleanupFailed, format!("join error: {e}")))??;
-
-    let clip_seq_now = platform::get_clipboard_sequence();
-    let clip_changed = clip_seq_start.is_some() && clip_seq_start != clip_seq_now;
-
-    let mut inner = state
-        .inner
-        .lock()
-        .map_err(|_| AppError::new(ErrorCode::ProviderCancelled, "state lock poisoned"))?;
-    if inner.generation != gen_at_start {
-        return Err(AppError::new(
-            ErrorCode::ProviderCancelled,
-            "CLI analysis discarded because session was cancelled or superseded",
-        ));
-    }
-
-    let clean_for_cache = providers::reencode_clean_sdr_png(&png_bytes)?;
-    inner.last_result = Some(LastResultEntry {
-        capture_id,
-        mode0_text,
-        analysis_text: Some(combined.clone()),
-        geometry_json,
-        png_bytes: clean_for_cache,
-        temp_png_path: None,
-        created_at: Instant::now(),
-    });
-
-    if clip_changed {
-        inner.status = SessionStatus::ClipboardConflict;
-        return Ok(CommitResultPayload {
-            temp_png_path: None,
-            clipboard_written: false,
-            clipboard_conflict: true,
-        });
-    }
-
-    drop(inner);
-    platform::write_clipboard_text(&combined)?;
-
-    let mut inner2 = state
-        .inner
-        .lock()
-        .map_err(|_| AppError::new(ErrorCode::ClipboardBusy, "state lock poisoned"))?;
-    inner2.status = SessionStatus::Complete;
-    Ok(CommitResultPayload {
-        temp_png_path: None,
-        clipboard_written: true,
-        clipboard_conflict: false,
-    })
+    let meta = inner
+        .frames
+        .get(&handoff.frame_token)
+        .map(|f| f.meta.clone())
+        .ok_or_else(|| AppError::new(ErrorCode::SessionExpired, "handoff frame expired"))?;
+    Ok(Some(EditorHandoffPayload {
+        session_id: handoff.session_id,
+        meta,
+        editor_state_json: handoff.editor_state_json,
+    }))
 }
 
-#[tauri::command]
-pub fn update_global_shortcut(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    new_shortcut: String,
-) -> Result<SettingsV1, AppError> {
-    use tauri_plugin_global_shortcut::GlobalShortcutExt;
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    let old_shortcut = {
-        let inner = state
-            .inner
-            .lock()
-            .map_err(|_| AppError::new(ErrorCode::HotkeyConflict, "state lock poisoned"))?;
-        inner.settings.global_shortcut.clone()
-    };
-
-    if old_shortcut == new_shortcut {
-        let inner = state
-            .inner
-            .lock()
-            .map_err(|_| AppError::new(ErrorCode::HotkeyConflict, "state lock poisoned"))?;
-        return Ok(inner.settings.clone());
+    #[test]
+    fn window_label_policy_table() {
+        assert!(label_allowed("main", MAIN_ONLY));
+        assert!(!label_allowed("overlay", MAIN_ONLY));
+        assert!(label_allowed("overlay", OVERLAY_ONLY));
+        assert!(!label_allowed("main", OVERLAY_ONLY));
+        assert!(label_allowed("main", ANY_UI) && label_allowed("overlay", ANY_UI));
+        assert!(!label_allowed("devtools", ANY_UI));
+        assert!(!label_allowed("", ANY_UI));
     }
-
-    let mgr = app.global_shortcut();
-    let _ = mgr.unregister(old_shortcut.as_str());
-    if let Err(e) = mgr.register(new_shortcut.as_str()) {
-        // Restore previous working shortcut on conflict
-        let _ = mgr.register(old_shortcut.as_str());
-        return Err(AppError::new(
-            ErrorCode::HotkeyConflict,
-            format!("shortcut '{}' conflict: {e}", new_shortcut),
-        ));
-    }
-
-    let mut inner = state
-        .inner
-        .lock()
-        .map_err(|_| AppError::new(ErrorCode::HotkeyConflict, "state lock poisoned"))?;
-    inner.settings.global_shortcut = new_shortcut;
-    let updated = inner.settings.clone();
-    save_settings_atomic(&inner.settings_path, &updated)?;
-    Ok(updated)
 }

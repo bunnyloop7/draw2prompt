@@ -1,0 +1,708 @@
+//! Settings, credentials, free diagnosis, approval-gated live doctor, consent, gate status,
+//! autostart and manual update check. Verification fields are Rust-owned: the WebView can never
+//! write them through `save_settings`.
+
+use super::{guard, ANY_UI, MAIN_ONLY};
+use crate::errors::{AppError, ErrorCode};
+use crate::providers::cli::{self, CliRun, FastDiagnoseReport};
+use crate::providers::gate::{self, evaluate_gate, host_key, BackendGateStatus, FingerprintInput};
+use crate::providers::mode1;
+use crate::state::{AppState, AppStateInner, DoctorApproval, StartupReport, DOCTOR_APPROVAL_TTL};
+use crate::storage::{
+    delete_secret_from_keyring, sanitize_settings, save_secret_to_keyring, save_settings_atomic,
+    validate_internal_shortcuts, AdapterSupportTier, AgentHostId, ConnectionStatus,
+    DefaultEnterBackend, Mode1Config, Mode1ProviderKind, ProviderVerificationState, SettingsV1,
+    UserConsentRecord, CONSENT_POLICY_REVISION, MAX_PROVIDER_TIMEOUT_MS, MIN_PROVIDER_TIMEOUT_MS,
+};
+use crate::update::{self, UpdateCheckResult};
+use serde::{Deserialize, Serialize};
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, State, WebviewWindow};
+use tauri_plugin_autostart::ManagerExt;
+use ts_rs::TS;
+
+pub const ALL_CLI_HOSTS: [AgentHostId; 5] = [
+    AgentHostId::Codex,
+    AgentHostId::ClaudeCode,
+    AgentHostId::Antigravity,
+    AgentHostId::Opencode,
+    AgentHostId::Kiro,
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/types/generated/")]
+pub struct ProviderTarget {
+    pub backend: crate::state::AnalysisBackend,
+    /// Required for Mode 2.
+    pub host: Option<AgentHostId>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/types/generated/")]
+pub struct Mode1ConfigInput {
+    pub provider_kind: Mode1ProviderKind,
+    pub endpoint_url: String,
+    pub model_id: String,
+    pub is_local_server: bool,
+    pub timeout_ms: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/types/generated/")]
+pub struct Mode2ConfigInput {
+    pub active_cli: AgentHostId,
+    pub model_id: String,
+    pub timeout_ms: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/types/generated/")]
+pub struct DoctorApprovalTicket {
+    pub nonce: String,
+    #[ts(type = "number")]
+    pub expires_in_sec: u64,
+    pub target: ProviderTarget,
+    pub target_identity: String,
+    pub model_id: String,
+    /// The live doctor makes one real model call and may consume tokens / subscription quota.
+    pub may_consume_quota: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/types/generated/")]
+pub struct DoctorReport {
+    pub ok: bool,
+    pub target: ProviderTarget,
+    pub connection_status: ConnectionStatus,
+    pub evidence: Vec<String>,
+    pub error: Option<AppError>,
+}
+
+fn epoch_secs() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+pub fn persist(inner: &AppStateInner) -> Result<(), AppError> {
+    if let Some(blocked) = &inner.settings_persist_blocked {
+        return Err(blocked.clone());
+    }
+    save_settings_atomic(&inner.settings_path, &inner.settings)
+}
+
+pub fn mode1_fingerprint(cfg: &Mode1Config) -> String {
+    let kind = serde_json::to_string(&cfg.provider_kind).unwrap_or_default();
+    gate::compute_verification_fingerprint(&FingerprintInput {
+        backend: "mode1",
+        target: &cfg.endpoint_url,
+        version: &kind,
+        model_id: &cfg.model_id,
+        auth_kind: mode1::auth_kind(cfg),
+        adapter_support: mode1::adapter_support(cfg.provider_kind),
+    })
+}
+
+pub fn mode2_fingerprint(host: AgentHostId, st: &ProviderVerificationState, model_id: &str) -> String {
+    let Some(binary) = st.detected_binary_path.as_deref() else { return String::new() };
+    let support = cli::adapter_spec(host).map(|s| s.support).unwrap_or(AdapterSupportTier::Unsupported);
+    gate::compute_verification_fingerprint(&FingerprintInput {
+        backend: "mode2",
+        target: binary,
+        version: st.detected_cli_version.as_deref().unwrap_or(""),
+        model_id,
+        auth_kind: "cli_own_login",
+        adapter_support: support,
+    })
+}
+
+fn cli_state(settings: &SettingsV1, host: AgentHostId) -> ProviderVerificationState {
+    let mut st = settings.mode2.cli_states.get(&host_key(host)).cloned().unwrap_or_default();
+    // The static adapter table is authoritative for the support tier.
+    st.adapter_support = cli::adapter_spec(host).map(|s| s.support).unwrap_or(AdapterSupportTier::Unsupported);
+    st
+}
+
+pub fn mode1_gate(settings: &SettingsV1) -> BackendGateStatus {
+    let cfg = &settings.mode1;
+    let mut st = cfg.verification.clone();
+    st.adapter_support = mode1::adapter_support(cfg.provider_kind);
+    let mut g = evaluate_gate("mode1", None, &st, &mode1_fingerprint(cfg), &cfg.endpoint_url, &cfg.model_id);
+    if let Err(e) = mode1::validate_mode1_endpoint(cfg) {
+        g.can_run_manually = false;
+        g.eligible_default_enter = false;
+        g.reasons.push(e.detail);
+    }
+    g
+}
+
+pub fn mode2_gate(settings: &SettingsV1, host: AgentHostId) -> BackendGateStatus {
+    let st = cli_state(settings, host);
+    let target = st.detected_binary_path.clone().unwrap_or_default();
+    let fp = mode2_fingerprint(host, &st, &settings.mode2.model_id);
+    let mut g = evaluate_gate("mode2", Some(host), &st, &fp, &target, &settings.mode2.model_id);
+    if let Some(spec) = cli::adapter_spec(host) {
+        if spec.support == AdapterSupportTier::Unsupported {
+            g.reasons.insert(0, spec.note.to_string());
+        }
+    }
+    g
+}
+
+fn reset_verification(st: &mut ProviderVerificationState) {
+    st.connection_status = ConnectionStatus::Unchecked;
+    st.verification_fingerprint.clear();
+}
+
+fn validate_mode1_input(cfg: &Mode1Config) -> Result<(), AppError> {
+    mode1::validate_mode1_endpoint(cfg)?;
+    gate::validate_model_id(&cfg.model_id)
+}
+
+/// Applies the launch-at-login choice to the OS and returns the OS state actually in effect.
+pub fn apply_autostart(app: &AppHandle, enabled: bool) -> Result<bool, AppError> {
+    let launcher = app.autolaunch();
+    let result = if enabled { launcher.enable() } else { launcher.disable() };
+    result.map_err(|e| AppError::new(ErrorCode::AutostartFailed, format!("launch at login: {e}")))?;
+    launcher
+        .is_enabled()
+        .map_err(|e| AppError::new(ErrorCode::AutostartFailed, format!("launch at login state: {e}")))
+}
+
+#[tauri::command]
+pub fn get_settings(window: WebviewWindow, state: State<'_, AppState>) -> Result<SettingsV1, AppError> {
+    guard(&window, ANY_UI)?;
+    Ok(state.lock()?.settings.clone())
+}
+
+#[tauri::command]
+pub fn save_settings(
+    window: WebviewWindow,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    next: SettingsV1,
+) -> Result<SettingsV1, AppError> {
+    guard(&window, MAIN_ONLY)?;
+    let mut inner = state.lock()?;
+    if let Some(blocked) = &inner.settings_persist_blocked {
+        return Err(blocked.clone());
+    }
+    let current = inner.settings.clone();
+    let mut merged = next;
+    // Rust-owned fields are never taken from the WebView.
+    merged.mode1.verification = current.mode1.verification.clone();
+    merged.mode2.cli_states = current.mode2.cli_states.clone();
+    merged.global_shortcut = current.global_shortcut.clone();
+
+    let m1_changed = merged.mode1.endpoint_url != current.mode1.endpoint_url
+        || merged.mode1.model_id != current.mode1.model_id
+        || merged.mode1.provider_kind != current.mode1.provider_kind
+        || merged.mode1.is_local_server != current.mode1.is_local_server;
+    if m1_changed {
+        validate_mode1_input(&merged.mode1)?;
+        reset_verification(&mut merged.mode1.verification);
+    }
+    if merged.mode2.model_id != current.mode2.model_id && !merged.mode2.model_id.is_empty() {
+        gate::validate_model_id(&merged.mode2.model_id)?;
+    }
+    if merged.mode2.active_cli == AgentHostId::Generic {
+        return Err(AppError::new(ErrorCode::CliUnsupported, "generic host has no Mode 2 adapter"));
+    }
+    validate_internal_shortcuts(&merged.internal_shortcuts)?;
+    sanitize_settings(&mut merged);
+
+    match merged.default_enter_backend {
+        DefaultEnterBackend::Mode0 => {}
+        DefaultEnterBackend::Mode1 => {
+            let g = mode1_gate(&merged);
+            if !g.eligible_default_enter {
+                return Err(AppError::new(ErrorCode::ApprovalRequired, format!("Mode 1 cannot be the default Enter backend: {}", g.reasons.join("; "))));
+            }
+        }
+        DefaultEnterBackend::Mode2 => {
+            let g = mode2_gate(&merged, merged.mode2.active_cli);
+            if !g.eligible_default_enter {
+                return Err(AppError::new(ErrorCode::ApprovalRequired, format!("Mode 2 cannot be the default Enter backend: {}", g.reasons.join("; "))));
+            }
+        }
+    }
+
+    if merged.launch_on_startup != current.launch_on_startup {
+        merged.launch_on_startup = apply_autostart(&app, merged.launch_on_startup)?;
+    }
+    save_settings_atomic(&inner.settings_path, &merged)?;
+    inner.settings = merged.clone();
+    Ok(merged)
+}
+
+#[tauri::command]
+pub fn update_mode1_config(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    config: Mode1ConfigInput,
+) -> Result<SettingsV1, AppError> {
+    guard(&window, MAIN_ONLY)?;
+    let mut inner = state.lock()?;
+    let mut cfg = inner.settings.mode1.clone();
+    let changed = cfg.provider_kind != config.provider_kind
+        || cfg.endpoint_url != config.endpoint_url
+        || cfg.model_id != config.model_id
+        || cfg.is_local_server != config.is_local_server;
+    cfg.provider_kind = config.provider_kind;
+    cfg.endpoint_url = config.endpoint_url.trim().to_string();
+    cfg.model_id = config.model_id.trim().to_string();
+    cfg.is_local_server = config.is_local_server;
+    cfg.timeout_ms = config.timeout_ms.clamp(MIN_PROVIDER_TIMEOUT_MS, MAX_PROVIDER_TIMEOUT_MS);
+    validate_mode1_input(&cfg)?;
+    if changed {
+        reset_verification(&mut cfg.verification);
+        if inner.settings.default_enter_backend == DefaultEnterBackend::Mode1 {
+            inner.settings.default_enter_backend = DefaultEnterBackend::Mode0;
+        }
+    }
+    inner.settings.mode1 = cfg;
+    persist(&inner)?;
+    Ok(inner.settings.clone())
+}
+
+#[tauri::command]
+pub fn update_mode2_config(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    config: Mode2ConfigInput,
+) -> Result<SettingsV1, AppError> {
+    guard(&window, MAIN_ONLY)?;
+    if config.active_cli == AgentHostId::Generic {
+        return Err(AppError::new(ErrorCode::CliUnsupported, "generic host has no Mode 2 adapter"));
+    }
+    let model = config.model_id.trim().to_string();
+    if !model.is_empty() {
+        gate::validate_model_id(&model)?;
+    }
+    let mut inner = state.lock()?;
+    let changed = inner.settings.mode2.active_cli != config.active_cli || inner.settings.mode2.model_id != model;
+    inner.settings.mode2.active_cli = config.active_cli;
+    inner.settings.mode2.model_id = model;
+    inner.settings.mode2.timeout_ms = config.timeout_ms.clamp(MIN_PROVIDER_TIMEOUT_MS, MAX_PROVIDER_TIMEOUT_MS);
+    if changed && inner.settings.default_enter_backend == DefaultEnterBackend::Mode2 {
+        inner.settings.default_enter_backend = DefaultEnterBackend::Mode0;
+    }
+    persist(&inner)?;
+    Ok(inner.settings.clone())
+}
+
+fn invalidate_mode1_auth(inner: &mut AppStateInner) {
+    reset_verification(&mut inner.settings.mode1.verification);
+    if inner.settings.default_enter_backend == DefaultEnterBackend::Mode1 {
+        inner.settings.default_enter_backend = DefaultEnterBackend::Mode0;
+    }
+}
+
+#[tauri::command]
+pub fn save_mode1_api_key(window: WebviewWindow, state: State<'_, AppState>, api_key: String) -> Result<(), AppError> {
+    guard(&window, MAIN_ONLY)?;
+    let key = api_key.trim();
+    if key.is_empty() {
+        return Err(AppError::new(ErrorCode::MissingCredential, "API key cannot be empty"));
+    }
+    save_secret_to_keyring(mode1::MODE1_KEY_ACCOUNT, key)?;
+    let mut inner = state.lock()?;
+    invalidate_mode1_auth(&mut inner);
+    persist(&inner)
+}
+
+#[tauri::command]
+pub fn clear_mode1_api_key(window: WebviewWindow, state: State<'_, AppState>) -> Result<(), AppError> {
+    guard(&window, MAIN_ONLY)?;
+    delete_secret_from_keyring(mode1::MODE1_KEY_ACCOUNT)?;
+    let mut inner = state.lock()?;
+    invalidate_mode1_auth(&mut inner);
+    persist(&inner)
+}
+
+/// Keeps `verified` only when the configuration fingerprint is unchanged.
+fn record_preflight(st: &mut ProviderVerificationState, report_status: ConnectionStatus, current_fp: &str) {
+    let still_verified = st.connection_status == ConnectionStatus::Verified
+        && !current_fp.is_empty()
+        && st.verification_fingerprint == current_fp;
+    st.connection_status = match report_status {
+        ConnectionStatus::BinaryFound if still_verified => ConnectionStatus::Verified,
+        other => other,
+    };
+    if st.connection_status != ConnectionStatus::Verified {
+        st.verification_fingerprint.clear();
+    }
+}
+
+#[tauri::command]
+pub async fn diagnose_mode1_fast(window: WebviewWindow, state: State<'_, AppState>) -> Result<FastDiagnoseReport, AppError> {
+    guard(&window, MAIN_ONLY)?;
+    let cfg = state.lock()?.settings.mode1.clone();
+    let report = mode1::diagnose_mode1_fast(&cfg).await;
+    let mut inner = state.lock()?;
+    if inner.settings.mode1 == cfg {
+        let fp = mode1_fingerprint(&cfg);
+        record_preflight(&mut inner.settings.mode1.verification, report.connection_status, &fp);
+        inner.settings.mode1.verification.adapter_support = report.adapter_support;
+        let _ = persist(&inner);
+    }
+    Ok(report)
+}
+
+#[tauri::command]
+pub async fn diagnose_cli_fast(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    host: AgentHostId,
+) -> Result<FastDiagnoseReport, AppError> {
+    guard(&window, MAIN_ONLY)?;
+    let report = tauri::async_runtime::spawn_blocking(move || cli::diagnose_cli_fast(host))
+        .await
+        .map_err(|e| AppError::internal(format!("diagnose task: {e}")))?;
+    let mut inner = state.lock()?;
+    let model = inner.settings.mode2.model_id.clone();
+    let mut st = cli_state(&inner.settings, host);
+    st.detected_binary_path = report.binary_path.clone();
+    st.detected_cli_version = report.cli_version.clone();
+    st.adapter_support = report.adapter_support;
+    let fp = mode2_fingerprint(host, &st, &model);
+    record_preflight(&mut st, report.connection_status, &fp);
+    inner.settings.mode2.cli_states.insert(host_key(host), st);
+    let _ = persist(&inner);
+    Ok(report)
+}
+
+fn target_key(target: &ProviderTarget) -> String {
+    match target.host {
+        Some(h) => format!("{:?}:{}", target.backend, host_key(h)),
+        None => format!("{:?}", target.backend),
+    }
+}
+
+/// (identity, model, fingerprint) of the target as configured right now.
+fn current_target(settings: &SettingsV1, target: &ProviderTarget) -> Result<(String, String, String), AppError> {
+    match target.backend {
+        crate::state::AnalysisBackend::Mode1 => {
+            let cfg = &settings.mode1;
+            validate_mode1_input(cfg)?;
+            Ok((cfg.endpoint_url.clone(), cfg.model_id.clone(), mode1_fingerprint(cfg)))
+        }
+        crate::state::AnalysisBackend::Mode2 => {
+            let host = target
+                .host
+                .ok_or_else(|| AppError::new(ErrorCode::CliUnsupported, "Mode 2 target needs a host"))?;
+            let spec = cli::adapter_spec(host)
+                .ok_or_else(|| AppError::new(ErrorCode::CliUnsupported, "no built-in adapter for this host"))?;
+            if spec.support == AdapterSupportTier::Unsupported {
+                return Err(AppError::new(ErrorCode::CliUnsupported, spec.note));
+            }
+            let st = cli_state(settings, host);
+            let identity = st.detected_binary_path.clone().ok_or_else(|| {
+                AppError::new(ErrorCode::ApprovalRequired, "run the free CLI diagnosis first")
+            })?;
+            let model = settings.mode2.model_id.clone();
+            let fp = mode2_fingerprint(host, &st, &model);
+            Ok((identity, model, fp))
+        }
+    }
+}
+
+#[tauri::command]
+pub fn request_doctor_approval(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    target: ProviderTarget,
+) -> Result<DoctorApprovalTicket, AppError> {
+    guard(&window, MAIN_ONLY)?;
+    let mut inner = state.lock()?;
+    let (identity, model_id, fingerprint) = current_target(&inner.settings, &target)?;
+    let now = Instant::now();
+    inner.doctor_approvals.retain(|_, a| a.expires_at > now);
+    let nonce = uuid::Uuid::new_v4().simple().to_string();
+    inner.doctor_approvals.insert(
+        nonce.clone(),
+        DoctorApproval {
+            target_key: target_key(&target),
+            fingerprint,
+            expires_at: now + DOCTOR_APPROVAL_TTL,
+        },
+    );
+    Ok(DoctorApprovalTicket {
+        nonce,
+        expires_in_sec: DOCTOR_APPROVAL_TTL.as_secs(),
+        target,
+        target_identity: identity,
+        model_id,
+        may_consume_quota: true,
+    })
+}
+
+/// Single-use, 2-minute approval nonce bound to the unchanged configuration fingerprint.
+pub fn consume_approval(inner: &mut AppStateInner, nonce: &str, target: &ProviderTarget, fingerprint: &str) -> Result<(), AppError> {
+    let approval = inner
+        .doctor_approvals
+        .remove(nonce)
+        .ok_or_else(|| AppError::new(ErrorCode::ApprovalRequired, "doctor approval missing or already used"))?;
+    if approval.expires_at <= Instant::now() {
+        return Err(AppError::new(ErrorCode::ApprovalRequired, "doctor approval expired"));
+    }
+    if approval.target_key != target_key(target) || approval.fingerprint != fingerprint {
+        return Err(AppError::new(ErrorCode::ApprovalRequired, "configuration changed after approval"));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn run_doctor_live(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    target: ProviderTarget,
+    nonce: String,
+) -> Result<DoctorReport, AppError> {
+    guard(&window, MAIN_ONLY)?;
+    let (settings, fingerprint) = {
+        let mut inner = state.lock()?;
+        let (_, _, fp) = current_target(&inner.settings, &target)?;
+        consume_approval(&mut inner, &nonce, &target, &fp)?;
+        (inner.settings.clone(), fp)
+    };
+    let png = cli::synthetic_doctor_png();
+    let mut evidence = Vec::new();
+    let result: Result<String, AppError> = match target.backend {
+        crate::state::AnalysisBackend::Mode1 => {
+            let cancel = Arc::new(AtomicBool::new(false));
+            mode1::run_mode1(&settings.mode1, &png, cli::DOCTOR_PROMPT, cancel).await
+        }
+        crate::state::AnalysisBackend::Mode2 => {
+            let host = target.host.unwrap_or(AgentHostId::Generic);
+            let model = settings.mode2.model_id.clone();
+            let timeout = Duration::from_millis(settings.mode2.timeout_ms as u64);
+            tauri::async_runtime::spawn_blocking(move || {
+                cli::run_cli(
+                    &CliRun { host, model_id: &model, timeout, png: &png, prompt: cli::DOCTOR_PROMPT },
+                    &AtomicBool::new(false),
+                )
+                .map(|r| r.text)
+            })
+            .await
+            .map_err(|e| AppError::internal(format!("doctor task: {e}")))?
+        }
+    };
+    let mut inner = state.lock()?;
+    let (_, _, fp_now) = current_target(&inner.settings, &target)?;
+    let unchanged = fp_now == fingerprint;
+    let st: &mut ProviderVerificationState = match target.backend {
+        crate::state::AnalysisBackend::Mode1 => &mut inner.settings.mode1.verification,
+        crate::state::AnalysisBackend::Mode2 => {
+            let host = target.host.unwrap_or(AgentHostId::Generic);
+            let base = cli_state(&inner.settings, host);
+            inner.settings.mode2.cli_states.entry(host_key(host)).or_insert(base)
+        }
+    };
+    let report = match result {
+        Ok(answer) if unchanged => {
+            evidence.push("synthetic image delivered directly and answered".to_string());
+            evidence.push(format!("answer: {}", answer.chars().take(60).collect::<String>()));
+            if target.backend == crate::state::AnalysisBackend::Mode2 {
+                evidence.push("CLI init event reported 0 tools and 0 MCP servers".to_string());
+                evidence.push("process tree terminated and verified gone".to_string());
+            }
+            st.connection_status = ConnectionStatus::Verified;
+            st.verification_fingerprint = fingerprint;
+            DoctorReport { ok: true, target, connection_status: st.connection_status, evidence, error: None }
+        }
+        Ok(_) => DoctorReport {
+            ok: false,
+            target,
+            connection_status: st.connection_status,
+            evidence,
+            error: Some(AppError::new(ErrorCode::ApprovalRequired, "configuration changed during the doctor run")),
+        },
+        Err(e) => {
+            st.connection_status = ConnectionStatus::Failed;
+            st.verification_fingerprint.clear();
+            DoctorReport { ok: false, target, connection_status: st.connection_status, evidence, error: Some(e) }
+        }
+    };
+    let _ = persist(&inner);
+    Ok(report)
+}
+
+#[tauri::command]
+pub fn record_provider_consent(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    target: ProviderTarget,
+    accepted: bool,
+) -> Result<BackendGateStatus, AppError> {
+    guard(&window, MAIN_ONLY)?;
+    let mut inner = state.lock()?;
+    let (identity, model, _) = current_target(&inner.settings, &target)?;
+    let consent = if accepted {
+        UserConsentRecord {
+            accepted: true,
+            policy_revision: CONSENT_POLICY_REVISION.to_string(),
+            accepted_endpoint_or_binary: identity,
+            accepted_model: model,
+            accepted_at_epoch_sec: Some(epoch_secs()),
+        }
+    } else {
+        UserConsentRecord::default()
+    };
+    match target.backend {
+        crate::state::AnalysisBackend::Mode1 => {
+            inner.settings.mode1.verification.user_consent = consent;
+            if !accepted && inner.settings.default_enter_backend == DefaultEnterBackend::Mode1 {
+                inner.settings.default_enter_backend = DefaultEnterBackend::Mode0;
+            }
+        }
+        crate::state::AnalysisBackend::Mode2 => {
+            let host = target.host.unwrap_or(AgentHostId::Generic);
+            let base = cli_state(&inner.settings, host);
+            inner.settings.mode2.cli_states.entry(host_key(host)).or_insert(base).user_consent = consent;
+            if !accepted && inner.settings.default_enter_backend == DefaultEnterBackend::Mode2 {
+                inner.settings.default_enter_backend = DefaultEnterBackend::Mode0;
+            }
+        }
+    }
+    persist(&inner)?;
+    Ok(match target.host {
+        Some(h) => mode2_gate(&inner.settings, h),
+        None => mode1_gate(&inner.settings),
+    })
+}
+
+#[tauri::command]
+pub fn get_backend_gate_status(window: WebviewWindow, state: State<'_, AppState>) -> Result<Vec<BackendGateStatus>, AppError> {
+    guard(&window, ANY_UI)?;
+    let inner = state.lock()?;
+    let mut out = vec![mode1_gate(&inner.settings)];
+    out.extend(ALL_CLI_HOSTS.iter().map(|h| mode2_gate(&inner.settings, *h)));
+    Ok(out)
+}
+
+#[tauri::command]
+pub fn update_global_shortcut(
+    window: WebviewWindow,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    new_shortcut: String,
+) -> Result<SettingsV1, AppError> {
+    use tauri_plugin_global_shortcut::GlobalShortcutExt;
+    guard(&window, MAIN_ONLY)?;
+    let old_shortcut = {
+        let inner = state.lock()?;
+        if let Some(blocked) = &inner.settings_persist_blocked {
+            return Err(blocked.clone());
+        }
+        if inner.settings.global_shortcut == new_shortcut {
+            return Ok(inner.settings.clone());
+        }
+        inner.settings.global_shortcut.clone()
+    };
+    let mgr = app.global_shortcut();
+    let _ = mgr.unregister(old_shortcut.as_str());
+    if let Err(e) = mgr.register(new_shortcut.as_str()) {
+        let _ = mgr.register(old_shortcut.as_str());
+        return Err(AppError::new(ErrorCode::HotkeyConflict, format!("shortcut '{new_shortcut}' conflict: {e}")));
+    }
+    let mut inner = state.lock()?;
+    inner.settings.global_shortcut = new_shortcut;
+    inner.startup.shortcut_error = None;
+    persist(&inner)?;
+    Ok(inner.settings.clone())
+}
+
+#[tauri::command]
+pub fn set_launch_on_startup(
+    window: WebviewWindow,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<SettingsV1, AppError> {
+    guard(&window, MAIN_ONLY)?;
+    let actual = apply_autostart(&app, enabled)?;
+    let mut inner = state.lock()?;
+    inner.settings.launch_on_startup = actual;
+    inner.startup.autostart_error = None;
+    persist(&inner)?;
+    Ok(inner.settings.clone())
+}
+
+#[tauri::command]
+pub async fn check_for_updates(window: WebviewWindow) -> Result<UpdateCheckResult, AppError> {
+    guard(&window, MAIN_ONLY)?;
+    update::check_for_updates().await
+}
+
+#[tauri::command]
+pub fn get_startup_report(window: WebviewWindow, state: State<'_, AppState>) -> Result<StartupReport, AppError> {
+    guard(&window, ANY_UI)?;
+    Ok(state.lock()?.startup.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn inner_with(settings: SettingsV1) -> AppState {
+        AppState::new(settings, PathBuf::from("unused.json"), PathBuf::from("tmp"))
+    }
+
+    #[test]
+    fn preflight_keeps_verified_only_for_unchanged_fingerprint() {
+        let mut st = ProviderVerificationState {
+            connection_status: ConnectionStatus::Verified,
+            verification_fingerprint: "fp1".into(),
+            ..Default::default()
+        };
+        record_preflight(&mut st, ConnectionStatus::BinaryFound, "fp1");
+        assert_eq!(st.connection_status, ConnectionStatus::Verified);
+        record_preflight(&mut st, ConnectionStatus::BinaryFound, "fp2");
+        assert_eq!(st.connection_status, ConnectionStatus::BinaryFound);
+        assert!(st.verification_fingerprint.is_empty());
+        record_preflight(&mut st, ConnectionStatus::Failed, "fp2");
+        assert_eq!(st.connection_status, ConnectionStatus::Failed);
+    }
+
+    #[test]
+    fn doctor_approval_is_single_use_bound_and_expiring() {
+        let app_state = inner_with(SettingsV1::default());
+        let mut inner = app_state.lock().unwrap();
+        let target = ProviderTarget { backend: crate::state::AnalysisBackend::Mode1, host: None };
+        let insert = |inner: &mut AppStateInner, nonce: &str, fp: &str, ttl: Duration| {
+            inner.doctor_approvals.insert(
+                nonce.into(),
+                DoctorApproval { target_key: target_key(&target), fingerprint: fp.into(), expires_at: Instant::now() + ttl },
+            );
+        };
+        insert(&mut inner, "n1", "fp", DOCTOR_APPROVAL_TTL);
+        assert!(consume_approval(&mut inner, "n1", &target, "fp").is_ok());
+        assert_eq!(consume_approval(&mut inner, "n1", &target, "fp").unwrap_err().code, ErrorCode::ApprovalRequired);
+        insert(&mut inner, "n2", "fp", DOCTOR_APPROVAL_TTL);
+        assert!(consume_approval(&mut inner, "n2", &target, "fp-changed").is_err());
+        insert(&mut inner, "n3", "fp", Duration::from_millis(0));
+        std::thread::sleep(Duration::from_millis(5));
+        assert!(consume_approval(&mut inner, "n3", &target, "fp").is_err());
+        let other = ProviderTarget { backend: crate::state::AnalysisBackend::Mode2, host: Some(AgentHostId::ClaudeCode) };
+        insert(&mut inner, "n4", "fp", DOCTOR_APPROVAL_TTL);
+        assert!(consume_approval(&mut inner, "n4", &other, "fp").is_err());
+    }
+
+    #[test]
+    fn unsupported_clis_never_gate_open_and_default_settings_stay_mode0() {
+        let s = SettingsV1::default();
+        assert_eq!(s.default_enter_backend, DefaultEnterBackend::Mode0);
+        for host in ALL_CLI_HOSTS {
+            let g = mode2_gate(&s, host);
+            assert!(!g.eligible_default_enter, "{host:?}");
+            assert!(!g.can_run_manually, "{host:?} needs diagnosis + consent first");
+        }
+        let target = ProviderTarget { backend: crate::state::AnalysisBackend::Mode2, host: Some(AgentHostId::Codex) };
+        assert_eq!(current_target(&s, &target).unwrap_err().code, ErrorCode::CliUnsupported);
+        let claude = ProviderTarget { backend: crate::state::AnalysisBackend::Mode2, host: Some(AgentHostId::ClaudeCode) };
+        assert_eq!(current_target(&s, &claude).unwrap_err().code, ErrorCode::ApprovalRequired);
+        assert!(!mode1_gate(&s).eligible_default_enter);
+    }
+}

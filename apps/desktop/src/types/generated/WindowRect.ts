@@ -2,6 +2,6 @@
 
 export type WindowRect = { title: string, 
 /**
- * Relative to captured monitor's top-left physical pixel origin
+ * Relative to the captured monitor's top-left physical pixel origin
  */
 x: number, y: number, width: number, height: number, };

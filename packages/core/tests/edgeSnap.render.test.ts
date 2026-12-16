@@ -123,7 +123,8 @@ describe("canonical renderer redaction baking and memo labels", () => {
         toIds: [],
         targetSource: "auto",
         memo: "오른쪽 이동",
-        snapDisabled: false
+        snapDisabled: false,
+        snapApplied: false
       }
     ];
     const redactions: EditableRedaction[] = [

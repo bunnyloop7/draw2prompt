@@ -15,7 +15,15 @@ export type ErrorCode =
   | "PROVIDER_TRUNCATED"
   | "PROVIDER_CANCELLED"
   | "PROCESS_CLEANUP_FAILED"
-  | "SETTINGS_NEWER_SCHEMA";
+  | "SETTINGS_NEWER_SCHEMA"
+  | "SETTINGS_WRITE_FAILED"
+  | "SESSION_EXPIRED"
+  | "OVERLAY_NOT_READY"
+  | "UPDATE_CHECK_FAILED"
+  | "AUTOSTART_FAILED"
+  | "INTERNAL_STATE_ERROR"
+  | "PROVIDER_FAILED"
+  | "APPROVAL_REQUIRED";
 
 export interface ErrorMessageDetail {
   cause: string;
@@ -381,6 +389,191 @@ export const ERROR_CATALOG: Record<ErrorCode, LocalizedErrorEntry> = {
         "현재 앱보다 새 버전에서 생성된 설정 파일이라 불러올 수 없습니다.",
       nextAction:
         "앱을 최신 버전으로 업데이트하세요. 기존 설정 파일은 손상되지 않았습니다.",
+      retryMeaningful: false
+    }
+  },
+  SETTINGS_WRITE_FAILED: {
+    en: {
+      cause: "Settings could not be saved to disk.",
+      nextAction:
+        "Your previous settings file was kept. Check disk space and folder permissions, then try again.",
+      retryMeaningful: true
+    },
+    zh: {
+      cause: "无法将设置保存到磁盘。",
+      nextAction: "原有设置文件已保留。请检查磁盘空间和文件夹权限后重试。",
+      retryMeaningful: true
+    },
+    ja: {
+      cause: "設定をディスクに保存できませんでした。",
+      nextAction:
+        "既存の設定ファイルは保持されています。ディスク容量とフォルダー権限を確認して再試行してください。",
+      retryMeaningful: true
+    },
+    ko: {
+      cause: "설정을 디스크에 저장하지 못했습니다.",
+      nextAction:
+        "기존 설정 파일은 그대로 유지됩니다. 디스크 공간과 폴더 권한을 확인한 뒤 다시 시도하세요.",
+      retryMeaningful: true
+    }
+  },
+  SESSION_EXPIRED: {
+    en: {
+      cause: "The recent session is no longer in memory (kept for 5 minutes, cleared on quit).",
+      nextAction: "Start a new capture or open an image again.",
+      retryMeaningful: false
+    },
+    zh: {
+      cause: "最近的会话已不在内存中（仅保留 5 分钟，退出应用时清除）。",
+      nextAction: "请重新截图或重新打开图像。",
+      retryMeaningful: false
+    },
+    ja: {
+      cause: "直近のセッションはメモリに残っていません（保持は 5 分間、終了時に破棄）。",
+      nextAction: "新しくキャプチャするか、画像を開き直してください。",
+      retryMeaningful: false
+    },
+    ko: {
+      cause: "최근 세션이 메모리에 남아 있지 않습니다(5분 보관, 앱 종료 시 폐기).",
+      nextAction: "새로 캡처하거나 이미지를 다시 여세요.",
+      retryMeaningful: false
+    }
+  },
+  OVERLAY_NOT_READY: {
+    en: {
+      cause: "The capture overlay did not finish rendering in time, so it was safely recreated.",
+      nextAction: "Press the capture shortcut again. The editor window can be used meanwhile.",
+      retryMeaningful: true
+    },
+    zh: {
+      cause: "截图覆盖层未能及时完成渲染，已安全重建。",
+      nextAction: "请再次按下截图快捷键。期间可使用编辑器窗口。",
+      retryMeaningful: true
+    },
+    ja: {
+      cause: "キャプチャオーバーレイの描画が時間内に完了しなかったため、安全に再作成しました。",
+      nextAction: "もう一度キャプチャのショートカットを押してください。その間はエディター画面を使えます。",
+      retryMeaningful: true
+    },
+    ko: {
+      cause: "캡처 오버레이가 제시간에 화면 준비를 마치지 못해 안전하게 다시 만들었습니다.",
+      nextAction: "캡처 단축키를 다시 누르세요. 그동안 에디터 창은 그대로 사용할 수 있습니다.",
+      retryMeaningful: true
+    }
+  },
+  UPDATE_CHECK_FAILED: {
+    en: {
+      cause: "Could not check the latest release on GitHub.",
+      nextAction: "Check your network connection, or open the GitHub Releases page manually.",
+      retryMeaningful: true
+    },
+    zh: {
+      cause: "无法在 GitHub 上检查最新版本。",
+      nextAction: "请检查网络连接，或手动打开 GitHub Releases 页面。",
+      retryMeaningful: true
+    },
+    ja: {
+      cause: "GitHub で最新リリースを確認できませんでした。",
+      nextAction: "ネットワーク接続を確認するか、GitHub Releases ページを手動で開いてください。",
+      retryMeaningful: true
+    },
+    ko: {
+      cause: "GitHub에서 최신 릴리스를 확인하지 못했습니다.",
+      nextAction: "네트워크 연결을 확인하거나 GitHub Releases 페이지를 직접 여세요.",
+      retryMeaningful: true
+    }
+  },
+  AUTOSTART_FAILED: {
+    en: {
+      cause: "The OS refused to change the launch-at-login setting.",
+      nextAction:
+        "Your previous setting was kept. Check login items (macOS) or startup apps (Windows) settings.",
+      retryMeaningful: true
+    },
+    zh: {
+      cause: "系统拒绝更改登录时自动启动设置。",
+      nextAction: "已保留原有设置。请检查登录项（macOS）或启动应用（Windows）设置。",
+      retryMeaningful: true
+    },
+    ja: {
+      cause: "OS がログイン時の自動起動設定の変更を拒否しました。",
+      nextAction:
+        "既存の設定は維持されています。ログイン項目（macOS）またはスタートアップアプリ（Windows）の設定を確認してください。",
+      retryMeaningful: true
+    },
+    ko: {
+      cause: "OS가 로그인 시 자동 실행 설정 변경을 거부했습니다.",
+      nextAction:
+        "기존 설정은 유지됩니다. 로그인 항목(macOS) 또는 시작 앱(Windows) 설정을 확인하세요.",
+      retryMeaningful: true
+    }
+  },
+  INTERNAL_STATE_ERROR: {
+    en: {
+      cause: "An internal app state error occurred.",
+      nextAction: "Your clipboard was not changed. Restart draw2prompt if the problem continues.",
+      retryMeaningful: true
+    },
+    zh: {
+      cause: "应用内部状态发生错误。",
+      nextAction: "剪贴板未被更改。如问题持续，请重启 draw2prompt。",
+      retryMeaningful: true
+    },
+    ja: {
+      cause: "アプリ内部の状態エラーが発生しました。",
+      nextAction: "クリップボードは変更されていません。問題が続く場合は draw2prompt を再起動してください。",
+      retryMeaningful: true
+    },
+    ko: {
+      cause: "앱 내부 상태 오류가 발생했습니다.",
+      nextAction: "클립보드는 변경되지 않았습니다. 문제가 계속되면 draw2prompt를 다시 실행하세요.",
+      retryMeaningful: true
+    }
+  },
+  PROVIDER_FAILED: {
+    en: {
+      cause: "The external analysis provider returned an error or an unreadable response.",
+      nextAction:
+        "Your work and clipboard are preserved. Retry, check the provider settings, or copy with offline Mode 0.",
+      retryMeaningful: true
+    },
+    zh: {
+      cause: "外部分析服务返回了错误或无法解析的响应。",
+      nextAction: "当前工作和剪贴板均已保留。可重试、检查服务设置，或使用离线 Mode 0 复制。",
+      retryMeaningful: true
+    },
+    ja: {
+      cause: "外部解析プロバイダーがエラーまたは解釈できない応答を返しました。",
+      nextAction:
+        "作業内容とクリップボードは保持されています。再試行するか、プロバイダー設定を確認するか、オフラインの Mode 0 でコピーしてください。",
+      retryMeaningful: true
+    },
+    ko: {
+      cause: "외부 분석 제공자가 오류 또는 해석할 수 없는 응답을 반환했습니다.",
+      nextAction:
+        "작업과 클립보드는 보존되어 있습니다. 다시 시도하거나 제공자 설정을 확인하거나 Mode 0 오프라인 복사를 사용하세요.",
+      retryMeaningful: true
+    }
+  },
+  APPROVAL_REQUIRED: {
+    en: {
+      cause: "This live check may consume tokens or subscription quota, so it needs your explicit approval.",
+      nextAction: "Review the cost notice and approve it, or use the free diagnosis instead.",
+      retryMeaningful: false
+    },
+    zh: {
+      cause: "该实时诊断可能消耗令牌或订阅额度，需要您的明确批准。",
+      nextAction: "请查看费用提示并批准，或改用免费诊断。",
+      retryMeaningful: false
+    },
+    ja: {
+      cause: "このライブ診断はトークンやサブスクリプション枠を消費する可能性があるため、明示的な承認が必要です。",
+      nextAction: "費用に関する案内を確認して承認するか、無料診断を使用してください。",
+      retryMeaningful: false
+    },
+    ko: {
+      cause: "이 실호출 진단은 토큰이나 구독 한도를 소비할 수 있어 명시적인 승인이 필요합니다.",
+      nextAction: "비용 고지를 확인한 뒤 승인하거나 무료 진단을 사용하세요.",
       retryMeaningful: false
     }
   }

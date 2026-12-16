@@ -4,6 +4,7 @@ export * from "./geometry/classify.js";
 export * from "./geometry/edgeSnap.js";
 export * from "./geometry/links.js";
 export * from "./geometry/export.js";
+export * from "./commands/shortcuts.js";
 export * from "./commands/session.js";
 export * from "./renderer/canvas.js";
 export * from "./prompt/mode0.js";

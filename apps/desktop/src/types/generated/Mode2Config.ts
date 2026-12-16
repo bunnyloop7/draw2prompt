@@ -2,4 +2,8 @@
 import type { AgentHostId } from "./AgentHostId";
 import type { ProviderVerificationState } from "./ProviderVerificationState";
 
-export type Mode2Config = { active_cli: AgentHostId, model_id: string, timeout_ms: number, cli_states: { [key in string]: ProviderVerificationState }, };
+export type Mode2Config = { active_cli: AgentHostId, model_id: string, timeout_ms: number, 
+/**
+ * Keyed by the snake_case `AgentHostId` (e.g. `claude_code`).
+ */
+cli_states: { [key in string]: ProviderVerificationState }, };
