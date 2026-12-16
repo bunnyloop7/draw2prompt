@@ -170,6 +170,18 @@ pub fn resolve_cli_in_dirs(name: &str, dirs: &[PathBuf], windows: bool) -> Resul
     }
 }
 
+/// `\\?\C:\x` -> `C:\x` (drive paths only; `\\?\UNC\...` stays as is).
+pub fn strip_verbatim_drive_prefix(p: PathBuf) -> PathBuf {
+    let s = p.to_string_lossy();
+    if let Some(rest) = s.strip_prefix(r"\\?\") {
+        let b = rest.as_bytes();
+        if b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\' {
+            return PathBuf::from(rest);
+        }
+    }
+    p
+}
+
 fn resolve_cmd_shim(cmd: &Path, dir: &Path, dirs: &[PathBuf]) -> Result<ResolvedCli, String> {
     let content = std::fs::read_to_string(cmd).map_err(|e| format!("cannot read shim: {e}"))?;
     let rel = parse_npm_cmd_shim(&content)
@@ -185,6 +197,8 @@ fn resolve_cmd_shim(cmd: &Path, dir: &Path, dirs: &[PathBuf]) -> Result<Resolved
     if !canon_target.starts_with(&canon_dir) {
         return Err("shim target resolves outside the shim directory".into());
     }
+    // Display/consent identity without the Windows `\\?\` verbatim prefix.
+    let canon_target = strip_verbatim_drive_prefix(canon_target);
     if is_exe(&canon_target) {
         return Ok(ResolvedCli { program: canon_target, entry_args: vec![], via_shim: Some(cmd.to_path_buf()) });
     }
@@ -516,6 +530,19 @@ mod tests {
 
     const NPM_JS_SHIM: &str = "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\r\nIF EXIST \"%dp0%\\node.exe\" (\r\n  SET \"_prog=%dp0%\\node.exe\"\r\n) ELSE (\r\n  SET \"_prog=node\"\r\n  SET PATHEXT=%PATHEXT:;.JS;=;%\r\n)\r\n\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & \"%_prog%\"  \"%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js\" %*\r\n";
     const NPM_EXE_SHIM: &str = "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe\"   %*\r\n";
+
+    #[test]
+    fn strips_only_verbatim_drive_prefixes() {
+        assert_eq!(
+            strip_verbatim_drive_prefix(PathBuf::from(r"\\?\C:\npm\node_modules\x\bin\x.exe")),
+            PathBuf::from(r"C:\npm\node_modules\x\bin\x.exe")
+        );
+        assert_eq!(
+            strip_verbatim_drive_prefix(PathBuf::from(r"\\?\UNC\server\share\x.exe")),
+            PathBuf::from(r"\\?\UNC\server\share\x.exe")
+        );
+        assert_eq!(strip_verbatim_drive_prefix(PathBuf::from("/usr/bin/x")), PathBuf::from("/usr/bin/x"));
+    }
 
     #[test]
     fn parses_npm_cmd_shim_targets() {
