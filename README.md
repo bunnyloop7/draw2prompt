@@ -79,7 +79,7 @@ We recorded the Windows app and gave each task to a fresh Codex session. Each re
 
 | Photo editing | Bug fix |
 | --- | --- |
-| ![Photo editing](docs/assets/cases/photo/preview.gif)<br>The fox moved right, but its center landed at about 65% of the image width. The arrow pointed to 72%. Some grass changed too.<br>[Full video](docs/assets/cases/photo/workflow.mp4) · [Result](docs/assets/cases/photo/result.mp4) · [Prompt](docs/assets/cases/photo/prompt.txt) · [Annotation](docs/assets/cases/photo/annotated.png)<br>[Photo](docs/assets/cases/photo/result.png) · [Image tool request](docs/assets/cases/photo/editor-request.txt) | ![Bug fix](docs/assets/cases/bug/preview.gif)<br>Typing the same keys produced `Movefoxright` in the Windows app and `Move fox right` in a patched test copy. The patch is confined to that copy.<br>[Full video](docs/assets/cases/bug/workflow.mp4) · [Result](docs/assets/cases/bug/result.mp4) · [Prompt](docs/assets/cases/bug/prompt.txt) · [Annotation](docs/assets/cases/bug/annotated.png) |
+| ![Photo editing](docs/assets/cases/photo/preview.gif)<br>The fox moved right, but its center landed at about 65% of the image width. The arrow pointed to 72%. Some grass changed too.<br>[Full video](docs/assets/cases/photo/workflow.mp4) · [Result](docs/assets/cases/photo/result.mp4) · [Prompt](docs/assets/cases/photo/prompt.txt) · [Annotation](docs/assets/cases/photo/annotated.png)<br>[Photo](docs/assets/cases/photo/result.png) · [Image tool request](docs/assets/cases/photo/editor-request.txt) | ![Bug fix](docs/assets/cases/bug/preview.gif)<br>The video compares the original `Movefoxright` with `Move fox right` in a test copy. The same fix is now in the app’s source.<br>[Full video](docs/assets/cases/bug/workflow.mp4) · [Result](docs/assets/cases/bug/result.mp4) · [Prompt](docs/assets/cases/bug/prompt.txt) · [Annotation](docs/assets/cases/bug/annotated.png) |
 
 The UI task used the text shown in the app preview. The other three used **Primary Copy**. Published prompts use a relative PNG path. For the photo, the agent interpreted the arrow and sent a separate request to the image editor.
 
@@ -209,7 +209,7 @@ drawprompt-format: 1
 
 | 照片编辑 | 修复输入错误 |
 | --- | --- |
-| ![照片编辑](docs/assets/cases/photo/preview.gif)<br>红狐向右移动，但其中心约在画面宽度的 65% 处，箭头指向 72% 处。部分草丛也发生了变化。<br>[完整录像](docs/assets/cases/photo/workflow.mp4) · [结果视频](docs/assets/cases/photo/result.mp4) · [指令](docs/assets/cases/photo/prompt.txt) · [标注图](docs/assets/cases/photo/annotated.png)<br>[结果照片](docs/assets/cases/photo/result.png) · [图片编辑请求](docs/assets/cases/photo/editor-request.txt) | ![修复输入错误](docs/assets/cases/bug/preview.gif)<br>输入相同的按键，Windows 应用显示 `Movefoxright`，打补丁的测试副本显示 `Move fox right`。修复仅应用于测试副本。<br>[完整录像](docs/assets/cases/bug/workflow.mp4) · [结果视频](docs/assets/cases/bug/result.mp4) · [指令](docs/assets/cases/bug/prompt.txt) · [标注图](docs/assets/cases/bug/annotated.png) |
+| ![照片编辑](docs/assets/cases/photo/preview.gif)<br>红狐向右移动，但其中心约在画面宽度的 65% 处，箭头指向 72% 处。部分草丛也发生了变化。<br>[完整录像](docs/assets/cases/photo/workflow.mp4) · [结果视频](docs/assets/cases/photo/result.mp4) · [指令](docs/assets/cases/photo/prompt.txt) · [标注图](docs/assets/cases/photo/annotated.png)<br>[结果照片](docs/assets/cases/photo/result.png) · [图片编辑请求](docs/assets/cases/photo/editor-request.txt) | ![修复输入错误](docs/assets/cases/bug/preview.gif)<br>视频对比了相同按键下的原版输出 `Movefoxright` 和测试副本输出 `Move fox right`。同一修复已应用到应用源码中。<br>[完整录像](docs/assets/cases/bug/workflow.mp4) · [结果视频](docs/assets/cases/bug/result.mp4) · [指令](docs/assets/cases/bug/prompt.txt) · [标注图](docs/assets/cases/bug/annotated.png) |
 
 界面任务使用应用预览中的文本，其他三个任务使用 **Primary Copy** 复制的文本。公开的指令将 PNG 路径改为相对路径。照片任务中，智能体解读箭头后向图片编辑工具发送了单独的请求。
 
@@ -339,7 +339,7 @@ Windows 版の操作を録画し、作業ごとに新しい Codex セッショ�
 
 | 写真編集 | 入力不具合の修正 |
 | --- | --- |
-| ![写真編集](docs/assets/cases/photo/preview.gif)<br>キツネは右に移動しましたが、中心は画面幅の約 65% の位置でした。矢印の先は 72% です。草の形も一部変わりました。<br>[全編](docs/assets/cases/photo/workflow.mp4) · [結果の動画](docs/assets/cases/photo/result.mp4) · [指示文](docs/assets/cases/photo/prompt.txt) · [注釈画像](docs/assets/cases/photo/annotated.png)<br>[編集後の写真](docs/assets/cases/photo/result.png) · [画像編集ツールへの指示](docs/assets/cases/photo/editor-request.txt) | ![入力不具合の修正](docs/assets/cases/bug/preview.gif)<br>同じキー操作で、Windows 版には `Movefoxright`、修正したテスト用コピーには `Move fox right` と表示されました。修正はテスト用コピーだけに適用しました。<br>[全編](docs/assets/cases/bug/workflow.mp4) · [結果の動画](docs/assets/cases/bug/result.mp4) · [指示文](docs/assets/cases/bug/prompt.txt) · [注釈画像](docs/assets/cases/bug/annotated.png) |
+| ![写真編集](docs/assets/cases/photo/preview.gif)<br>キツネは右に移動しましたが、中心は画面幅の約 65% の位置でした。矢印の先は 72% です。草の形も一部変わりました。<br>[全編](docs/assets/cases/photo/workflow.mp4) · [結果の動画](docs/assets/cases/photo/result.mp4) · [指示文](docs/assets/cases/photo/prompt.txt) · [注釈画像](docs/assets/cases/photo/annotated.png)<br>[編集後の写真](docs/assets/cases/photo/result.png) · [画像編集ツールへの指示](docs/assets/cases/photo/editor-request.txt) | ![入力不具合の修正](docs/assets/cases/bug/preview.gif)<br>動画では同じキー入力で、修正前の `Movefoxright` とテスト用コピーの `Move fox right` を比較しています。同じ修正をアプリのソースコードにも適用しました。<br>[全編](docs/assets/cases/bug/workflow.mp4) · [結果の動画](docs/assets/cases/bug/result.mp4) · [指示文](docs/assets/cases/bug/prompt.txt) · [注釈画像](docs/assets/cases/bug/annotated.png) |
 
 UI の例にはアプリのプレビューに表示された文を、ほかの 3 例には **Primary Copy** の出力を使いました。公開用に PNG のパスを相対パスにしました。写真の例では、エージェントが矢印を読み取り、画像編集ツールに別途指示を送りました。
 
@@ -469,7 +469,7 @@ Windows 앱을 자동 조작해 녹화하고 작업마다 새 Codex 세션을 �
 
 | 사진 편집 | 입력 버그 수정 |
 | --- | --- |
-| ![사진 편집](docs/assets/cases/photo/preview.gif)<br>여우가 오른쪽으로 이동했지만 중심은 화면 너비의 약 65% 지점에 멈췄습니다. 화살표 끝은 72% 지점이었고 주변 풀도 일부 달라졌습니다.<br>[전체 영상](docs/assets/cases/photo/workflow.mp4) · [결과 영상](docs/assets/cases/photo/result.mp4) · [지시문](docs/assets/cases/photo/prompt.txt) · [주석 PNG](docs/assets/cases/photo/annotated.png)<br>[편집 사진](docs/assets/cases/photo/result.png) · [이미지 도구에 보낸 요청](docs/assets/cases/photo/editor-request.txt) | ![입력 버그 수정](docs/assets/cases/bug/preview.gif)<br>같은 키를 입력했을 때 Windows 앱은 `Movefoxright`, 수정한 테스트 복사본은 `Move fox right`로 표시했습니다. 수정은 테스트 복사본에만 적용했습니다.<br>[전체 영상](docs/assets/cases/bug/workflow.mp4) · [결과 영상](docs/assets/cases/bug/result.mp4) · [지시문](docs/assets/cases/bug/prompt.txt) · [주석 PNG](docs/assets/cases/bug/annotated.png) |
+| ![사진 편집](docs/assets/cases/photo/preview.gif)<br>여우가 오른쪽으로 이동했지만 중심은 화면 너비의 약 65% 지점에 멈췄습니다. 화살표 끝은 72% 지점이었고 주변 풀도 일부 달라졌습니다.<br>[전체 영상](docs/assets/cases/photo/workflow.mp4) · [결과 영상](docs/assets/cases/photo/result.mp4) · [지시문](docs/assets/cases/photo/prompt.txt) · [주석 PNG](docs/assets/cases/photo/annotated.png)<br>[편집 사진](docs/assets/cases/photo/result.png) · [이미지 도구에 보낸 요청](docs/assets/cases/photo/editor-request.txt) | ![입력 버그 수정](docs/assets/cases/bug/preview.gif)<br>영상은 같은 키를 입력한 원본의 `Movefoxright`와 테스트 복사본의 `Move fox right`를 비교합니다. 같은 수정을 앱 소스 코드에도 적용했습니다.<br>[전체 영상](docs/assets/cases/bug/workflow.mp4) · [결과 영상](docs/assets/cases/bug/result.mp4) · [지시문](docs/assets/cases/bug/prompt.txt) · [주석 PNG](docs/assets/cases/bug/annotated.png) |
 
 UI 사례에는 앱 미리보기 원문을, 나머지 세 사례에는 **Primary Copy** 출력을 썼습니다. 공개용 지시문의 PNG 경로는 상대 경로로 바꿨습니다. 사진은 에이전트가 화살표를 해석해 이미지 편집 도구에 별도로 요청했습니다.
 

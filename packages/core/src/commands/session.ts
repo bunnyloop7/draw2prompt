@@ -409,7 +409,7 @@ export function setGlobalMemo(
   state: CanvasSessionState,
   memo: string | null
 ): CanvasSessionState {
-  const normalized = memo && memo.trim().length > 0 ? memo.trim() : null;
+  const normalized = memo || null;
   if (state.globalMemo === normalized) return state;
   const { undoStack, redoStack } = pushUndo(state);
   return {

@@ -121,6 +121,18 @@ describe("session state, immutable numbering, target linking, undo/redo, IME", (
     expect(validateGeometryIntegrity(doc)).toEqual([]);
   });
 
+  it("preserves spaces while typing a global memo and trims only on export", () => {
+    let s = createCanvasSession("cap_memo", baseFrame);
+    for (const key of "Move fox  right ") {
+      s = setGlobalMemo(s, (s.globalMemo ?? "") + key);
+    }
+
+    expect(s.globalMemo).toBe("Move fox  right ");
+    expect(exportSessionGeometry(s).global_memo).toBe("Move fox  right");
+    expect(exportSessionGeometry(setGlobalMemo(s, "   ")).global_memo).toBeNull();
+    expect(setGlobalMemo(s, "").globalMemo).toBeNull();
+  });
+
   it("guards Korean IME Enter and maps Korean layout keys via event.code", () => {
     expect(isImeComposing({ code: "Enter", key: "Enter", isComposing: true })).toBe(true);
     expect(isImeComposing({ code: "Enter", key: "Process", keyCode: 229 })).toBe(true);
