@@ -1,41 +1,20 @@
 //! Free Mode 2 pre-flight on this machine (no model call, no quota):
 //! - resolves each CLI the way the app does (npm `.cmd` shims are parsed, never executed),
-//! - runs only `--version` with the isolated child environment and whole-tree termination,
-//! - for runnable (Experimental) adapters, checks that every isolation flag the app passes is
-//!   listed in the installed CLI's `--help`.
+//! - runs the app's own free diagnosis: `--version`, then the adapter's help (e.g. `codex exec --help`,
+//!   `opencode run --help`), which must list every isolation flag the app passes,
+//!   with the isolated child environment and whole-tree termination,
+//! - with `--models`, also runs each CLI's free model-list command and prints the count.
 //!
-//! Run: cargo run --example diagnose_cli --manifest-path apps/desktop/src-tauri/Cargo.toml
+//! Run: cargo run --example diagnose_cli --manifest-path apps/desktop/src-tauri/Cargo.toml [-- --models]
 
 use draw2prompt_lib::ipc::settings::ALL_CLI_HOSTS;
-use draw2prompt_lib::platform::{run_managed_process, ProcessSpec};
-use draw2prompt_lib::providers::cli::{adapter_spec, build_claude_args, child_env, diagnose_cli_fast, resolve_cli};
-use draw2prompt_lib::storage::{AdapterSupportTier, AgentHostId};
-use std::sync::atomic::AtomicBool;
-use std::time::Duration;
-
-fn help_text(host: AgentHostId) -> Option<String> {
-    let resolved = resolve_cli(host).ok()?;
-    let mut args = resolved.entry_args.clone();
-    args.push("--help".into());
-    let env = child_env();
-    let cwd = std::env::temp_dir();
-    let out = run_managed_process(
-        &ProcessSpec {
-            program: &resolved.program,
-            args: &args,
-            cwd: &cwd,
-            env: &env,
-            stdin: b"",
-            timeout: Duration::from_secs(10),
-            max_output_bytes: 512 * 1024,
-        },
-        &AtomicBool::new(false),
-    )
-    .ok()?;
-    Some(format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
-}
+use draw2prompt_lib::providers::cli::{
+    adapter_spec, diagnose_cli_fast, isolation_flags, list_models_via_cli, missing_isolation_flags, resolve_cli,
+};
+use draw2prompt_lib::storage::{AdapterSupportTier, ConnectionStatus};
 
 fn main() {
+    let list_models = std::env::args().any(|a| a == "--models");
     let mut failures = 0;
     for host in ALL_CLI_HOSTS {
         let spec = adapter_spec(host).expect("adapter table covers every Mode 2 host");
@@ -48,29 +27,32 @@ fn main() {
         for n in &report.notes {
             println!("   note       : {n}");
         }
-
-        if spec.support == AdapterSupportTier::Experimental && host == AgentHostId::ClaudeCode {
-            let argv = build_claude_args("").expect("argv without model");
-            let flags: Vec<&str> = argv
-                .iter()
-                .map(String::as_str)
-                .filter(|a| a.starts_with("--"))
-                .map(|a| a.split('=').next().unwrap_or(a))
-                .collect();
-            match help_text(host) {
-                Some(help) => {
-                    for f in flags {
-                        let ok = help.contains(f);
-                        if !ok {
-                            failures += 1;
-                        }
-                        println!("   help flag  : {f} {}", if ok { "listed" } else { "NOT LISTED" });
+        if spec.support == AdapterSupportTier::Unsupported || report.binary_path.is_none() {
+            continue;
+        }
+        if report.connection_status != ConnectionStatus::BinaryFound {
+            failures += 1;
+        }
+        match resolve_cli(host).and_then(|r| missing_isolation_flags(host, &r)) {
+            Ok(missing) => {
+                for f in isolation_flags(host) {
+                    let ok = !missing.contains(&f);
+                    println!("   help flag  : {f} {}", if ok { "listed" } else { "NOT LISTED" });
+                }
+            }
+            Err(e) => println!("   help flag  : `{}` could not be read: {}", spec.help_args.join(" "), e.detail),
+        }
+        if list_models {
+            match list_models_via_cli(host, None) {
+                Ok((models, notes)) => {
+                    let tiers: std::collections::BTreeSet<String> =
+                        models.iter().filter_map(|m| m.tier.clone()).collect();
+                    println!("   models     : {} (tiers: {:?})", models.len(), tiers);
+                    for n in notes {
+                        println!("   models note: {n}");
                     }
                 }
-                None => {
-                    failures += 1;
-                    println!("   help flag  : --help could not be read");
-                }
+                Err(e) => println!("   models     : {:?} {}", e.code, e.detail),
             }
         }
     }

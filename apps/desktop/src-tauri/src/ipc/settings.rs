@@ -6,10 +6,11 @@ use super::{guard, ANY_UI, MAIN_ONLY};
 use crate::errors::{AppError, ErrorCode};
 use crate::providers::cli::{self, CliRun, FastDiagnoseReport};
 use crate::providers::gate::{self, evaluate_gate, host_key, BackendGateStatus, FingerprintInput};
-use crate::providers::mode1;
+use crate::providers::mode1::{self, Mode1ProviderPreset};
+use crate::providers::models::{claude_alias_fallback, ModelListResult, ModelListSource};
 use crate::state::{AppState, AppStateInner, DoctorApproval, StartupReport, DOCTOR_APPROVAL_TTL};
 use crate::storage::{
-    delete_secret_from_keyring, sanitize_settings, save_secret_to_keyring, save_settings_atomic,
+    delete_secret_from_keyring, load_secret_from_keyring, sanitize_settings, save_secret_to_keyring, save_settings_atomic,
     validate_internal_shortcuts, AdapterSupportTier, AgentHostId, ConnectionStatus,
     DefaultEnterBackend, Mode1Config, Mode1ProviderKind, ProviderVerificationState, SettingsV1,
     UserConsentRecord, CONSENT_POLICY_REVISION, MAX_PROVIDER_TIMEOUT_MS, MIN_PROVIDER_TIMEOUT_MS,
@@ -156,8 +157,7 @@ fn reset_verification(st: &mut ProviderVerificationState) {
 }
 
 fn validate_mode1_input(cfg: &Mode1Config) -> Result<(), AppError> {
-    mode1::validate_mode1_endpoint(cfg)?;
-    gate::validate_model_id(&cfg.model_id)
+    mode1::validate_mode1_target(cfg).map(|_| ())
 }
 
 /// Applies the launch-at-login choice to the OS and returns the OS state actually in effect.
@@ -322,6 +322,135 @@ pub fn clear_mode1_api_key(window: WebviewWindow, state: State<'_, AppState>) ->
     persist(&inner)
 }
 
+/// Whether the OS keychain holds a key for the current Mode 1 provider + endpoint (never the key).
+#[tauri::command]
+pub fn has_mode1_api_key(window: WebviewWindow, state: State<'_, AppState>) -> Result<bool, AppError> {
+    guard(&window, MAIN_ONLY)?;
+    let account = mode1::key_account(&state.lock()?.settings.mode1);
+    Ok(load_secret_from_keyring(&account)?.is_some())
+}
+
+#[tauri::command]
+pub fn get_mode1_provider_presets(window: WebviewWindow) -> Result<Vec<Mode1ProviderPreset>, AppError> {
+    guard(&window, MAIN_ONLY)?;
+    Ok(mode1::provider_presets())
+}
+
+/// Free model listing (no model call). `config` lists a provider/endpoint before it is saved
+/// (its model id is ignored); without it the saved configuration is used.
+#[tauri::command]
+pub async fn list_mode1_models(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    config: Option<Mode1ConfigInput>,
+) -> Result<ModelListResult, AppError> {
+    guard(&window, MAIN_ONLY)?;
+    let mut cfg = state.lock()?.settings.mode1.clone();
+    if let Some(c) = config {
+        cfg.provider_kind = c.provider_kind;
+        cfg.endpoint_url = c.endpoint_url.trim().to_string();
+        cfg.is_local_server = c.is_local_server;
+    }
+    mode1::list_mode1_models(&cfg).await
+}
+
+fn mode2_host(host: AgentHostId) -> Result<&'static cli::CliAdapterSpec, AppError> {
+    cli::adapter_spec(host).ok_or_else(|| AppError::new(ErrorCode::CliUnsupported, "generic host has no Mode 2 adapter"))
+}
+
+/// A key printable on one line, without whitespace or control characters, of sane length.
+pub fn validate_cli_api_key(key: &str) -> Result<&str, AppError> {
+    let key = key.trim();
+    if key.is_empty() || key.len() > 4096 || key.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(AppError::new(ErrorCode::MissingCredential, "API key must be one non-empty line without spaces"));
+    }
+    Ok(key)
+}
+
+/// Adding or removing a key switches the CLI between its own login and the key: diagnosis and
+/// consent start over, and a Mode 2 default Enter on that CLI falls back to Mode 0.
+pub fn invalidate_mode2_auth(settings: &mut SettingsV1, host: AgentHostId) {
+    if let Some(st) = settings.mode2.cli_states.get_mut(&host_key(host)) {
+        reset_verification(st);
+    }
+    if settings.default_enter_backend == DefaultEnterBackend::Mode2 && settings.mode2.active_cli == host {
+        settings.default_enter_backend = DefaultEnterBackend::Mode0;
+    }
+}
+
+#[tauri::command]
+pub fn save_mode2_api_key(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    host: AgentHostId,
+    api_key: String,
+) -> Result<(), AppError> {
+    guard(&window, MAIN_ONLY)?;
+    mode2_host(host)?;
+    let key = validate_cli_api_key(&api_key)?;
+    let mut inner = state.lock()?;
+    save_secret_to_keyring(&cli::key_account(host), key)?;
+    invalidate_mode2_auth(&mut inner.settings, host);
+    persist(&inner)
+}
+
+#[tauri::command]
+pub fn clear_mode2_api_key(window: WebviewWindow, state: State<'_, AppState>, host: AgentHostId) -> Result<(), AppError> {
+    guard(&window, MAIN_ONLY)?;
+    mode2_host(host)?;
+    let mut inner = state.lock()?;
+    delete_secret_from_keyring(&cli::key_account(host))?;
+    invalidate_mode2_auth(&mut inner.settings, host);
+    persist(&inner)
+}
+
+#[tauri::command]
+pub fn has_mode2_api_key(window: WebviewWindow, host: AgentHostId) -> Result<bool, AppError> {
+    guard(&window, MAIN_ONLY)?;
+    mode2_host(host)?;
+    Ok(load_secret_from_keyring(&cli::key_account(host))?.is_some())
+}
+
+/// Free Mode 2 model listing (no model call). With a stored key, codex / Claude Code list the
+/// official API catalog that key will use; otherwise the CLI's own list command; otherwise a
+/// fallback (Claude Code aliases, or nothing = the CLI's default model).
+#[tauri::command]
+pub async fn list_mode2_models(window: WebviewWindow, host: AgentHostId) -> Result<ModelListResult, AppError> {
+    guard(&window, MAIN_ONLY)?;
+    mode2_host(host)?;
+    let key = load_secret_from_keyring(&cli::key_account(host))?;
+    let mut notes = Vec::new();
+    let official = match host {
+        AgentHostId::Codex => Some("openai"),
+        AgentHostId::ClaudeCode => Some("anthropic"),
+        _ => None,
+    };
+    if let (Some(preset), Some(k)) = (official.and_then(mode1::preset_config), key.as_deref()) {
+        match mode1::list_models_with_key(&preset, k).await {
+            Ok(mut r) => {
+                r.notes.insert(0, "listed from the official API with the stored key".into());
+                return Ok(r);
+            }
+            Err(e) => notes.push(format!("official API listing failed: {}", e.detail)),
+        }
+    }
+    if host != AgentHostId::ClaudeCode {
+        let listing = tauri::async_runtime::spawn_blocking(move || cli::list_models_via_cli(host, key.as_deref()))
+            .await
+            .map_err(|e| AppError::internal(format!("model list task: {e}")))?;
+        match listing {
+            Ok((models, mut extra)) => {
+                notes.append(&mut extra);
+                return Ok(ModelListResult { source: ModelListSource::Cli, models, notes });
+            }
+            Err(e) => notes.push(format!("CLI model list failed: {}", e.detail)),
+        }
+    }
+    let models = if host == AgentHostId::ClaudeCode { claude_alias_fallback() } else { Vec::new() };
+    notes.push("fallback: leave the model empty to use the CLI's own default model".into());
+    Ok(ModelListResult { source: ModelListSource::Fallback, models, notes })
+}
+
 /// Keeps `verified` only when the configuration fingerprint is unchanged.
 fn record_preflight(st: &mut ProviderVerificationState, report_status: ConnectionStatus, current_fp: &str) {
     let still_verified = st.connection_status == ConnectionStatus::Verified
@@ -483,16 +612,20 @@ pub async fn run_doctor_live(
             let expected = settings.mode2.cli_states.get(&host_key(host)).cloned();
             let model = settings.mode2.model_id.clone();
             let timeout = Duration::from_millis(settings.mode2.timeout_ms as u64);
-            tauri::async_runtime::spawn_blocking(move || {
+            let answer = tauri::async_runtime::spawn_blocking(move || {
                 cli::check_installation(host, expected.as_ref())?;
+                let key = load_secret_from_keyring(&cli::key_account(host))?;
                 cli::run_cli(
-                    &CliRun { host, model_id: &model, timeout, png: &png, prompt: cli::DOCTOR_PROMPT },
+                    &CliRun { host, model_id: &model, timeout, png: &png, prompt: cli::DOCTOR_PROMPT, api_key: key.as_deref() },
                     &AtomicBool::new(false),
                 )
-                .map(|r| r.text)
             })
             .await
-            .map_err(|e| AppError::internal(format!("doctor task: {e}")))?
+            .map_err(|e| AppError::internal(format!("doctor task: {e}")))?;
+            answer.map(|a| {
+                evidence.extend(a.evidence);
+                a.text
+            })
         }
     };
     let mut inner = state.lock()?;
@@ -508,12 +641,8 @@ pub async fn run_doctor_live(
     };
     let report = match result {
         Ok(answer) if unchanged => {
-            evidence.push("synthetic image delivered directly and answered".to_string());
-            evidence.push(format!("answer: {}", answer.chars().take(60).collect::<String>()));
-            if target.backend == crate::state::AnalysisBackend::Mode2 {
-                evidence.push("CLI init event reported 0 tools and 0 MCP servers".to_string());
-                evidence.push("process tree terminated and verified gone".to_string());
-            }
+            evidence.insert(0, "synthetic image delivered and answered".to_string());
+            evidence.insert(1, format!("answer: {}", answer.chars().take(60).collect::<String>()));
             st.connection_status = ConnectionStatus::Verified;
             st.verification_fingerprint = fingerprint;
             DoctorReport { ok: true, target, connection_status: st.connection_status, evidence, error: None }
@@ -697,19 +826,76 @@ mod tests {
         assert!(consume_approval(&mut inner, "n4", &other, "fp").is_err());
     }
 
+    fn diagnosed_and_consented(s: &mut SettingsV1, host: AgentHostId) {
+        let st = ProviderVerificationState {
+            connection_status: ConnectionStatus::BinaryFound,
+            detected_binary_path: Some(format!("C:/cli/{}.exe", host_key(host))),
+            detected_cli_version: Some("1.0.0".into()),
+            ..Default::default()
+        };
+        s.mode2.cli_states.insert(host_key(host), st);
+        let target = ProviderTarget { backend: crate::state::AnalysisBackend::Mode2, host: Some(host) };
+        let (identity, model, _) = current_target(s, &target).unwrap();
+        let st = s.mode2.cli_states.get_mut(&host_key(host)).unwrap();
+        st.user_consent = UserConsentRecord {
+            accepted: true,
+            policy_revision: CONSENT_POLICY_REVISION.into(),
+            accepted_endpoint_or_binary: identity,
+            accepted_model: model,
+            accepted_at_epoch_sec: Some(1),
+        };
+    }
+
     #[test]
-    fn unsupported_clis_never_gate_open_and_default_settings_stay_mode0() {
+    fn five_clis_open_after_diagnosis_and_consent_and_defaults_stay_mode0() {
         let s = SettingsV1::default();
         assert_eq!(s.default_enter_backend, DefaultEnterBackend::Mode0);
         for host in ALL_CLI_HOSTS {
             let g = mode2_gate(&s, host);
-            assert!(!g.eligible_default_enter, "{host:?}");
-            assert!(!g.can_run_manually, "{host:?} needs diagnosis + consent first");
+            assert!(!g.eligible_default_enter && !g.can_run_manually, "{host:?} needs diagnosis + consent first");
+            let target = ProviderTarget { backend: crate::state::AnalysisBackend::Mode2, host: Some(host) };
+            // No Unsupported refusal any more: only "diagnose first".
+            assert_eq!(current_target(&s, &target).unwrap_err().code, ErrorCode::ApprovalRequired, "{host:?}");
         }
-        let target = ProviderTarget { backend: crate::state::AnalysisBackend::Mode2, host: Some(AgentHostId::Codex) };
-        assert_eq!(current_target(&s, &target).unwrap_err().code, ErrorCode::CliUnsupported);
-        let claude = ProviderTarget { backend: crate::state::AnalysisBackend::Mode2, host: Some(AgentHostId::ClaudeCode) };
-        assert_eq!(current_target(&s, &claude).unwrap_err().code, ErrorCode::ApprovalRequired);
         assert!(!mode1_gate(&s).eligible_default_enter);
+
+        for host in ALL_CLI_HOSTS {
+            let mut s = SettingsV1::default();
+            s.mode2.active_cli = host;
+            diagnosed_and_consented(&mut s, host);
+            let g = mode2_gate(&s, host);
+            assert!(g.can_run_manually && g.eligible_default_enter, "{host:?}: {:?}", g.reasons);
+            assert_eq!(g.adapter_support, AdapterSupportTier::Experimental);
+            // Other CLIs stay closed.
+            for other in ALL_CLI_HOSTS.iter().filter(|h| **h != host) {
+                assert!(!mode2_gate(&s, *other).can_run_manually);
+            }
+            // A model change needs fresh consent.
+            s.mode2.model_id = "some-model".into();
+            assert!(!mode2_gate(&s, host).eligible_default_enter);
+        }
+        let target = ProviderTarget { backend: crate::state::AnalysisBackend::Mode2, host: Some(AgentHostId::Generic) };
+        assert_eq!(current_target(&s, &target).unwrap_err().code, ErrorCode::CliUnsupported);
+    }
+
+    #[test]
+    fn changing_a_cli_key_resets_diagnosis_consent_and_default_enter() {
+        let mut s = SettingsV1::default();
+        s.mode2.active_cli = AgentHostId::Opencode;
+        diagnosed_and_consented(&mut s, AgentHostId::Opencode);
+        diagnosed_and_consented(&mut s, AgentHostId::Kiro);
+        s.default_enter_backend = DefaultEnterBackend::Mode2;
+        invalidate_mode2_auth(&mut s, AgentHostId::Kiro);
+        assert_eq!(s.default_enter_backend, DefaultEnterBackend::Mode2, "another CLI's key does not touch the active one");
+        assert!(!mode2_gate(&s, AgentHostId::Kiro).can_run_manually);
+        invalidate_mode2_auth(&mut s, AgentHostId::Opencode);
+        assert_eq!(s.default_enter_backend, DefaultEnterBackend::Mode0);
+        let g = mode2_gate(&s, AgentHostId::Opencode);
+        assert!(!g.consent_valid && !g.can_run_manually);
+
+        assert_eq!(validate_cli_api_key("  sk-abc123  ").unwrap(), "sk-abc123");
+        for bad in ["", "   ", "two words", "line\nbreak", &"x".repeat(4097)] {
+            assert_eq!(validate_cli_api_key(bad).unwrap_err().code, ErrorCode::MissingCredential);
+        }
     }
 }

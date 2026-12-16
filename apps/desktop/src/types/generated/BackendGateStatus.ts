@@ -9,7 +9,8 @@ export type BackendGateStatus = {
  */
 backend: string, host: AgentHostId | null, adapter_support: AdapterSupportTier, connection_status: ConnectionStatus, consent_valid: boolean, fingerprint_valid: boolean, 
 /**
- * All three tiers pass and the adapter is `supported`: may be the default Enter backend.
+ * May be the default Enter backend. Mode 1: `supported` + verified live doctor + consent.
+ * Mode 2: any runnable adapter + free diagnosis (or verified doctor) + consent.
  */
 eligible_default_enter: boolean, 
 /**

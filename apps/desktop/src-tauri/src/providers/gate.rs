@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 /// Bumped whenever adapter argv/isolation policy changes; invalidates every verification.
-pub const ADAPTER_POLICY_REVISION: &str = "adapters-2026-12-v1";
+pub const ADAPTER_POLICY_REVISION: &str = "adapters-2026-12-v2";
 
 /// `^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$` — no leading `-` (flag injection), no shell metacharacters.
 pub fn validate_model_id(model_id: &str) -> Result<(), AppError> {
@@ -71,7 +71,8 @@ pub struct BackendGateStatus {
     pub connection_status: ConnectionStatus,
     pub consent_valid: bool,
     pub fingerprint_valid: bool,
-    /// All three tiers pass and the adapter is `supported`: may be the default Enter backend.
+    /// May be the default Enter backend. Mode 1: `supported` + verified live doctor + consent.
+    /// Mode 2: any runnable adapter + free diagnosis (or verified doctor) + consent.
     pub eligible_default_enter: bool,
     /// Explicit, user-initiated runs (never default Enter) for supported/experimental adapters.
     pub can_run_manually: bool,
@@ -98,8 +99,15 @@ pub fn evaluate_gate(
     let consent = consent_valid(state, target, model_id);
     let fp_valid = !current_fingerprint.is_empty() && state.verification_fingerprint == current_fingerprint;
     let verified = state.connection_status == ConnectionStatus::Verified && fp_valid;
+    // Mode 2 runs only official, locally logged-in CLIs whose installation (path + version) is
+    // re-checked before every run, so the free diagnosis plus consent is enough for default Enter.
+    // Mode 1 keeps requiring a verified live doctor.
+    let preflight_rule = backend == "mode2";
     match state.adapter_support {
         AdapterSupportTier::Supported => {}
+        AdapterSupportTier::Experimental if preflight_rule => {
+            reasons.push("adapter is experimental: the 7 isolation evidences are not measured yet".into())
+        }
         AdapterSupportTier::Experimental => reasons.push("adapter is experimental: manual runs only".into()),
         AdapterSupportTier::Unsupported => reasons.push("adapter is unsupported: execution refused".into()),
     }
@@ -108,13 +116,19 @@ pub fn evaluate_gate(
     }
     if state.connection_status == ConnectionStatus::Verified && !fp_valid {
         reasons.push("verification fingerprint changed (binary/version/model/endpoint/auth/policy)".into());
-    } else if !verified {
+    } else if !verified && !preflight_rule {
         reasons.push("approved live doctor has not verified this configuration".into());
     }
     let reachable = state.connection_status == ConnectionStatus::BinaryFound || verified;
     if !reachable {
         reasons.push("free pre-flight diagnosis has not passed".into());
     }
+    let runnable = state.adapter_support != AdapterSupportTier::Unsupported;
+    let eligible_default_enter = if preflight_rule {
+        runnable && reachable && consent
+    } else {
+        state.adapter_support == AdapterSupportTier::Supported && verified && consent
+    };
     BackendGateStatus {
         backend: backend.to_string(),
         host,
@@ -122,8 +136,8 @@ pub fn evaluate_gate(
         connection_status: state.connection_status,
         consent_valid: consent,
         fingerprint_valid: fp_valid,
-        eligible_default_enter: state.adapter_support == AdapterSupportTier::Supported && verified && consent,
-        can_run_manually: state.adapter_support != AdapterSupportTier::Unsupported && consent && reachable,
+        eligible_default_enter,
+        can_run_manually: runnable && consent && reachable,
         reasons,
     }
 }
@@ -200,14 +214,55 @@ mod tests {
         old_policy.user_consent.policy_revision = "v0.9".into();
         assert!(!evaluate_gate("mode1", None, &old_policy, &current, "https://api.example.com/v1", "vision-1").consent_valid);
 
-        // Experimental: manual only. Unsupported: nothing.
+        // Mode 1 experimental: manual only. Unsupported: nothing.
         let mut exp = st.clone();
         exp.adapter_support = AdapterSupportTier::Experimental;
-        let g = evaluate_gate("mode2", Some(AgentHostId::ClaudeCode), &exp, &current, "https://api.example.com/v1", "vision-1");
+        let g = evaluate_gate("mode1", None, &exp, &current, "https://api.example.com/v1", "vision-1");
         assert!(!g.eligible_default_enter && g.can_run_manually);
         exp.adapter_support = AdapterSupportTier::Unsupported;
         let g = evaluate_gate("mode2", Some(AgentHostId::Codex), &exp, &current, "https://api.example.com/v1", "vision-1");
         assert!(!g.eligible_default_enter && !g.can_run_manually);
+
+        // Mode 1 never accepts the free pre-flight alone for default Enter.
+        let mut pre = st.clone();
+        pre.connection_status = ConnectionStatus::BinaryFound;
+        pre.verification_fingerprint.clear();
+        let g = evaluate_gate("mode1", None, &pre, &current, "https://api.example.com/v1", "vision-1");
+        assert!(g.can_run_manually && !g.eligible_default_enter);
+    }
+
+    #[test]
+    fn mode2_default_enter_after_free_diagnosis_and_consent() {
+        let target = "C:/cli/claude.exe";
+        let mut st = verified_state("");
+        st.adapter_support = AdapterSupportTier::Experimental;
+        st.connection_status = ConnectionStatus::BinaryFound;
+        st.user_consent.accepted_endpoint_or_binary = target.into();
+        st.user_consent.accepted_model = String::new();
+        let fp_now = "mode2-fp";
+        for host in [AgentHostId::Codex, AgentHostId::ClaudeCode, AgentHostId::Antigravity, AgentHostId::Opencode, AgentHostId::Kiro] {
+            let g = evaluate_gate("mode2", Some(host), &st, fp_now, target, "");
+            assert!(g.can_run_manually && g.eligible_default_enter, "{host:?}: {:?}", g.reasons);
+        }
+        // Each tier still blocks on its own.
+        let mut no_consent = st.clone();
+        no_consent.user_consent.accepted = false;
+        let mut undiagnosed = st.clone();
+        undiagnosed.connection_status = ConnectionStatus::Unchecked;
+        let mut failed = st.clone();
+        failed.connection_status = ConnectionStatus::Failed;
+        let mut stale = st.clone();
+        stale.connection_status = ConnectionStatus::Verified;
+        stale.verification_fingerprint = "old-fp".into();
+        let mut unsupported = st.clone();
+        unsupported.adapter_support = AdapterSupportTier::Unsupported;
+        for blocked in [no_consent, undiagnosed, failed, stale, unsupported] {
+            let g = evaluate_gate("mode2", Some(AgentHostId::Codex), &blocked, fp_now, target, "");
+            assert!(!g.eligible_default_enter && !g.can_run_manually, "{blocked:?}");
+        }
+        // Consent is bound to the binary and the model.
+        assert!(!evaluate_gate("mode2", Some(AgentHostId::Codex), &st, fp_now, "C:/other/codex.exe", "").eligible_default_enter);
+        assert!(!evaluate_gate("mode2", Some(AgentHostId::Codex), &st, fp_now, target, "gpt-6-luna").eligible_default_enter);
     }
 
     #[test]

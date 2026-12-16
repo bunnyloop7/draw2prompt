@@ -34,8 +34,8 @@
 
 ### Slice 3 — Mode 1 (BYOK/Ollama) + Mode 2 (구독 CLI 5종 Opt-in) (코드 구현·단위 검증 완료)
 - [x] OS 키체인(`keyring`) API 키 격리 저장, 크롭+`redact` SDR sRGB PNG 재인코딩(EXIF·절대 경로 제거), 백그라운드 분석 + `CLIPBOARD_CONFLICT` 감지
-- [x] Mode 1 어댑터 3종(`openai_compatible`/Ollama, `gemini`, `anthropic`) + 응답 잘림(`length`/`max_tokens`/`MAX_TOKENS`) 거부 + `[관측 정보]`(Mode 0 고정)/`[해석]` 분리
-- [x] Mode 2 어댑터 표 5종: 도구 0·전역 설정/MCP/hooks 격리를 공식 옵션으로 보장할 수 없는 `codex`·`agy`·`opencode`·`kiro-cli`는 **`Unsupported`(실행 거부)**, `claude`만 **`Experimental`**(`-p --tools "" --strict-mcp-config --safe-mode --disable-slash-commands`, `stream-json` 이미지 블록 `stdin`, init 이벤트 도구·MCP 0개 확인). Windows npm `.cmd` shim은 실행하지 않고 `.exe` 또는 `node.exe`+엔트리로 직접 해석(`.ps1`/`.bat`만 있으면 거부), `model_id` 검증(`--model=<id>`), 환경변수 허용목록, Windows Job Object / macOS PGID 트리 종료 + 종료 확인, 3계층 게이트 + fingerprint 무효화, 무료 사전 진단, 승인형(2분·1회용 nonce) 라이브 `doctor`
+- [x] Mode 1 어댑터 5종(`openai_compatible`/Ollama, `gemini`, `anthropic`, `opencode`, `opencode_go`) + 응답 잘림(`length`/`max_tokens`/`MAX_TOKENS`) 거부 + `[관측 정보]`(Mode 0 고정)/`[해석]` 분리
+- [x] Mode 2 어댑터 표 5종: 2026-12-17부터 `codex`·`claude`·`agy`·`opencode`·`kiro-cli` 모두 **`Experimental`**이다. 설치본 도움말로 확인한 격리 인수로 빈 샌드박스에서 실행한다. 인수·이미지 전달·키 환경변수·한계는 [03 §2.2](03_PROVIDER_CLI_AND_TOS_POLICY.md)가 정본이다. `claude`는 `stream-json` 이미지 블록 `stdin`과 init 이벤트 도구·MCP 0개 확인을 유지한다. Windows npm `.cmd` shim은 실행하지 않고 `.exe` 또는 `node.exe`+엔트리로 직접 해석(`.ps1`/`.bat`만 있으면 거부), `model_id` 검증(`--model=<id>`), 환경변수 허용목록, Windows Job Object / macOS PGID 트리 종료 + 종료 확인, 3계층 게이트 + fingerprint 무효화, 무료 사전 진단, 승인형(2분·1회용 nonce) 라이브 `doctor`
 - [ ] (사용자 계정 확인 필요) 실계정·실설치 CLI 5종에 대한 라이브 `doctor` 및 7대 격리 증거 실측
 
 ### Slice 4 — 번들 스킬 + CI + 배포 문서 (코드·CI 구성 완료 / 실계정 KPI·릴리스 승인 대기)
@@ -61,23 +61,31 @@
 
 - `App.tsx`와 `useDesktop.ts`는 창 라벨에 맞춰 구독하고 최신 모드로 캡처한다. `overlay_attach` → 준비 이벤트 → 현재 토큰의 디코드·합성 보고 → 표시 순서를 지킨다. 오버레이의 모드 변경은 `overlay_set_capture_mode`만 사용한다. 복사하거나 취소하면 먼저 가린 다음 캔버스를 비우고 응답한다.
 - `src/editor/`는 도형 클릭·더블클릭, IME 안전 메모, 클릭 연결, 닫힌 라쏘 스냅·해제, Undo/Redo를 공유한다. `E` 인계와 5분 이내 재열기에서 전체 메모의 입력 공백·도형·편집 이력을 유지한다.
-- `Settings.tsx`는 프로파일·호스트·실행 정책·단축키·자동 시작·수동 업데이트, Mode 1과 2의 무료 진단·실호출 승인·실제 전송 내용 미리보기·동의를 제공한다. 라이브 진단은 한도 고지와 별도 승인 후에만 실행된다. Mode 2에는 현재 기본 Enter 자격을 갖춘 어댑터가 없다.
+- `Settings.tsx`는 프로파일·호스트·실행 정책·단축키·자동 시작·수동 업데이트, Mode 1과 2의 무료 진단·실호출 승인·실제 전송 내용 미리보기·동의를 제공한다. 라이브 진단은 한도 고지와 별도 승인 후에만 실행된다. Mode 2 기본 Enter 자격은 백엔드 게이트가 판단한다(아래 2026-12-17 Mode 1/2 확장 참고).
 - 분석은 전송 대상·기본 Enter 자격을 다시 검사한다. `READY`와 `CLIPBOARD_CONFLICT` 모두 결과를 보여 준 뒤 사용자가 복사한다. 실패·취소 시 작업을 보존한다. Rust는 외부 프롬프트의 임시 경로와 잘못된 마스크를 거부하고 PNG를 불투명하게 다시 가린다.
 - 설정의 키체인은 `keyring` 3.6.3의 Windows·Apple 네이티브 백엔드를 사용한다. 제공사·엔드포인트별로 키를 구분한다. 이전 공용 이름의 키는 다른 대상에 자동 이관하지 않는다.
 - 개발용 `@playwright/test` 1.63.0(Microsoft, Apache-2.0, 2026-12-17 도입)은 테스트 전용이다. npm 배포본의 출처·버전·무결성 해시는 `package-lock.json`, Rust 의존성 버전·소스·체크섬은 `Cargo.lock`이 정본이다. 브라우저와 테스트 진입점은 데스크톱 배포 번들에서 제외한다.
+
+### Mode 1/2 모델 목록·OpenCode·CLI 5종 격리 실행 (2026-12-17, 백엔드)
+
+- **Mode 1**: `opencode`(OpenCode Zen, `https://opencode.ai/zen/v1/chat/completions`, `opencode/*`)와 `opencode_go`(OpenCode Go, `https://opencode.ai/zen/go/v1/chat/completions`, `opencode-go/*`)를 추가했다. 두 제공사의 모델 ID는 섞이지 않게 거부한다. OpenCode 모델은 카탈로그의 API에 따라 `chat/completions` 또는 Anthropic `messages`(Go `/zen/go/v1/messages`)로 보낸다. 프리셋 6종과 무료 모델 목록(ID·이름·티어·이미지 지원)을 제공한다.
+- **Mode 2**: 5종 CLI의 `Unsupported` 차단을 없앴다. 게이트는 Mode 2에서 실행 가능한 어댑터, 무료 진단(도움말 격리 플래그 확인 포함) 또는 `verified`, 동의를 갖추면 기본 Enter를 허용한다. Mode 1 기준(`supported`+`verified`+동의)은 그대로다. CLI별 API 키는 키체인(`mode2:<host>`)에 두고 키가 있을 때만 그 CLI의 변수에 주입한다. 키를 바꾸면 그 CLI의 진단·동의를 초기화한다. 정책 리비전은 `adapters-2026-12-v2`다.
+- **IPC 추가**: `has_mode1_api_key`, `get_mode1_provider_presets`, `list_mode1_models(config?)`, `save_mode2_api_key(host, apiKey)`, `clear_mode2_api_key(host)`, `has_mode2_api_key(host)`, `list_mode2_models(host)` / 생성 타입 추가 — `Mode1ProviderPreset`, `ModelListEntry`, `ModelListResult`, `ModelListSource`(총 48개) / 변경 — `Mode1ProviderKind`에 `opencode`·`opencode_go`
+- **무료 실측(Windows, 모델 호출 없음)**: `diagnose_cli` 예제에서 5종 모두 `BinaryFound`이며 앱이 넘기는 격리 플래그가 설치본 도움말에 모두 있다. `--models`로 CLI 모델 목록을 받았다(Codex 9, Antigravity 20, OpenCode 41(`zen_free`·`go`·`go_free`), Kiro 8). Claude Code는 목록 명령이 없어 키가 없으면 별칭을 돌려준다.
+- **남은 일**: 설정 UI의 OpenCode 제공사 선택·모델 목록·CLI 키 입력과 Playwright mock 게이트 갱신은 다음 UI 단계다. 실호출로 이미지 수신과 도구 미사용을 확인하는 7대 증거는 유료 사용 승인 대상이다.
 
 ## 3. 자동 검증 결과 요약 (2026-12-17, Windows 로컬)
 - `npm run typecheck`: **실행 통과** (3개 워크스페이스)
 - `npm test` (Vitest): **실행 통과** (5개 파일, 79/79 통과)
 - `npm run build`: **실행 통과** (`@draw2prompt/core`, `@draw2prompt/browser-harness`, `@draw2prompt/desktop`)
 - `npm run test:e2e` 실행 통과. Chromium 11건과 WebKit 11건, 총 22건을 headless 워커 1개로 실행했다. 320×180 크롭·마스크 기준 PNG 4종은 픽셀 차이 0으로 비교한다. `test-results/draw2prompt-e2e/` 아래의 합성 시나리오 캡처로 오버레이·에디터·가리기·결과 검토·다국어 오류 화면을 시각 검수했다.
-- `cargo test --offline --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` 실행 통과. 테스트 러너 집계는 106건이다. 실제 클립보드 쓰기 본문은 로컬에서 실행하지 않고 CI에서만 실행한다.
-- 빈 임시 디렉터리로 `TS_RS_EXPORT_DIR`를 지정해 `ts-rs`로 생성한 44개 파일과 `apps/desktop/src/types/generated/`의 차이가 없음을 확인했다. 생성 디렉터리의 추가·삭제도 비교 대상이다.
+- `cargo test --offline --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` 실행 통과. 테스트 러너 집계는 124건이다. 실제 클립보드 쓰기 본문은 로컬에서 실행하지 않고 CI에서만 실행한다.
+- 빈 임시 디렉터리로 `TS_RS_EXPORT_DIR`를 지정해 `ts-rs`로 생성한 48개 파일과 `apps/desktop/src/types/generated/`의 차이가 없음을 확인했다. 생성 디렉터리의 추가·삭제도 비교 대상이다.
 - `cargo build --offline --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` 실행 통과. Windows 개발 빌드에서 경고가 없었다.
 - `npm run ci:check`: **실행 통과**
 - GitHub Actions CI(`ts-and-repo-gates`, `rust-windows`, `rust-macos`): push 후 실행 기록이 정본
 
 ## 4. 다음 재개 지점 (Next Action)
 1. Windows와 M4 Pro MacBook에서 고정 캡처·혼합 배율·창 경계·권한·유휴 복귀·잔상·한글 IME·클립보드를 실측한다. [04 검증 매트릭스](04_MVP_MILESTONES_AND_OPEN_QUESTIONS.md)에 결과를 대조한다.
-2. 실계정과 비용 사용을 별도 승인받은 대상에서만 라이브 진단과 격리 증거를 확인한다. `Unsupported` 차단은 유지한다.
+2. 실계정과 비용 사용을 별도 승인받은 대상에서만 라이브 진단과 7대 격리 증거를 확인한다. 증거가 깨진 CLI는 `Unsupported`로 되돌린다.
 3. 5종 에이전트 실수신과 20건 KPI를 별도 기록한다. 통합·릴리스는 각각 승인 전까지 보류한다.

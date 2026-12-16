@@ -1,16 +1,166 @@
-//! Mode 1: BYOK official HTTP APIs (OpenAI-compatible incl. Ollama, Gemini, Anthropic).
-//! Keys live only in the OS keychain. Truncated answers are rejected, never silently used.
+//! Mode 1: BYOK official HTTP APIs (OpenAI-compatible incl. Ollama, Gemini, Anthropic, OpenCode
+//! Zen and OpenCode Go). Keys live only in the OS keychain. Truncated answers are rejected, never
+//! silently used. Model catalogs are listed for free (no model call).
 
 use crate::errors::{AppError, ErrorCode};
 use crate::providers::cli::FastDiagnoseReport;
 use crate::providers::gate::validate_model_id;
+use crate::providers::models::{
+    opencode_model_route, parse_anthropic_models, parse_gemini_models, parse_ollama_tags,
+    parse_opencode_catalog, parse_openai_models, ModelListResult, ModelListSource, OpencodeWire,
+};
 use crate::storage::{
     load_secret_from_keyring, AdapterSupportTier, ConnectionStatus, Mode1Config, Mode1ProviderKind,
 };
 use base64::Engine;
+use reqwest::Url;
+use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+use ts_rs::TS;
+
+const LIST_TIMEOUT: Duration = Duration::from_secs(20);
+const MAX_CATALOG_PAGES: usize = 10;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/types/generated/")]
+pub struct Mode1ProviderPreset {
+    /// Stable preset id (`ollama`, `openai`, `gemini`, `anthropic`, `opencode`, `opencode_go`).
+    pub id: String,
+    pub label: String,
+    pub provider_kind: Mode1ProviderKind,
+    pub endpoint_url: String,
+    pub is_local_server: bool,
+    /// Prefix every model id of this provider carries (`opencode/`, `opencode-go/`); empty otherwise.
+    pub model_prefix: String,
+    pub requires_api_key: bool,
+}
+
+/// Built-in endpoints. OpenCode Zen and OpenCode Go are separate providers with separate keys.
+pub fn provider_presets() -> Vec<Mode1ProviderPreset> {
+    let p = |id: &str, label: &str, kind, url: &str, local, prefix: &str| Mode1ProviderPreset {
+        id: id.into(),
+        label: label.into(),
+        provider_kind: kind,
+        endpoint_url: url.into(),
+        is_local_server: local,
+        model_prefix: prefix.into(),
+        requires_api_key: !local,
+    };
+    vec![
+        p("ollama", "Ollama (local)", Mode1ProviderKind::OpenaiCompatible, "http://127.0.0.1:11434/v1/chat/completions", true, ""),
+        p("openai", "OpenAI", Mode1ProviderKind::OpenaiCompatible, "https://api.openai.com/v1/chat/completions", false, ""),
+        p("gemini", "Google Gemini", Mode1ProviderKind::Gemini, "https://generativelanguage.googleapis.com/v1beta", false, ""),
+        p("anthropic", "Anthropic", Mode1ProviderKind::Anthropic, "https://api.anthropic.com/v1/messages", false, ""),
+        p("opencode", "OpenCode Zen", Mode1ProviderKind::Opencode, "https://opencode.ai/zen/v1/chat/completions", false, "opencode/"),
+        p("opencode_go", "OpenCode Go", Mode1ProviderKind::OpencodeGo, "https://opencode.ai/zen/go/v1/chat/completions", false, "opencode-go/"),
+    ]
+}
+
+/// `.../v1/chat/completions`, `.../v1/messages` or `.../v1/models` -> `.../v1`.
+pub fn api_base(url: &Url) -> Url {
+    let path = url.path().trim_end_matches('/').to_string();
+    let base = ["/chat/completions", "/messages", "/models"]
+        .iter()
+        .find_map(|s| path.strip_suffix(s))
+        .unwrap_or(&path)
+        .to_string();
+    let mut u = url.clone();
+    u.set_path(&base);
+    u
+}
+
+pub fn sibling(base: &Url, leaf: &str) -> Url {
+    let mut u = base.clone();
+    u.set_path(&format!("{}/{leaf}", base.path().trim_end_matches('/')));
+    u
+}
+
+/// OpenAI-compatible model list next to the chat endpoint (root endpoints use `/v1/models`).
+pub fn openai_models_url(url: &Url) -> Url {
+    let base = api_base(url);
+    if base.path().trim_end_matches('/').is_empty() {
+        sibling(&base, "v1/models")
+    } else {
+        sibling(&base, "models")
+    }
+}
+
+pub fn ollama_tags_url(url: &Url) -> Url {
+    let mut u = url.clone();
+    u.set_path("/api/tags");
+    u
+}
+
+pub fn anthropic_models_url(url: &Url) -> Url {
+    openai_models_url(url)
+}
+
+fn gemini_api_base(url: &Url) -> Url {
+    let path = url.path();
+    let base = match path.find("/models") {
+        Some(i) => &path[..i],
+        None => path.trim_end_matches('/'),
+    };
+    let mut u = url.clone();
+    u.set_path(base);
+    u
+}
+
+pub fn gemini_models_url(url: &Url) -> Url {
+    sibling(&gemini_api_base(url), "models")
+}
+
+/// A full `...:generateContent` endpoint is used as configured; a base endpoint
+/// (`.../v1beta` or `.../v1beta/models`) gets `models/<model_id>:generateContent`.
+pub fn gemini_generate_url(url: &Url, model_id: &str) -> Url {
+    if url.path().contains(':') {
+        return url.clone();
+    }
+    let model = model_id.strip_prefix("models/").unwrap_or(model_id);
+    sibling(&gemini_api_base(url), &format!("models/{model}:generateContent"))
+}
+
+fn opencode_prefix(kind: Mode1ProviderKind) -> Option<(&'static str, &'static str, &'static str)> {
+    // (own prefix, tier label, the other OpenCode provider's prefix)
+    match kind {
+        Mode1ProviderKind::Opencode => Some(("opencode", "zen", "opencode-go")),
+        Mode1ProviderKind::OpencodeGo => Some(("opencode-go", "go", "opencode")),
+        _ => None,
+    }
+}
+
+/// `opencode/<id>` (Zen) or `opencode-go/<id>` (Go) -> `<id>`; a bare `<id>` is accepted. A model
+/// of the other OpenCode provider is refused so Zen and Go keys/billing never get mixed.
+pub fn opencode_bare_model(kind: Mode1ProviderKind, model_id: &str) -> Result<String, AppError> {
+    let Some((own, _, other)) = opencode_prefix(kind) else { return Ok(model_id.to_string()) };
+    let bad = |d: String| AppError::new(ErrorCode::ProviderFailed, d);
+    if let Some(rest) = model_id.strip_prefix(&format!("{own}/")) {
+        return if rest.is_empty() || rest.contains('/') {
+            Err(bad(format!("OpenCode model ids look like '{own}/<model>'")))
+        } else {
+            Ok(rest.to_string())
+        };
+    }
+    if model_id.starts_with(&format!("{other}/")) {
+        return Err(bad(format!(
+            "'{model_id}' belongs to the other OpenCode provider ({other}); switch the provider instead"
+        )));
+    }
+    if model_id.contains('/') {
+        return Err(bad(format!("OpenCode model ids look like '{own}/<model>'")));
+    }
+    Ok(model_id.to_string())
+}
+
+/// Endpoint + model checks shared by configuration updates and every call.
+pub fn validate_mode1_target(cfg: &Mode1Config) -> Result<Url, AppError> {
+    let url = validate_mode1_endpoint(cfg)?;
+    validate_model_id(&cfg.model_id)?;
+    opencode_bare_model(cfg.provider_kind, &cfg.model_id)?;
+    Ok(url)
+}
 
 // Do not forward a previously saved remote key to another provider or a local server.
 pub fn key_account(cfg: &Mode1Config) -> String {
@@ -83,7 +233,7 @@ pub async fn diagnose_mode1_fast(cfg: &Mode1Config) -> FastDiagnoseReport {
             None
         }
     };
-    if let Err(e) = validate_model_id(&cfg.model_id) {
+    if let Err(e) = validate_model_id(&cfg.model_id).and_then(|_| opencode_bare_model(cfg.provider_kind, &cfg.model_id)) {
         notes.push(e.detail);
         status = ConnectionStatus::Failed;
     }
@@ -162,10 +312,69 @@ fn text_or_fail(v: Option<&str>, what: &str) -> Result<String, AppError> {
         .ok_or_else(|| AppError::new(ErrorCode::ProviderFailed, format!("missing {what} in the response")))
 }
 
+async fn post_openai_chat(
+    client: &reqwest::Client,
+    url: Url,
+    model: &str,
+    key: &str,
+    b64: &str,
+    prompt: &str,
+    kind: &str,
+) -> Result<String, AppError> {
+    let payload = serde_json::json!({
+        "model": model,
+        "messages": [
+            { "role": "system", "content": SYSTEM_PROMPT },
+            { "role": "user", "content": [
+                { "type": "text", "text": prompt },
+                { "type": "image_url", "image_url": { "url": format!("data:image/png;base64,{b64}") } }
+            ]}
+        ]
+    });
+    let mut req = client.post(url).json(&payload);
+    if !key.is_empty() {
+        req = req.bearer_auth(key);
+    }
+    let json = send_json(kind, req).await?;
+    if json["choices"][0]["finish_reason"].as_str() == Some("length") {
+        return Err(AppError::new(ErrorCode::ProviderTruncated, "model stopped at the length limit"));
+    }
+    text_or_fail(json["choices"][0]["message"]["content"].as_str(), "message content")
+}
+
+async fn post_anthropic_messages(
+    client: &reqwest::Client,
+    url: Url,
+    model: &str,
+    key: &str,
+    b64: &str,
+    prompt: &str,
+    kind: &str,
+) -> Result<String, AppError> {
+    let payload = serde_json::json!({
+        "model": model,
+        "max_tokens": 1024,
+        "system": SYSTEM_PROMPT,
+        "messages": [{ "role": "user", "content": [
+            { "type": "image", "source": { "type": "base64", "media_type": "image/png", "data": b64 } },
+            { "type": "text", "text": prompt }
+        ]}]
+    });
+    let req = client
+        .post(url)
+        .header("x-api-key", key)
+        .header("anthropic-version", "2023-06-01")
+        .json(&payload);
+    let json = send_json(kind, req).await?;
+    if json["stop_reason"].as_str() == Some("max_tokens") {
+        return Err(AppError::new(ErrorCode::ProviderTruncated, "response hit max_tokens"));
+    }
+    text_or_fail(json["content"][0]["text"].as_str(), "content[0].text")
+}
+
 /// One model call. Returns the raw interpretation text (merged with Mode 0 by the caller).
 async fn call_model(cfg: &Mode1Config, key: &str, png: &[u8], prompt: &str) -> Result<String, AppError> {
-    let url = validate_mode1_endpoint(cfg)?;
-    validate_model_id(&cfg.model_id)?;
+    let url = validate_mode1_target(cfg)?;
     let key = key.to_string();
     let b64 = base64::engine::general_purpose::STANDARD.encode(png);
     let client = reqwest::Client::builder()
@@ -176,46 +385,30 @@ async fn call_model(cfg: &Mode1Config, key: &str, png: &[u8], prompt: &str) -> R
 
     match cfg.provider_kind {
         Mode1ProviderKind::OpenaiCompatible => {
-            let payload = serde_json::json!({
-                "model": cfg.model_id,
-                "messages": [
-                    { "role": "system", "content": SYSTEM_PROMPT },
-                    { "role": "user", "content": [
-                        { "type": "text", "text": prompt },
-                        { "type": "image_url", "image_url": { "url": format!("data:image/png;base64,{b64}") } }
-                    ]}
-                ]
-            });
-            let mut req = client.post(url).json(&payload);
-            if !key.is_empty() {
-                req = req.bearer_auth(key);
-            }
-            let json = send_json("Mode 1", req).await?;
-            if json["choices"][0]["finish_reason"].as_str() == Some("length") {
-                return Err(AppError::new(ErrorCode::ProviderTruncated, "model stopped at the length limit"));
-            }
-            text_or_fail(json["choices"][0]["message"]["content"].as_str(), "message content")
+            post_openai_chat(&client, url, &cfg.model_id, &key, &b64, prompt, "Mode 1").await
         }
         Mode1ProviderKind::Anthropic => {
-            let payload = serde_json::json!({
-                "model": cfg.model_id,
-                "max_tokens": 1024,
-                "system": SYSTEM_PROMPT,
-                "messages": [{ "role": "user", "content": [
-                    { "type": "image", "source": { "type": "base64", "media_type": "image/png", "data": b64 } },
-                    { "type": "text", "text": prompt }
-                ]}]
-            });
-            let req = client
-                .post(url)
-                .header("x-api-key", key)
-                .header("anthropic-version", "2023-06-01")
-                .json(&payload);
-            let json = send_json("Anthropic", req).await?;
-            if json["stop_reason"].as_str() == Some("max_tokens") {
-                return Err(AppError::new(ErrorCode::ProviderTruncated, "response hit max_tokens"));
+            post_anthropic_messages(&client, url, &cfg.model_id, &key, &b64, prompt, "Anthropic").await
+        }
+        Mode1ProviderKind::Opencode | Mode1ProviderKind::OpencodeGo => {
+            // The provider's free catalog says which wire format serves the model (chat completions
+            // by default, Anthropic messages for e.g. Claude/Qwen/MiniMax-M3 on OpenCode Go) and
+            // whether it accepts images; text-only or unsupported-API models fail before any upload.
+            let bare = opencode_bare_model(cfg.provider_kind, &cfg.model_id)?;
+            let base = api_base(&url);
+            let wire = match send_json("OpenCode models", client.get(sibling(&base, "models"))).await {
+                Ok(catalog) => opencode_model_route(&catalog, &bare)
+                    .map_err(|d| AppError::new(ErrorCode::ProviderFailed, d))?,
+                Err(_) => OpencodeWire::ChatCompletions,
+            };
+            match wire {
+                OpencodeWire::ChatCompletions => {
+                    post_openai_chat(&client, sibling(&base, "chat/completions"), &bare, &key, &b64, prompt, "OpenCode").await
+                }
+                OpencodeWire::Messages => {
+                    post_anthropic_messages(&client, sibling(&base, "messages"), &bare, &key, &b64, prompt, "OpenCode").await
+                }
             }
-            text_or_fail(json["content"][0]["text"].as_str(), "content[0].text")
         }
         Mode1ProviderKind::Gemini => {
             let payload = serde_json::json!({
@@ -225,7 +418,10 @@ async fn call_model(cfg: &Mode1Config, key: &str, png: &[u8], prompt: &str) -> R
                     { "inline_data": { "mime_type": "image/png", "data": b64 } }
                 ]}]
             });
-            let req = client.post(url).header("x-goog-api-key", key).json(&payload);
+            let req = client
+                .post(gemini_generate_url(&url, &cfg.model_id))
+                .header("x-goog-api-key", key)
+                .json(&payload);
             let json = send_json("Gemini", req).await?;
             if json["candidates"][0]["finishReason"].as_str() == Some("MAX_TOKENS") {
                 return Err(AppError::new(ErrorCode::ProviderTruncated, "response hit MAX_TOKENS"));
@@ -267,9 +463,187 @@ pub async fn run_mode1(
     race_cancel(call_model(cfg, &key, png, prompt), cancel).await
 }
 
+/// Free model listing for the given configuration (model id not required). Keys are read from the
+/// keychain entry of exactly this provider/endpoint and sent only where the catalog needs them;
+/// OpenCode catalogs are public and get no key.
+pub async fn list_mode1_models(cfg: &Mode1Config) -> Result<ModelListResult, AppError> {
+    let key = load_secret_from_keyring(&key_account(cfg))?.unwrap_or_default();
+    list_models_with_key(cfg, &key).await
+}
+
+/// Configuration of a built-in preset (used by Mode 2 to list a CLI key's official catalog).
+pub fn preset_config(id: &str) -> Option<Mode1Config> {
+    provider_presets().into_iter().find(|p| p.id == id).map(|p| Mode1Config {
+        provider_kind: p.provider_kind,
+        endpoint_url: p.endpoint_url,
+        is_local_server: p.is_local_server,
+        ..Mode1Config::default()
+    })
+}
+
+pub async fn list_models_with_key(cfg: &Mode1Config, key: &str) -> Result<ModelListResult, AppError> {
+    let url = validate_mode1_endpoint(cfg)?;
+    let key = key.trim().to_string();
+    let client = reqwest::Client::builder()
+        .timeout(LIST_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| AppError::internal(format!("http client: {e}")))?;
+    let need_key = |what: &str| {
+        if key.is_empty() {
+            Err(AppError::new(ErrorCode::MissingCredential, format!("{what} model list needs the API key in the OS keychain")))
+        } else {
+            Ok(())
+        }
+    };
+    let mut notes = Vec::new();
+    let models = match cfg.provider_kind {
+        Mode1ProviderKind::OpenaiCompatible => {
+            let tier = cfg.is_local_server.then_some("local");
+            let mut req = client.get(openai_models_url(&url));
+            if !key.is_empty() {
+                req = req.bearer_auth(&key);
+            }
+            match send_json("Model list", req).await {
+                Ok(v) => parse_openai_models(&v, tier),
+                Err(e) if cfg.is_local_server => {
+                    notes.push(format!("/v1/models unavailable ({}); used Ollama /api/tags", e.detail));
+                    parse_ollama_tags(&send_json("Ollama tags", client.get(ollama_tags_url(&url))).await?)
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Mode1ProviderKind::Gemini => {
+            need_key("Gemini")?;
+            let mut all = Vec::new();
+            let mut token: Option<String> = None;
+            for _ in 0..MAX_CATALOG_PAGES {
+                let mut u = gemini_models_url(&url);
+                u.query_pairs_mut().append_pair("pageSize", "1000");
+                if let Some(t) = &token {
+                    u.query_pairs_mut().append_pair("pageToken", t);
+                }
+                let v = send_json("Gemini models", client.get(u).header("x-goog-api-key", &key)).await?;
+                all.extend(parse_gemini_models(&v));
+                token = v["nextPageToken"].as_str().filter(|t| !t.is_empty()).map(str::to_string);
+                if token.is_none() {
+                    break;
+                }
+            }
+            all
+        }
+        Mode1ProviderKind::Anthropic => {
+            need_key("Anthropic")?;
+            let mut all = Vec::new();
+            let mut after: Option<String> = None;
+            for _ in 0..MAX_CATALOG_PAGES {
+                let mut u = anthropic_models_url(&url);
+                u.query_pairs_mut().append_pair("limit", "1000");
+                if let Some(a) = &after {
+                    u.query_pairs_mut().append_pair("after_id", a);
+                }
+                let req = client.get(u).header("x-api-key", &key).header("anthropic-version", "2023-06-01");
+                let v = send_json("Anthropic models", req).await?;
+                all.extend(parse_anthropic_models(&v));
+                after = v["last_id"].as_str().map(str::to_string);
+                if v["has_more"].as_bool() != Some(true) || after.is_none() {
+                    break;
+                }
+            }
+            all
+        }
+        Mode1ProviderKind::Opencode | Mode1ProviderKind::OpencodeGo => {
+            let (prefix, tier, _) = opencode_prefix(cfg.provider_kind).unwrap_or(("opencode", "zen", ""));
+            let catalog = send_json("OpenCode models", client.get(sibling(&api_base(&url), "models"))).await?;
+            notes.push("only chat models served via chat completions or Anthropic messages are listed".into());
+            parse_opencode_catalog(&catalog, prefix, tier)
+        }
+    };
+    if models.is_empty() {
+        notes.push("the catalog returned no usable model ids".into());
+    }
+    Ok(ModelListResult { source: ModelListSource::Api, models, notes })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn presets_and_derived_urls_cover_every_provider() {
+        let presets = provider_presets();
+        for kind in [
+            Mode1ProviderKind::OpenaiCompatible,
+            Mode1ProviderKind::Gemini,
+            Mode1ProviderKind::Anthropic,
+            Mode1ProviderKind::Opencode,
+            Mode1ProviderKind::OpencodeGo,
+        ] {
+            assert!(presets.iter().any(|p| p.provider_kind == kind), "{kind:?}");
+        }
+        for p in &presets {
+            let cfg = Mode1Config {
+                provider_kind: p.provider_kind,
+                endpoint_url: p.endpoint_url.clone(),
+                is_local_server: p.is_local_server,
+                ..Mode1Config::default()
+            };
+            assert!(validate_mode1_endpoint(&cfg).is_ok(), "{}", p.id);
+            assert_eq!(p.requires_api_key, !p.is_local_server);
+        }
+        let zen = presets.iter().find(|p| p.id == "opencode").unwrap();
+        let go = presets.iter().find(|p| p.id == "opencode_go").unwrap();
+        assert_eq!(zen.endpoint_url, "https://opencode.ai/zen/v1/chat/completions");
+        assert_eq!(go.endpoint_url, "https://opencode.ai/zen/go/v1/chat/completions");
+        assert_eq!((zen.model_prefix.as_str(), go.model_prefix.as_str()), ("opencode/", "opencode-go/"));
+
+        let u = |s: &str| Url::parse(s).unwrap();
+        let go_base = api_base(&u(&go.endpoint_url));
+        assert_eq!(sibling(&go_base, "models").as_str(), "https://opencode.ai/zen/go/v1/models");
+        assert_eq!(sibling(&go_base, "messages").as_str(), "https://opencode.ai/zen/go/v1/messages");
+        assert_eq!(sibling(&go_base, "chat/completions").as_str(), go.endpoint_url);
+        assert_eq!(sibling(&api_base(&u(&zen.endpoint_url)), "models").as_str(), "https://opencode.ai/zen/v1/models");
+        assert_eq!(openai_models_url(&u("http://127.0.0.1:11434/v1/chat/completions")).as_str(), "http://127.0.0.1:11434/v1/models");
+        assert_eq!(openai_models_url(&u("http://localhost:8080")).as_str(), "http://localhost:8080/v1/models");
+        assert_eq!(ollama_tags_url(&u("http://127.0.0.1:11434/v1/chat/completions")).as_str(), "http://127.0.0.1:11434/api/tags");
+        assert_eq!(anthropic_models_url(&u("https://api.anthropic.com/v1/messages")).as_str(), "https://api.anthropic.com/v1/models");
+        let full = u("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent");
+        assert_eq!(gemini_models_url(&full).as_str(), "https://generativelanguage.googleapis.com/v1beta/models");
+        assert_eq!(gemini_generate_url(&full, "other").as_str(), full.as_str());
+        assert_eq!(
+            gemini_generate_url(&u("https://generativelanguage.googleapis.com/v1beta"), "models/gemini-4-neon").as_str(),
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent"
+        );
+    }
+
+    #[test]
+    fn opencode_zen_and_go_model_ids_never_mix() {
+        use Mode1ProviderKind::{Opencode, OpencodeGo};
+        assert_eq!(opencode_bare_model(Opencode, "opencode/big-pickle").unwrap(), "big-pickle");
+        assert_eq!(opencode_bare_model(OpencodeGo, "opencode-go/qwen3.8-max").unwrap(), "qwen3.8-max");
+        assert_eq!(opencode_bare_model(OpencodeGo, "kimi-k3").unwrap(), "kimi-k3");
+        assert!(opencode_bare_model(Opencode, "opencode-go/kimi-k3").unwrap_err().detail.contains("other OpenCode provider"));
+        assert!(opencode_bare_model(OpencodeGo, "opencode/big-pickle").is_err());
+        assert!(opencode_bare_model(Opencode, "anthropic/claude-x").is_err());
+        assert!(opencode_bare_model(Opencode, "opencode/").is_err());
+        // Other providers are untouched.
+        assert_eq!(opencode_bare_model(Mode1ProviderKind::OpenaiCompatible, "org/model").unwrap(), "org/model");
+
+        let mut cfg = Mode1Config {
+            provider_kind: OpencodeGo,
+            endpoint_url: "https://opencode.ai/zen/go/v1/chat/completions".into(),
+            model_id: "opencode-go/minimax-m3".into(),
+            is_local_server: false,
+            ..Mode1Config::default()
+        };
+        assert!(validate_mode1_target(&cfg).is_ok());
+        cfg.model_id = "opencode/minimax-m3".into();
+        assert!(validate_mode1_target(&cfg).is_err());
+        assert_ne!(
+            key_account(&cfg),
+            key_account(&Mode1Config { provider_kind: Opencode, endpoint_url: "https://opencode.ai/zen/v1/chat/completions".into(), ..cfg.clone() })
+        );
+    }
 
     fn cfg(url: &str, local: bool) -> Mode1Config {
         Mode1Config {

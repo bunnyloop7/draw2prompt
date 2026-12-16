@@ -15,7 +15,12 @@ import type { ExternalPayloadPreview } from "./types/generated/ExternalPayloadPr
 import type { FastDiagnoseReport } from "./types/generated/FastDiagnoseReport";
 import type { LastResultSummary } from "./types/generated/LastResultSummary";
 import type { Mode1ConfigInput } from "./types/generated/Mode1ConfigInput";
+import type { Mode1ProviderKind } from "./types/generated/Mode1ProviderKind";
+import type { Mode1ProviderPreset } from "./types/generated/Mode1ProviderPreset";
 import type { Mode2ConfigInput } from "./types/generated/Mode2ConfigInput";
+import type { ModelListEntry } from "./types/generated/ModelListEntry";
+import type { ModelListResult } from "./types/generated/ModelListResult";
+import type { ModelListSource } from "./types/generated/ModelListSource";
 import type { OverlayReadyStage } from "./types/generated/OverlayReadyStage";
 import type { OverlayStatus } from "./types/generated/OverlayStatus";
 import type { ProviderTarget } from "./types/generated/ProviderTarget";
@@ -51,7 +56,12 @@ export type {
   EditorHandoffPayload,
   ExternalPayloadPreview,
   Mode1ConfigInput,
+  Mode1ProviderKind,
+  Mode1ProviderPreset,
   Mode2ConfigInput,
+  ModelListEntry,
+  ModelListResult,
+  ModelListSource,
   OverlayReadyStage,
   OverlayStatus,
   ProviderTarget,
@@ -136,10 +146,22 @@ export const tauriApi = {
   // Mode 1 / Mode 2 configuration, diagnosis, doctor, consent, gate
   saveMode1ApiKey: (apiKey: string) => invoke<void>("save_mode1_api_key", { apiKey }),
   clearMode1ApiKey: () => invoke<void>("clear_mode1_api_key"),
+  hasMode1ApiKey: () => invoke<boolean>("has_mode1_api_key"),
+  getMode1ProviderPresets: () => invoke<Mode1ProviderPreset[]>("get_mode1_provider_presets"),
+  /** Free model list (no generation call). Omit `config` to use the saved Mode 1 settings. */
+  listMode1Models: (config?: Mode1ConfigInput) =>
+    invoke<ModelListResult>("list_mode1_models", { config }),
   updateMode1Config: (config: Mode1ConfigInput) =>
     invoke<SettingsV1Dto>("update_mode1_config", { config }),
   updateMode2Config: (config: Mode2ConfigInput) =>
     invoke<SettingsV1Dto>("update_mode2_config", { config }),
+  /** Mode 2 CLI key (OS keychain): injected only into that CLI's own key variables. */
+  saveMode2ApiKey: (host: AgentHostId, apiKey: string) =>
+    invoke<void>("save_mode2_api_key", { host, apiKey }),
+  clearMode2ApiKey: (host: AgentHostId) => invoke<void>("clear_mode2_api_key", { host }),
+  hasMode2ApiKey: (host: AgentHostId) => invoke<boolean>("has_mode2_api_key", { host }),
+  /** Free model list from the CLI (or its official API when a key is saved), with fallbacks. */
+  listMode2Models: (host: AgentHostId) => invoke<ModelListResult>("list_mode2_models", { host }),
   diagnoseMode1Fast: () => invoke<FastDiagnoseReportDto>("diagnose_mode1_fast"),
   diagnoseCliFast: (host: AgentHostId) =>
     invoke<FastDiagnoseReportDto>("diagnose_cli_fast", { host }),

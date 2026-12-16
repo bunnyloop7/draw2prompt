@@ -153,6 +153,10 @@ pub enum Mode1ProviderKind {
     OpenaiCompatible,
     Gemini,
     Anthropic,
+    /// OpenCode Zen (`https://opencode.ai/zen/v1`, model ids `opencode/*`).
+    Opencode,
+    /// OpenCode Go subscription (`https://opencode.ai/zen/go/v1`, model ids `opencode-go/*`).
+    OpencodeGo,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

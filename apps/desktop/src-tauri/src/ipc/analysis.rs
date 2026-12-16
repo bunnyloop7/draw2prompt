@@ -291,7 +291,9 @@ pub async fn run_analysis(app: &AppHandle, state: &AppState, req: AnalysisReques
             let prompt = prompt.clone();
             tauri::async_runtime::spawn_blocking(move || {
                 cli::check_installation(host, expected.as_ref())?;
-                cli::run_cli(&CliRun { host, model_id: &model, timeout, png: &png, prompt: &prompt }, &cancel).map(|r| r.text)
+                let key = crate::storage::load_secret_from_keyring(&cli::key_account(host))?;
+                let run = CliRun { host, model_id: &model, timeout, png: &png, prompt: &prompt, api_key: key.as_deref() };
+                cli::run_cli(&run, &cancel).map(|r| r.text)
             })
             .await
             .unwrap_or_else(|e| Err(AppError::internal(format!("analysis task: {e}"))))

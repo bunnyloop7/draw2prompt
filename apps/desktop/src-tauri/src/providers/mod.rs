@@ -2,6 +2,7 @@ pub mod cli;
 pub mod external;
 pub mod gate;
 pub mod mode1;
+pub mod models;
 
 pub use cli::FastDiagnoseReport;
 pub use gate::{

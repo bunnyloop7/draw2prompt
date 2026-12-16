@@ -4,7 +4,7 @@
 
 use crate::errors::{AppError, ErrorCode};
 use crate::platform::{run_managed_process, ProcessSpec};
-use crate::providers::gate::validate_model_id;
+use crate::providers::gate::{host_key, validate_model_id};
 use crate::storage::{AdapterSupportTier, AgentHostId, ConnectionStatus};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
@@ -17,49 +17,95 @@ pub const MAX_CLI_OUTPUT_BYTES: usize = 1 << 20;
 /// Claude Code reads at most 10 MB from stdin; keep a margin.
 pub const MAX_CLI_STDIN_BYTES: usize = 9 * 1024 * 1024;
 pub const DIAGNOSE_TIMEOUT: Duration = Duration::from_secs(5);
+/// `--help` of large CLIs (e.g. `agy`) can be slow on a cold start.
+pub const HELP_TIMEOUT: Duration = Duration::from_secs(15);
+/// Free model-list commands (`codex debug models` prints a large catalog).
+pub const LIST_MODELS_TIMEOUT: Duration = Duration::from_secs(30);
+pub const MAX_LIST_OUTPUT_BYTES: usize = 8 << 20;
+/// The sandboxed copy of the external PNG (already cropped, redacted and re-encoded).
+pub const SANDBOX_IMAGE: &str = "input.png";
+
+/// How the annotated image reaches the model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageDelivery {
+    /// Claude Code: base64 image block in `--input-format stream-json` stdin.
+    StdinImageBlock,
+    /// codex `--image`, opencode `--file`: the CLI attaches the sandbox `input.png` itself.
+    AttachFlag,
+    /// agy, kiro-cli have no image flag: the prompt points to the sandbox `input.png`, which the
+    /// CLI opens with its own read-only file tool.
+    SandboxFileReference,
+}
 
 pub struct CliAdapterSpec {
     pub host: AgentHostId,
     pub binary: &'static str,
     pub support: AdapterSupportTier,
     pub note: &'static str,
+    pub image: ImageDelivery,
+    /// Free `--help` invocation that must list every isolation flag the adapter passes.
+    pub help_args: &'static [&'static str],
+    /// Variables that receive the OS-keychain API key of this CLI (only when one is stored;
+    /// otherwise the CLI's own login is used).
+    pub key_env: &'static [&'static str],
 }
 
-/// Static support decisions (docs/03 §2.2). Only an adapter that attaches the image directly with
-/// zero tools and no user-global settings/MCP/hooks may run at all; none has the 7 measured
-/// evidences required for `supported` in this build.
+/// Static adapter table (docs/03 §2.2). All five run in a fresh empty sandbox with isolation flags
+/// checked against each installed CLI's `--help`. None has the 7 measured evidences required for
+/// `supported` yet, so all are `experimental`: manual runs and default Enter after the free
+/// diagnosis plus consent (docs/03 §1.1).
 pub const CLI_ADAPTERS: [CliAdapterSpec; 5] = [
     CliAdapterSpec {
         host: AgentHostId::Codex,
         binary: "codex",
-        support: AdapterSupportTier::Unsupported,
-        note: "codex exec has no official way to disable all tools (zero-tool isolation impossible)",
+        support: AdapterSupportTier::Experimental,
+        note: "codex exec --sandbox read-only --ephemeral --ignore-user-config --ignore-rules with shell/apps/plugins/hooks/memories/browser features disabled; image via --image; a run whose JSON events show any executed tool is discarded",
+        image: ImageDelivery::AttachFlag,
+        help_args: &["exec", "--help"],
+        key_env: &["CODEX_API_KEY", "OPENAI_API_KEY"],
     },
     CliAdapterSpec {
         host: AgentHostId::ClaudeCode,
         binary: "claude",
         support: AdapterSupportTier::Experimental,
-        note: "claude -p with --tools \"\" --strict-mcp-config --safe-mode and a stream-json image block; live doctor checks that the init event reports zero tools and zero MCP servers",
+        note: "claude -p with --tools \"\" --strict-mcp-config --safe-mode and a stream-json image block; every run checks that the init event reports zero tools and zero MCP servers",
+        image: ImageDelivery::StdinImageBlock,
+        help_args: &["--help"],
+        key_env: &["ANTHROPIC_API_KEY"],
     },
     CliAdapterSpec {
         host: AgentHostId::Antigravity,
         binary: "agy",
-        support: AdapterSupportTier::Unsupported,
-        note: "agy headless input accepts text blocks only (no direct image) and has no zero-tool/isolation flags",
+        support: AdapterSupportTier::Experimental,
+        note: "agy --print --sandbox --mode=plan --disable-slash-commands with the prompt on stdin; no image flag, so the prompt references the sandbox input.png read by agy's own read-only tools",
+        image: ImageDelivery::SandboxFileReference,
+        help_args: &["--help"],
+        key_env: &["GEMINI_API_KEY"],
     },
     CliAdapterSpec {
         host: AgentHostId::Opencode,
         binary: "opencode",
-        support: AdapterSupportTier::Unsupported,
-        note: "opencode run has no official zero-tool or global-config/MCP isolation switch",
+        support: AdapterSupportTier::Experimental,
+        note: "opencode run --pure --format json with --file input.png; user-global config (MCP, instructions, plugins) isolated via XDG_CONFIG_HOME, every permission denied; a run whose JSON events show an executed tool is discarded",
+        image: ImageDelivery::AttachFlag,
+        help_args: &["run", "--help"],
+        key_env: &["OPENCODE_API_KEY"],
     },
     CliAdapterSpec {
         host: AgentHostId::Kiro,
         binary: "kiro-cli",
-        support: AdapterSupportTier::Unsupported,
-        note: "kiro-cli has no zero-tool/isolation flags and loads hooks in headless mode",
+        support: AdapterSupportTier::Experimental,
+        note: "kiro-cli chat --no-interactive --trust-tools= --workspace-trust=untrusted with the prompt on stdin; no image flag, so the prompt references the sandbox input.png read by kiro's own file tool",
+        image: ImageDelivery::SandboxFileReference,
+        help_args: &["chat", "--help"],
+        key_env: &["KIRO_API_KEY"],
     },
 ];
+
+/// OS keychain account of a Mode 2 CLI API key (separate from every Mode 1 key).
+pub fn key_account(host: AgentHostId) -> String {
+    format!("mode2:{}", host_key(host))
+}
 
 pub fn adapter_spec(host: AgentHostId) -> Option<&'static CliAdapterSpec> {
     CLI_ADAPTERS.iter().find(|a| a.host == host)
@@ -254,6 +300,55 @@ pub fn child_env() -> Vec<(String, String)> {
     env
 }
 
+/// OpenCode reads its user-global config (MCP servers, instructions, plugins, permissions) from
+/// `$XDG_CONFIG_HOME/opencode`; pointing it at the empty sandbox drops all of it while the login
+/// (data dir) and the model cache (cache dir) stay where they are.
+const OPENCODE_ISOLATION_FLAGS: &[&str] = &[
+    "OPENCODE_DISABLE_PROJECT_CONFIG",
+    "OPENCODE_DISABLE_CLAUDE_CODE",
+    "OPENCODE_DISABLE_EXTERNAL_SKILLS",
+    "OPENCODE_DISABLE_AUTOUPDATE",
+    "OPENCODE_DISABLE_LSP_DOWNLOAD",
+];
+pub const OPENCODE_DENY_ALL_CONFIG: &str = r#"{"permission":{"*":"deny"}}"#;
+
+/// Child environment for one adapter: the allowlist, per-CLI isolation variables, and the stored
+/// API key in exactly this CLI's own variables (never another CLI's, never when absent).
+pub fn cli_env(host: AgentHostId, api_key: Option<&str>, sandbox: &Path) -> Vec<(String, String)> {
+    let mut env = child_env();
+    if host == AgentHostId::Opencode {
+        env.push(("XDG_CONFIG_HOME".into(), sandbox.join("config").display().to_string()));
+        env.extend(OPENCODE_ISOLATION_FLAGS.iter().map(|k| (k.to_string(), "1".to_string())));
+        env.push(("OPENCODE_CONFIG_CONTENT".into(), OPENCODE_DENY_ALL_CONFIG.into()));
+    }
+    if let (Some(key), Some(spec)) = (api_key.map(str::trim).filter(|k| !k.is_empty()), adapter_spec(host)) {
+        env.extend(spec.key_env.iter().map(|k| (k.to_string(), key.to_string())));
+    }
+    env
+}
+
+/// A fresh, empty, uniquely named working directory removed on drop (also on early returns).
+pub struct Sandbox(PathBuf);
+
+impl Sandbox {
+    pub fn new() -> Result<Self, AppError> {
+        let dir = std::env::temp_dir().join(format!("draw2prompt_cli_{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(dir.join("config"))
+            .map_err(|e| AppError::internal(format!("cannot create isolated CLI dir: {e}")))?;
+        Ok(Self(dir))
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Sandbox {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../src/types/generated/")]
 pub struct FastDiagnoseReport {
@@ -264,7 +359,39 @@ pub struct FastDiagnoseReport {
     pub notes: Vec<String>,
 }
 
-/// Free pre-flight: resolve the executable and run `--version` (5 s, isolated env). No model call.
+/// Whole-token match: `--tools` is not satisfied by `--tools-file` or `---tools`.
+pub fn help_lists_flag(help: &str, flag: &str) -> bool {
+    let is_name = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    help.match_indices(flag).any(|(i, _)| {
+        !help[..i].chars().next_back().is_some_and(is_name) && !help[i + flag.len()..].chars().next().is_some_and(is_name)
+    })
+}
+
+/// Isolation flags this adapter passes that the installed CLI's own help (`help_args`) does not list.
+pub fn missing_isolation_flags(host: AgentHostId, resolved: &ResolvedCli) -> Result<Vec<String>, AppError> {
+    let spec = adapter_spec(host).ok_or_else(|| AppError::new(ErrorCode::CliUnsupported, "no built-in adapter for this host"))?;
+    let mut args = resolved.entry_args.clone();
+    args.extend(spec.help_args.iter().map(|s| s.to_string()));
+    let env = child_env();
+    let cwd = std::env::temp_dir();
+    let out = run_managed_process(
+        &ProcessSpec {
+            program: &resolved.program,
+            args: &args,
+            cwd: &cwd,
+            env: &env,
+            stdin: b"",
+            timeout: HELP_TIMEOUT,
+            max_output_bytes: 512 * 1024,
+        },
+        &AtomicBool::new(false),
+    )?;
+    let help = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    Ok(isolation_flags(host).into_iter().filter(|f| !help_lists_flag(&help, f)).collect())
+}
+
+/// Free pre-flight: resolve the executable, run `--version` (5 s) and the adapter's help, and
+/// require every isolation flag the app passes to be listed there (isolated env). No model call.
 pub fn diagnose_cli_fast(host: AgentHostId) -> FastDiagnoseReport {
     let support = adapter_spec(host).map(|s| s.support).unwrap_or(AdapterSupportTier::Unsupported);
     let mut notes: Vec<String> = adapter_spec(host).map(|s| vec![s.note.to_string()]).unwrap_or_default();
@@ -301,7 +428,7 @@ pub fn diagnose_cli_fast(host: AgentHostId) -> FastDiagnoseReport {
         },
         &AtomicBool::new(false),
     );
-    let (version, status) = match result {
+    let (version, mut status) = match result {
         Ok(out) if out.success => {
             let v = String::from_utf8_lossy(&out.stdout)
                 .lines()
@@ -322,6 +449,19 @@ pub fn diagnose_cli_fast(host: AgentHostId) -> FastDiagnoseReport {
             (None, ConnectionStatus::Failed)
         }
     };
+    if status == ConnectionStatus::BinaryFound && support != AdapterSupportTier::Unsupported {
+        match missing_isolation_flags(host, &resolved) {
+            Ok(missing) if missing.is_empty() => notes.push("every isolation flag is listed in the installed CLI's help".into()),
+            Ok(missing) => {
+                notes.push(format!("installed CLI's help no longer lists isolation flag(s): {}", missing.join(", ")));
+                status = ConnectionStatus::Failed;
+            }
+            Err(e) => {
+                notes.push(format!("could not read the CLI's help: {}", e.detail));
+                status = ConnectionStatus::Failed;
+            }
+        }
+    }
     if let Some(shim) = &resolved.via_shim {
         notes.push(format!("resolved npm shim {} without executing it", shim.display()));
     }
@@ -371,6 +511,114 @@ pub fn build_claude_args(model_id: &str) -> Result<Vec<String>, AppError> {
         args.push(format!("--model={model_id}"));
     }
     Ok(args)
+}
+
+/// Codex feature flags turned off for every run (accepted by `codex features list`; an unknown
+/// flag makes codex exit with an error, so a removed feature fails closed instead of silently).
+pub const CODEX_DISABLED_FEATURES: &[&str] = &[
+    "shell_tool", "unified_exec", "apps", "plugins", "hooks", "memories", "browser_use",
+    "computer_use", "in_app_browser",
+];
+
+fn push_model(args: &mut Vec<String>, model_id: &str) -> Result<(), AppError> {
+    if !model_id.is_empty() {
+        validate_model_id(model_id)?;
+        args.push(format!("--model={model_id}"));
+    }
+    Ok(())
+}
+
+fn strings(items: &[&str]) -> Vec<String> {
+    items.iter().map(|s| s.to_string()).collect()
+}
+
+/// `codex exec` reading the prompt from stdin (no positional prompt), JSONL events, read-only
+/// sandbox, no persisted session, no user config.toml (MCP servers, profiles) or execpolicy rules.
+/// `--image=` comes last so the multi-value option can never take another argument.
+pub fn build_codex_args(model_id: &str) -> Result<Vec<String>, AppError> {
+    let mut args = strings(&[
+        "exec", "--json", "--color", "never", "--sandbox", "read-only", "--ephemeral",
+        "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
+    ]);
+    for feature in CODEX_DISABLED_FEATURES {
+        args.push("--disable".into());
+        args.push(feature.to_string());
+    }
+    push_model(&mut args, model_id)?;
+    args.push(format!("--image={SANDBOX_IMAGE}"));
+    Ok(args)
+}
+
+/// `opencode run` without external plugins, JSON events, the image attached with `--file`;
+/// the message comes from stdin (appended by `opencode run` when stdin is not a TTY).
+pub fn build_opencode_args(model_id: &str) -> Result<Vec<String>, AppError> {
+    if !model_id.is_empty() && !model_id.contains('/') {
+        return Err(AppError::new(
+            ErrorCode::CliUnsupported,
+            "opencode model ids are provider/model (e.g. opencode/big-pickle or opencode-go/kimi-k3)",
+        ));
+    }
+    let mut args = strings(&["run", "--pure", "--format", "json"]);
+    push_model(&mut args, model_id)?;
+    args.push(format!("--file={SANDBOX_IMAGE}"));
+    Ok(args)
+}
+
+/// `kiro-cli chat` headless: no tool trusted, workspace config (hooks, agents, MCP) not loaded.
+/// The prompt is piped on stdin.
+pub fn build_kiro_args(model_id: &str) -> Result<Vec<String>, AppError> {
+    let mut args = strings(&["chat", "--no-interactive", "--trust-tools=", "--workspace-trust=untrusted"]);
+    push_model(&mut args, model_id)?;
+    Ok(args)
+}
+
+/// `agy` print mode in its terminal sandbox, plan (read-only) mode, no slash commands or skills.
+/// `-p` comes last so it can never take another flag as its value; the prompt is piped on stdin.
+pub fn build_agy_args(model_id: &str) -> Result<Vec<String>, AppError> {
+    let mut args = strings(&["--sandbox", "--disable-slash-commands", "--mode=plan"]);
+    push_model(&mut args, model_id)?;
+    args.push("-p".into());
+    Ok(args)
+}
+
+pub fn build_cli_args(host: AgentHostId, model_id: &str) -> Result<Vec<String>, AppError> {
+    match host {
+        AgentHostId::Codex => build_codex_args(model_id),
+        AgentHostId::ClaudeCode => build_claude_args(model_id),
+        AgentHostId::Antigravity => build_agy_args(model_id),
+        AgentHostId::Opencode => build_opencode_args(model_id),
+        AgentHostId::Kiro => build_kiro_args(model_id),
+        AgentHostId::Generic => Err(AppError::new(ErrorCode::CliUnsupported, "generic host has no built-in CLI adapter")),
+    }
+}
+
+/// Flag names (without values) the installed CLI's `--help` must list.
+pub fn isolation_flags(host: AgentHostId) -> Vec<String> {
+    let mut flags: Vec<String> = Vec::new();
+    for arg in build_cli_args(host, "").unwrap_or_default() {
+        if let Some(name) = arg.starts_with('-').then(|| arg.split('=').next().unwrap_or(&arg).to_string()) {
+            if !flags.contains(&name) {
+                flags.push(name);
+            }
+        }
+    }
+    flags
+}
+
+const ATTACHED_IMAGE_NOTE: &str = "The annotated image is attached to this message. Answer from the image and the text alone: do not use tools, run commands or open files.";
+const SANDBOX_IMAGE_NOTE: &str = "The annotated image is the file `input.png` in the current working directory. Open only that file, read-only, to view it. Do not run commands, modify files, or open any other file or network resource.";
+
+/// stdin for one adapter: Claude Code gets a stream-json image block; every other CLI gets the
+/// prompt text plus where the image is. Prompts never travel in argv.
+pub fn build_cli_stdin(host: AgentHostId, png: &[u8], prompt: &str) -> Result<Vec<u8>, AppError> {
+    let spec = adapter_spec(host)
+        .ok_or_else(|| AppError::new(ErrorCode::CliUnsupported, "no built-in adapter for this host"))?;
+    Ok(match spec.image {
+        ImageDelivery::StdinImageBlock => return build_claude_stdin(png, prompt),
+        ImageDelivery::AttachFlag => format!("{prompt}\n\n{ATTACHED_IMAGE_NOTE}\n"),
+        ImageDelivery::SandboxFileReference => format!("{prompt}\n\n{SANDBOX_IMAGE_NOTE}\n"),
+    }
+    .into_bytes())
 }
 
 pub fn build_claude_stdin(png: &[u8], prompt: &str) -> Result<Vec<u8>, AppError> {
@@ -462,35 +710,213 @@ pub fn interpretation_prompt(external_text: &str) -> String {
     )
 }
 
+/// Final answer of one CLI run plus the isolation evidence that run produced.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CliAnswer {
+    pub text: String,
+    pub evidence: Vec<String>,
+}
+
+fn cli_error(msg: &str) -> AppError {
+    AppError::new(ErrorCode::ProviderFailed, format!("CLI reported an error: {msg}"))
+}
+
+fn tools_used_error(tools: &[String]) -> AppError {
+    AppError::new(
+        ErrorCode::CliUnsupported,
+        format!("tool isolation not confirmed: the CLI executed {tools:?}; result discarded"),
+    )
+}
+
+/// `codex exec --json` JSONL. The last completed agent message is the answer; any item other than
+/// messages, reasoning, plans or errors (commands, file changes, MCP/web calls, ...) discards it.
+pub fn parse_codex_jsonl(stdout: &str) -> Result<CliAnswer, AppError> {
+    let mut text: Option<String> = None;
+    let mut tools: Vec<String> = Vec::new();
+    let mut errors: Vec<String> = Vec::new();
+    let mut failed: Option<String> = None;
+    for line in stdout.lines() {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        let event = v["type"].as_str().unwrap_or("");
+        match event {
+            "item.started" | "item.updated" | "item.completed" => {
+                let item = &v["item"];
+                match item["type"].as_str().or_else(|| item["item_type"].as_str()).unwrap_or("unknown") {
+                    "agent_message" | "assistant_message" => {
+                        if event == "item.completed" {
+                            text = item["text"].as_str().map(|t| t.trim().to_string());
+                        }
+                    }
+                    "reasoning" | "todo_list" => {}
+                    "error" => errors.push(item["message"].as_str().unwrap_or("error").to_string()),
+                    other => {
+                        if !tools.iter().any(|t| t == other) {
+                            tools.push(other.to_string());
+                        }
+                    }
+                }
+            }
+            "turn.failed" => failed = Some(v["error"]["message"].as_str().unwrap_or("turn failed").to_string()),
+            "error" => errors.push(v["message"].as_str().unwrap_or("error").to_string()),
+            _ => {}
+        }
+    }
+    if !tools.is_empty() {
+        return Err(tools_used_error(&tools));
+    }
+    if let Some(msg) = failed {
+        return Err(cli_error(&msg));
+    }
+    let text = text.filter(|t| !t.is_empty()).ok_or_else(|| {
+        AppError::new(ErrorCode::ProviderFailed, if errors.is_empty() { "CLI result was empty".to_string() } else { errors.join("; ") })
+    })?;
+    Ok(CliAnswer { text, evidence: vec!["codex JSON events show no executed tool (command, file, MCP or web)".into()] })
+}
+
+/// `opencode run --format json` events (`text`, `tool_use`, `step_finish`, `error`). A completed
+/// tool discards the answer; denied tool requests are reported; `length` means truncation.
+pub fn parse_opencode_json(stdout: &str) -> Result<CliAnswer, AppError> {
+    let mut texts: Vec<String> = Vec::new();
+    let mut executed: Vec<String> = Vec::new();
+    let mut denied = 0usize;
+    let mut errors: Vec<String> = Vec::new();
+    let mut truncated = false;
+    for line in stdout.lines() {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
+        let part = &v["part"];
+        match v["type"].as_str() {
+            Some("text") => {
+                if let Some(t) = part["text"].as_str().map(str::trim).filter(|t| !t.is_empty()) {
+                    texts.push(t.to_string());
+                }
+            }
+            Some("tool_use") => {
+                if part["state"]["status"].as_str() == Some("completed") {
+                    executed.push(part["tool"].as_str().unwrap_or("unknown").to_string());
+                } else {
+                    denied += 1;
+                }
+            }
+            Some("step_finish") => truncated |= part["reason"].as_str() == Some("length"),
+            Some("error") => {
+                let e = &v["error"];
+                errors.push(e["data"]["message"].as_str().or_else(|| e["name"].as_str()).unwrap_or("error").to_string());
+            }
+            _ => {}
+        }
+    }
+    if !executed.is_empty() {
+        return Err(tools_used_error(&executed));
+    }
+    if !errors.is_empty() {
+        return Err(cli_error(&errors.join("; ")));
+    }
+    if truncated {
+        return Err(AppError::new(ErrorCode::ProviderTruncated, "CLI output was truncated (length limit)"));
+    }
+    if texts.is_empty() {
+        return Err(AppError::new(ErrorCode::ProviderFailed, "CLI result was empty"));
+    }
+    let mut evidence = "opencode JSON events show no executed tool (user-global config isolated, all permissions denied)".to_string();
+    if denied > 0 {
+        evidence.push_str(&format!("; {denied} tool request(s) were denied"));
+    }
+    Ok(CliAnswer { text: texts.join("\n\n"), evidence: vec![evidence] })
+}
+
+/// Removes ANSI CSI (`ESC [ ... final`) and OSC (`ESC ] ... BEL|ESC \`) sequences.
+pub fn strip_ansi(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\u{1b}' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('[') => {
+                for n in chars.by_ref() {
+                    if ('\u{40}'..='\u{7e}').contains(&n) {
+                        break;
+                    }
+                }
+            }
+            Some(']') => {
+                while let Some(n) = chars.next() {
+                    if n == '\u{7}' || (n == '\u{1b}' && chars.next_if_eq(&'\\').is_some()) {
+                        break;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Plain-text stdout of `agy -p` / `kiro-cli chat --no-interactive`.
+pub fn parse_plain_answer(stdout: &str) -> Result<String, AppError> {
+    let text = strip_ansi(stdout);
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(AppError::new(ErrorCode::ProviderFailed, "CLI result was empty"));
+    }
+    Ok(text.to_string())
+}
+
+pub fn parse_cli_output(host: AgentHostId, stdout: &str) -> Result<CliAnswer, AppError> {
+    match host {
+        AgentHostId::ClaudeCode => {
+            let r = parse_claude_stream(stdout)?;
+            require_zero_tools(&r)?;
+            Ok(CliAnswer { text: r.text, evidence: vec!["CLI init event reported 0 tools and 0 MCP servers".into()] })
+        }
+        AgentHostId::Codex => parse_codex_jsonl(stdout),
+        AgentHostId::Opencode => parse_opencode_json(stdout),
+        AgentHostId::Antigravity | AgentHostId::Kiro => Ok(CliAnswer {
+            text: parse_plain_answer(stdout)?,
+            evidence: vec!["the CLI read the sandbox input.png with its own file tool (plain-text output; not structurally verifiable)".into()],
+        }),
+        AgentHostId::Generic => Err(AppError::new(ErrorCode::CliUnsupported, "no built-in adapter for this host")),
+    }
+}
+
 pub struct CliRun<'a> {
     pub host: AgentHostId,
     pub model_id: &'a str,
     pub timeout: Duration,
     pub png: &'a [u8],
     pub prompt: &'a str,
+    /// This CLI's OS-keychain API key, if one is stored (otherwise the CLI's own login is used).
+    pub api_key: Option<&'a str>,
 }
 
-/// Runs one built-in adapter in an empty temp working directory with an allowlisted environment.
-/// The image travels in stdin (never written to disk). Unsupported adapters are refused.
-pub fn run_cli(run: &CliRun<'_>, cancel: &AtomicBool) -> Result<ClaudeStreamResult, AppError> {
+/// Runs one built-in adapter in a fresh empty sandbox (deleted afterwards) with an allowlisted
+/// environment. Claude Code gets the image in stdin; the other CLIs get the external PNG (already
+/// cropped, redacted and re-encoded) as the sandbox `input.png`, referenced by a relative name so
+/// no local path reaches the model. Unsupported adapters are refused.
+pub fn run_cli(run: &CliRun<'_>, cancel: &AtomicBool) -> Result<CliAnswer, AppError> {
     let spec = adapter_spec(run.host)
         .ok_or_else(|| AppError::new(ErrorCode::CliUnsupported, "no built-in adapter for this host"))?;
     if spec.support == AdapterSupportTier::Unsupported {
         return Err(AppError::new(ErrorCode::CliUnsupported, spec.note));
     }
+    let adapter_args = build_cli_args(run.host, run.model_id)?;
+    let stdin = build_cli_stdin(run.host, run.png, run.prompt)?;
     let resolved = resolve_cli(run.host)?;
     let mut args = resolved.entry_args.clone();
-    args.extend(build_claude_args(run.model_id)?);
-    let stdin = build_claude_stdin(run.png, run.prompt)?;
-    let sandbox = std::env::temp_dir().join(format!("draw2prompt_cli_{}", uuid::Uuid::new_v4().simple()));
-    std::fs::create_dir_all(&sandbox)
-        .map_err(|e| AppError::internal(format!("cannot create isolated CLI dir: {e}")))?;
-    let env = child_env();
+    args.extend(adapter_args);
+    let sandbox = Sandbox::new()?;
+    if spec.image != ImageDelivery::StdinImageBlock {
+        std::fs::write(sandbox.path().join(SANDBOX_IMAGE), run.png)
+            .map_err(|e| AppError::internal(format!("cannot write the sandbox image: {e}")))?;
+    }
+    let env = cli_env(run.host, run.api_key, sandbox.path());
     let result = run_managed_process(
         &ProcessSpec {
             program: &resolved.program,
             args: &args,
-            cwd: &sandbox,
+            cwd: sandbox.path(),
             env: &env,
             stdin: &stdin,
             timeout: run.timeout,
@@ -498,25 +924,101 @@ pub fn run_cli(run: &CliRun<'_>, cancel: &AtomicBool) -> Result<ClaudeStreamResu
         },
         cancel,
     );
-    let _ = std::fs::remove_dir_all(&sandbox);
+    // The process tree is gone (verified by run_managed_process): remove the image now.
+    drop(sandbox);
     let out = result?;
     let stdout = String::from_utf8_lossy(&out.stdout);
+    let parsed = parse_cli_output(run.host, &stdout);
     if !out.success {
-        // A failing run may still carry a structured error result.
-        if let Err(e) = parse_claude_stream(&stdout) {
-            if e.code != ErrorCode::ProviderFailed || stdout.contains("\"type\":\"result\"") {
+        // A failing run may still carry a structured error (truncation, tool use, reported error).
+        if let Err(e) = parsed {
+            if e.code != ErrorCode::ProviderFailed || e.detail.starts_with("CLI reported an error") {
                 return Err(e);
             }
         }
-        let stderr: String = String::from_utf8_lossy(&out.stderr).chars().take(400).collect();
+        let stderr: String = strip_ansi(&String::from_utf8_lossy(&out.stderr)).chars().take(400).collect();
         return Err(AppError::new(
             ErrorCode::ProviderFailed,
             format!("CLI exited with {:?}: {}", out.exit_code, stderr.trim()),
         ));
     }
-    let parsed = parse_claude_stream(&stdout)?;
-    require_zero_tools(&parsed)?;
-    Ok(parsed)
+    let mut answer = parsed?;
+    answer.evidence.push("process tree terminated and verified gone; sandbox removed".into());
+    Ok(answer)
+}
+
+/// Runs a free, model-less command (model listing) with the same resolution, sandbox and
+/// isolated environment as a real run.
+pub fn run_cli_listing(host: AgentHostId, args: &[&str], api_key: Option<&str>) -> Result<String, AppError> {
+    let resolved = resolve_cli(host)?;
+    let mut argv = resolved.entry_args.clone();
+    argv.extend(args.iter().map(|s| s.to_string()));
+    let sandbox = Sandbox::new()?;
+    let env = cli_env(host, api_key, sandbox.path());
+    let out = run_managed_process(
+        &ProcessSpec {
+            program: &resolved.program,
+            args: &argv,
+            cwd: sandbox.path(),
+            env: &env,
+            stdin: b"",
+            timeout: LIST_MODELS_TIMEOUT,
+            max_output_bytes: MAX_LIST_OUTPUT_BYTES,
+        },
+        &AtomicBool::new(false),
+    )?;
+    if !out.success {
+        let stderr: String = strip_ansi(&String::from_utf8_lossy(&out.stderr)).chars().take(300).collect();
+        return Err(AppError::new(
+            ErrorCode::ProviderFailed,
+            format!("model list command exited with {:?}: {}", out.exit_code, stderr.trim()),
+        ));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+fn json_from(text: &str) -> Result<serde_json::Value, AppError> {
+    let start = text.find('{').unwrap_or(0);
+    serde_json::from_str(&text[start..])
+        .map_err(|e| AppError::new(ErrorCode::ProviderFailed, format!("model list was not valid JSON: {e}")))
+}
+
+/// The CLI's own free model list: `opencode models opencode|opencode-go --verbose` (Zen and Go
+/// tiers kept apart), `agy models`, `kiro-cli chat --list-models --format json`, `codex debug
+/// models`. Claude Code has no list command. Returns the entries plus notes.
+pub fn list_models_via_cli(
+    host: AgentHostId,
+    api_key: Option<&str>,
+) -> Result<(Vec<crate::providers::models::ModelListEntry>, Vec<String>), AppError> {
+    use crate::providers::models as m;
+    match host {
+        AgentHostId::Opencode => {
+            let mut all = Vec::new();
+            let mut notes = Vec::new();
+            for (provider, tier) in [("opencode", "zen"), ("opencode-go", "go")] {
+                match run_cli_listing(host, &["models", provider, "--verbose", "--pure"], api_key) {
+                    Ok(text) => all.extend(m::parse_opencode_cli_models(&text, tier)),
+                    Err(e) => notes.push(format!("{provider}: {}", e.detail)),
+                }
+            }
+            if all.is_empty() && !notes.is_empty() {
+                return Err(AppError::new(ErrorCode::ProviderFailed, notes.join("; ")));
+            }
+            Ok((all, notes))
+        }
+        AgentHostId::Antigravity => Ok((m::parse_agy_models(&run_cli_listing(host, &["models"], api_key)?), vec![])),
+        AgentHostId::Kiro => {
+            let text = run_cli_listing(host, &["chat", "--list-models", "--format", "json"], api_key)?;
+            Ok((m::parse_kiro_models(&json_from(&text)?), vec![]))
+        }
+        AgentHostId::Codex => {
+            let text = run_cli_listing(host, &["debug", "models"], api_key)?;
+            Ok((m::parse_codex_models(&json_from(&text)?), vec![]))
+        }
+        AgentHostId::ClaudeCode | AgentHostId::Generic => {
+            Err(AppError::new(ErrorCode::CliUnsupported, "this CLI has no model list command"))
+        }
+    }
 }
 
 /// Synthetic doctor image (no user content): 32x32 white with a red square.
@@ -625,20 +1127,185 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    const ALL: [AgentHostId; 5] =
+        [AgentHostId::Codex, AgentHostId::ClaudeCode, AgentHostId::Antigravity, AgentHostId::Opencode, AgentHostId::Kiro];
+
     #[test]
-    fn adapter_table_marks_only_isolatable_claude_as_runnable() {
-        for host in [AgentHostId::Codex, AgentHostId::Antigravity, AgentHostId::Opencode, AgentHostId::Kiro] {
-            assert_eq!(adapter_spec(host).unwrap().support, AdapterSupportTier::Unsupported);
+    fn all_five_adapters_are_runnable_experimental_and_generic_has_none() {
+        for host in ALL {
+            let spec = adapter_spec(host).unwrap();
+            // No Unsupported block, and no `supported` claim without the 7 measured evidences.
+            assert_eq!(spec.support, AdapterSupportTier::Experimental, "{host:?}");
+            assert!(!spec.key_env.is_empty() && !spec.help_args.is_empty());
+        }
+        assert!(adapter_spec(AgentHostId::Generic).is_none());
+        let err = run_cli(
+            &CliRun { host: AgentHostId::Generic, model_id: "", timeout: Duration::from_secs(1), png: &[], prompt: "x", api_key: None },
+            &AtomicBool::new(false),
+        )
+        .unwrap_err();
+        assert_eq!(err.code, ErrorCode::CliUnsupported);
+        // Invalid model ids are refused before any executable is resolved or started.
+        for host in ALL {
             let err = run_cli(
-                &CliRun { host, model_id: "", timeout: Duration::from_secs(1), png: &[], prompt: "x" },
+                &CliRun { host, model_id: "--dangerously-skip-permissions", timeout: Duration::from_secs(1), png: &[], prompt: "x", api_key: None },
                 &AtomicBool::new(false),
             )
             .unwrap_err();
-            assert_eq!(err.code, ErrorCode::CliUnsupported);
+            assert_eq!(err.code, ErrorCode::CliUnsupported, "{host:?}");
         }
-        assert_eq!(adapter_spec(AgentHostId::ClaudeCode).unwrap().support, AdapterSupportTier::Experimental);
-        assert!(CLI_ADAPTERS.iter().all(|a| a.support != AdapterSupportTier::Supported));
-        assert!(adapter_spec(AgentHostId::Generic).is_none());
+    }
+
+    fn has_pair(args: &[String], a: &str, b: &str) -> bool {
+        args.windows(2).any(|w| w[0] == a && w[1] == b)
+    }
+
+    #[test]
+    fn help_flag_check_matches_whole_tokens_only() {
+        let help = "  -p, --print   print\n  --tools-file <F>\n  --model=<ID>\n  --trust-tools <T>";
+        assert!(help_lists_flag(help, "-p") && help_lists_flag(help, "--print") && help_lists_flag(help, "--model"));
+        assert!(help_lists_flag(help, "--trust-tools"));
+        assert!(!help_lists_flag(help, "--tools") && !help_lists_flag(help, "--safe-mode") && !help_lists_flag(help, "-t"));
+    }
+
+    #[test]
+    fn five_cli_argv_use_the_latest_isolation_flags_and_no_prompt_in_argv() {
+        let codex = build_codex_args("gpt-6.3-astra").unwrap();
+        assert_eq!(codex[0], "exec");
+        for f in ["--json", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check", "--model=gpt-6.3-astra"] {
+            assert!(codex.contains(&f.to_string()), "codex missing {f}");
+        }
+        assert!(has_pair(&codex, "--sandbox", "read-only"));
+        assert!(has_pair(&codex, "--disable", "shell_tool") && has_pair(&codex, "--disable", "unified_exec"));
+        assert_eq!(codex.last().unwrap(), "--image=input.png");
+
+        let claude = build_claude_args("sonnet").unwrap();
+        assert!(has_pair(&claude, "--tools", "") && claude.contains(&"--safe-mode".to_string()));
+
+        let opencode = build_opencode_args("opencode-go/kimi-k3").unwrap();
+        assert_eq!(&opencode[..2], ["run", "--pure"]);
+        assert!(has_pair(&opencode, "--format", "json") && opencode.contains(&"--model=opencode-go/kimi-k3".to_string()));
+        assert_eq!(opencode.last().unwrap(), "--file=input.png");
+        assert!(build_opencode_args("kimi-k3").is_err(), "opencode needs provider/model");
+        assert!(build_opencode_args("").is_ok(), "empty model = opencode's own default");
+
+        let kiro = build_kiro_args("claude-sonnet-4.5").unwrap();
+        for f in ["chat", "--no-interactive", "--trust-tools=", "--workspace-trust=untrusted", "--model=claude-sonnet-4.5"] {
+            assert!(kiro.contains(&f.to_string()), "kiro missing {f}");
+        }
+
+        let agy = build_agy_args("gemini-4-neon-high").unwrap();
+        for f in ["--sandbox", "--disable-slash-commands", "--mode=plan", "--model=gemini-4-neon-high"] {
+            assert!(agy.contains(&f.to_string()), "agy missing {f}");
+        }
+        assert_eq!(agy.last().unwrap(), "-p", "-p last so it can never swallow a flag");
+
+        for host in ALL {
+            let args = build_cli_args(host, "").unwrap();
+            let joined = args.join(" ");
+            for bad in ["dangerously", "trust-all-tools", "--auto", "allowedTools", "--yolo", "full-access"] {
+                assert!(!joined.contains(bad), "{host:?} argv has {bad}: {joined}");
+            }
+            // Only flags, flag values and subcommands: never the prompt.
+            assert!(args.iter().all(|a| a.len() < 64), "{host:?}");
+            assert!(isolation_flags(host).iter().all(|f| f.starts_with('-')));
+            assert!(build_cli_args(host, "model;rm -rf /").is_err());
+        }
+        assert!(build_cli_args(AgentHostId::Generic, "").is_err());
+    }
+
+    #[test]
+    fn stdin_carries_prompt_and_points_file_reference_clis_at_input_png() {
+        let png = synthetic_doctor_png();
+        for host in ALL {
+            let stdin = build_cli_stdin(host, &png, "PROMPT-TEXT").unwrap();
+            let s = String::from_utf8_lossy(&stdin);
+            assert!(s.contains("PROMPT-TEXT"), "{host:?}");
+            match adapter_spec(host).unwrap().image {
+                ImageDelivery::SandboxFileReference => assert!(s.contains("`input.png`")),
+                ImageDelivery::AttachFlag => assert!(s.contains("attached") && !s.contains("input.png")),
+                ImageDelivery::StdinImageBlock => assert!(s.contains("\"type\":\"image\"")),
+            }
+        }
+    }
+
+    #[test]
+    fn api_key_goes_only_into_the_hosts_own_variables() {
+        let sandbox = Sandbox::new().unwrap();
+        let all_vars: Vec<&str> = CLI_ADAPTERS.iter().flat_map(|a| a.key_env.iter().copied()).collect();
+        for host in ALL {
+            let own = adapter_spec(host).unwrap().key_env;
+            let env = cli_env(host, Some(" test-key-123 "), sandbox.path());
+            for var in &all_vars {
+                let hit = env.iter().find(|(k, _)| k == var);
+                if own.contains(var) {
+                    assert_eq!(hit.map(|(_, v)| v.as_str()), Some("test-key-123"), "{host:?} {var}");
+                } else {
+                    assert!(hit.is_none(), "{host:?} leaked {var}");
+                }
+            }
+            let without = cli_env(host, None, sandbox.path());
+            assert!(without.iter().all(|(k, _)| !all_vars.contains(&k.as_str())), "{host:?} without key");
+            assert!(cli_env(host, Some("  "), sandbox.path()).iter().all(|(k, _)| !all_vars.contains(&k.as_str())));
+        }
+        let oc = cli_env(AgentHostId::Opencode, None, sandbox.path());
+        let get = |k: &str| oc.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+        assert!(get("XDG_CONFIG_HOME").unwrap().starts_with(&sandbox.path().display().to_string()));
+        assert_eq!(get("OPENCODE_CONFIG_CONTENT").as_deref(), Some(OPENCODE_DENY_ALL_CONFIG));
+        assert_eq!(get("OPENCODE_DISABLE_PROJECT_CONFIG").as_deref(), Some("1"));
+        assert!(cli_env(AgentHostId::Codex, None, sandbox.path()).iter().all(|(k, _)| k != "XDG_CONFIG_HOME"));
+        assert_eq!(key_account(AgentHostId::ClaudeCode), "mode2:claude_code");
+        let dir = sandbox.path().to_path_buf();
+        drop(sandbox);
+        assert!(!dir.exists(), "sandbox removed on drop");
+    }
+
+    #[test]
+    fn parses_codex_jsonl_and_discards_runs_that_used_tools() {
+        let ok = concat!(
+            "{\"type\":\"thread.started\",\"thread_id\":\"t\"}\n",
+            "{\"type\":\"turn.started\"}\n",
+            "{\"type\":\"item.completed\",\"item\":{\"id\":\"i0\",\"type\":\"reasoning\",\"text\":\"..\"}}\n",
+            "{\"type\":\"item.completed\",\"item\":{\"id\":\"i1\",\"type\":\"agent_message\",\"text\":\" Red. \"}}\n",
+            "{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":1}}\n"
+        );
+        assert_eq!(parse_codex_jsonl(ok).unwrap().text, "Red.");
+        let tool = ok.replace(
+            "{\"type\":\"turn.completed\"",
+            "{\"type\":\"item.started\",\"item\":{\"id\":\"i2\",\"type\":\"command_execution\",\"command\":\"ls\"}}\n{\"type\":\"turn.completed\"",
+        );
+        assert_eq!(parse_codex_jsonl(&tool).unwrap_err().code, ErrorCode::CliUnsupported);
+        let failed = "{\"type\":\"turn.failed\",\"error\":{\"message\":\"usage limit\"}}";
+        let e = parse_codex_jsonl(failed).unwrap_err();
+        assert!(e.code == ErrorCode::ProviderFailed && e.detail.starts_with("CLI reported an error"));
+        assert_eq!(parse_codex_jsonl("").unwrap_err().code, ErrorCode::ProviderFailed);
+    }
+
+    #[test]
+    fn parses_opencode_json_events_and_enforces_no_executed_tool() {
+        let ok = concat!(
+            "{\"type\":\"step_start\",\"part\":{}}\n",
+            "{\"type\":\"tool_use\",\"part\":{\"tool\":\"bash\",\"state\":{\"status\":\"error\",\"error\":\"denied\"}}}\n",
+            "{\"type\":\"text\",\"part\":{\"type\":\"text\",\"text\":\"Red square.\"}}\n",
+            "{\"type\":\"step_finish\",\"part\":{\"reason\":\"stop\"}}\n"
+        );
+        let a = parse_opencode_json(ok).unwrap();
+        assert_eq!(a.text, "Red square.");
+        assert!(a.evidence[0].contains("1 tool request(s) were denied"));
+        let ran = ok.replace("\"status\":\"error\"", "\"status\":\"completed\"");
+        assert_eq!(parse_opencode_json(&ran).unwrap_err().code, ErrorCode::CliUnsupported);
+        let cut = ok.replace("\"reason\":\"stop\"", "\"reason\":\"length\"");
+        assert_eq!(parse_opencode_json(&cut).unwrap_err().code, ErrorCode::ProviderTruncated);
+        let err = "{\"type\":\"error\",\"error\":{\"name\":\"ProviderAuthError\",\"data\":{\"message\":\"no key\"}}}";
+        assert!(parse_opencode_json(err).unwrap_err().detail.contains("no key"));
+    }
+
+    #[test]
+    fn plain_answers_are_ansi_stripped_and_never_empty() {
+        assert_eq!(parse_plain_answer("\u{1b}[32mRed\u{1b}[0m square\u{1b}]0;title\u{7}\n").unwrap(), "Red square");
+        assert_eq!(parse_plain_answer(" \u{1b}[2K\n").unwrap_err().code, ErrorCode::ProviderFailed);
+        let a = parse_cli_output(AgentHostId::Kiro, "Red").unwrap();
+        assert!(a.evidence[0].contains("input.png"));
     }
 
     #[test]
