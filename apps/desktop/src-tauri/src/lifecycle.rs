@@ -16,6 +16,7 @@ pub const OVERLAY_TITLE: &str = "draw2prompt-overlay";
 
 /// Legacy path: the main window editor captures for itself (`start_monitor_capture`).
 pub const EVT_TRIGGER_CAPTURE: &str = "draw2prompt://trigger-capture";
+pub const EVT_CAPTURE_ERROR: &str = "draw2prompt://capture-error";
 /// Overlay: fetch + decode + composite this frame, then report `overlay_report_ready`.
 pub const EVT_OVERLAY_PREPARE: &str = "draw2prompt://overlay-prepare";
 /// Overlay: clear the canvas (window is already cloaked), then `overlay_report_cleared`.
@@ -241,6 +242,8 @@ pub fn trigger_capture(app: &AppHandle) {
     std::thread::spawn(move || {
         let state = app.state::<AppState>();
         if let Err(e) = trigger_capture_blocking(&app, &state) {
+            show_main(&app);
+            let _ = app.emit_to(MAIN_LABEL, EVT_CAPTURE_ERROR, &e);
             if let Ok(mut inner) = state.lock() {
                 inner.active_error = Some(format!("{:?}: {}", e.code, e.detail));
             }
@@ -298,7 +301,7 @@ pub fn reopen_recent(app: &AppHandle, state: &AppState) -> Result<RecentSessionP
         );
         (meta, recent.editor_state_json)
     };
-    let opened_in = if overlay_ready(state)?
+    let opened_in = if meta.source == "screen" && overlay_ready(state)?
         && route_to_overlay(app, state, &meta, Some(editor_state_json.clone())).is_ok()
     {
         OVERLAY_LABEL

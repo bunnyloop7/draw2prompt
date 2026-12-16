@@ -203,6 +203,7 @@ pub fn run() {
             ipc::reopen_recent_session,
             ipc::get_recent_session_summary,
             ipc::overlay_attach,
+            ipc::overlay_set_capture_mode,
             ipc::overlay_report_ready,
             ipc::overlay_report_cleared,
             ipc::get_overlay_status,

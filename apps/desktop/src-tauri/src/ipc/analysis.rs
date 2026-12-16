@@ -10,7 +10,7 @@ use crate::platform;
 use crate::providers::cli::{self, CliRun};
 use crate::providers::{self, external, mode1};
 use crate::state::{AnalysisBackend, AnalysisJob, AnalysisProgress, AnalysisStage, AppState, LastResultEntry, SessionStatus};
-use crate::storage::{AdapterSupportTier, AgentHostId, OutputProfileId, TempCaptureStore};
+use crate::storage::{AdapterSupportTier, AgentHostId, DefaultEnterBackend, OutputProfileId, SettingsV1, TempCaptureStore};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -137,6 +137,7 @@ struct Prepared {
     temp_dir: std::path::PathBuf,
     mode1_cfg: crate::storage::Mode1Config,
     mode2_model: String,
+    cli_state: Option<crate::storage::ProviderVerificationState>,
     clipboard_token: Option<u64>,
 }
 
@@ -163,7 +164,29 @@ fn set_stage(app: &AppHandle, generation: u64, stage: AnalysisStage, error: Opti
     Some(p)
 }
 
-pub async fn run_analysis(app: &AppHandle, state: &AppState, req: AnalysisRequest) -> Result<AnalysisOutcome, AppError> {
+fn authorize(settings: &SettingsV1, host: Option<AgentHostId>, default_enter: bool) -> Result<(), AppError> {
+    let (gate, selected) = match host {
+        None => (mode1_gate(settings), settings.default_enter_backend == DefaultEnterBackend::Mode1),
+        Some(h) => (mode2_gate(settings, h), settings.default_enter_backend == DefaultEnterBackend::Mode2
+            && settings.mode2.active_cli == h),
+    };
+    if !gate.can_run_manually || (default_enter && !(selected && gate.eligible_default_enter)) {
+        return Err(AppError::new(ErrorCode::ApprovalRequired, "analysis backend not ready"));
+    }
+    Ok(())
+}
+
+// A completed analysis always waits for a deliberate copy. Unknown sequence numbers
+// also require the conflict warning, since a newer clipboard cannot be ruled out.
+fn review_status(before: Option<u64>, after: Option<u64>) -> (SessionStatus, AnalysisStage) {
+    if before.is_some() && before == after {
+        (SessionStatus::Ready, AnalysisStage::Ready)
+    } else {
+        (SessionStatus::ClipboardConflict, AnalysisStage::ClipboardConflict)
+    }
+}
+
+pub async fn run_analysis(app: &AppHandle, state: &AppState, req: AnalysisRequest, default_enter: bool) -> Result<AnalysisOutcome, AppError> {
     // 1) Gate + payload preparation (fail before any network / process work).
     let host = match req.backend {
         AnalysisBackend::Mode1 => None,
@@ -178,16 +201,7 @@ pub async fn run_analysis(app: &AppHandle, state: &AppState, req: AnalysisReques
     }
     {
         let inner = state.lock()?;
-        let gate = match host {
-            None => mode1_gate(&inner.settings),
-            Some(h) => mode2_gate(&inner.settings, h),
-        };
-        if !gate.can_run_manually {
-            return Err(AppError::new(
-                ErrorCode::ApprovalRequired,
-                format!("analysis backend not ready: {}", gate.reasons.join("; ")),
-            ));
-        }
+        authorize(&inner.settings, host, default_enter)?;
     }
     let (_sanitized, prompt) = build_external_prompt(&req.mode0_text, req.external_text.as_deref())?;
     let external_png = external::prepare_external_png(&req.png_bytes, &req.geometry_json)?;
@@ -196,12 +210,16 @@ pub async fn run_analysis(app: &AppHandle, state: &AppState, req: AnalysisReques
     // 2) Register the job for this generation.
     let prepared = {
         let mut inner = state.lock()?;
+        authorize(&inner.settings, host, default_enter)?;
+        inner.require_active_frame(&req.capture_id)?;
+        // Retrying the same image gets a distinct job generation. A late response
+        // from a cancelled request must never finish a subsequent request.
+        inner.generation += 1;
         if inner.transition(SessionStatus::AnalyzingBg).is_err() {
             // Re-running analysis on a finished session of the same frame.
             inner.transition(SessionStatus::Annotating)?;
             inner.transition(SessionStatus::AnalyzingBg)?;
         }
-        inner.cancel_analysis();
         let session_id = inner
             .session_id
             .clone()
@@ -233,9 +251,11 @@ pub async fn run_analysis(app: &AppHandle, state: &AppState, req: AnalysisReques
             temp_dir: inner.temp_dir.clone(),
             mode1_cfg: inner.settings.mode1.clone(),
             mode2_model: inner.settings.mode2.model_id.clone(),
+            cli_state: host.and_then(|h| inner.settings.mode2.cli_states.get(&crate::providers::gate::host_key(h)).cloned()),
             clipboard_token: platform::clipboard_change_token(),
         }
     };
+    crate::lifecycle::hide_overlay(app, state);
     set_stage(app, prepared.generation, AnalysisStage::Running, None);
 
     // 3) 1 s elapsed-time ticker while running.
@@ -263,16 +283,18 @@ pub async fn run_analysis(app: &AppHandle, state: &AppState, req: AnalysisReques
         AnalysisBackend::Mode1 => mode1::run_mode1(&prepared.mode1_cfg, &external_png, &prompt, prepared.cancel.clone()).await,
         AnalysisBackend::Mode2 => {
             let host = prepared.host.unwrap_or(AgentHostId::Generic);
+            let expected = prepared.cli_state;
             let model = prepared.mode2_model.clone();
             let timeout = prepared.timeout;
             let cancel = prepared.cancel.clone();
             let png = external_png.clone();
             let prompt = prompt.clone();
             tauri::async_runtime::spawn_blocking(move || {
+                cli::check_installation(host, expected.as_ref())?;
                 cli::run_cli(&CliRun { host, model_id: &model, timeout, png: &png, prompt: &prompt }, &cancel).map(|r| r.text)
             })
             .await
-            .map_err(|e| AppError::internal(format!("analysis task: {e}")))?
+            .unwrap_or_else(|e| Err(AppError::internal(format!("analysis task: {e}"))))
         }
     };
 
@@ -292,21 +314,38 @@ pub async fn run_analysis(app: &AppHandle, state: &AppState, req: AnalysisReques
         return Ok(discarded(None));
     }
 
-    // 5) Failure path: keep the Mode 0 fallback in the UI, record the terminal state.
-    let model_text = match result {
-        Ok(t) => t,
+    // 5) Keep file errors on the same terminal path as provider errors.
+    let result = result.and_then(|text| {
+        set_stage(app, prepared.generation, AnalysisStage::Finalizing, None);
+        let path = if prepared.profile == OutputProfileId::LocalCliAgent {
+            Some(TempCaptureStore::new(prepared.temp_dir.clone()).save_annotated_png(&req.capture_id, &local_png)?)
+        } else {
+            None
+        };
+        Ok((text, path))
+    });
+    let (model_text, temp_png_path) = match result {
+        Ok(pair) => pair,
         Err(e) => {
             let (status, stage) = status_for_error(e.code);
-            set_stage(app, prepared.generation, stage, Some(e.clone()));
             let mut inner = state.lock()?;
+            if inner.analysis.as_ref().map(|job| job.generation) != Some(prepared.generation) {
+                drop(inner);
+                return Ok(discarded(None));
+            }
             let _ = inner.transition(status);
             inner.active_error = Some(e.detail.clone());
-            inner.analysis = None;
+            let progress = inner.analysis.take().map(|mut job| {
+                job.stage = stage;
+                job.progress(Some(e.clone()))
+            });
+            drop(inner);
+            if let Some(p) = progress { emit_progress(app, &p); }
             return Ok(AnalysisOutcome {
                 session_id: prepared.session_id,
                 generation: prepared.generation,
                 stage,
-                status: inner.status,
+                status,
                 final_text: None,
                 temp_png_path: None,
                 clipboard_written: false,
@@ -316,21 +355,12 @@ pub async fn run_analysis(app: &AppHandle, state: &AppState, req: AnalysisReques
             });
         }
     };
-    set_stage(app, prepared.generation, AnalysisStage::Finalizing, None);
-
     // 6) Local-only finalization: temp PNG + path substitution happen after the external call.
     let combined = external::combine_analysis_output(prepared.profile, prepared.lang, &req.mode0_text, &model_text);
-    let temp_png_path = if prepared.profile == OutputProfileId::LocalCliAgent {
-        Some(TempCaptureStore::new(prepared.temp_dir.clone()).save_annotated_png(&req.capture_id, &local_png)?)
-    } else {
-        None
-    };
     let final_text = external::finalize_clipboard_text(&combined, temp_png_path.as_deref(), prepared.wsl);
 
-    let conflict = match (prepared.clipboard_token, platform::clipboard_change_token()) {
-        (Some(a), Some(b)) => a != b,
-        _ => false,
-    };
+    let (status, stage) = review_status(prepared.clipboard_token, platform::clipboard_change_token());
+    let conflict = status == SessionStatus::ClipboardConflict;
     let mut inner = state.lock()?;
     if !inner
         .analysis
@@ -341,7 +371,7 @@ pub async fn run_analysis(app: &AppHandle, state: &AppState, req: AnalysisReques
         drop(inner);
         return Ok(discarded(None));
     }
-    let mut entry = LastResultEntry {
+    let entry = LastResultEntry {
         capture_id: req.capture_id.clone(),
         session_id: Some(prepared.session_id.clone()),
         mode0_text: external::finalize_clipboard_text(&req.mode0_text, temp_png_path.as_deref(), prepared.wsl),
@@ -352,26 +382,7 @@ pub async fn run_analysis(app: &AppHandle, state: &AppState, req: AnalysisReques
         clipboard_conflict_pending: conflict,
         created_at: Instant::now(),
     };
-    let (stage, clipboard_written) = if conflict {
-        // The user copied something else meanwhile: never overwrite it; keep the result.
-        let _ = inner.transition(SessionStatus::ClipboardConflict);
-        (AnalysisStage::ClipboardConflict, false)
-    } else {
-        let _ = inner.transition(SessionStatus::Ready);
-        let _ = inner.transition(SessionStatus::Copying);
-        match platform::write_clipboard_text(&final_text) {
-            Ok(()) => {
-                let _ = inner.transition(SessionStatus::Complete);
-                (AnalysisStage::Copied, true)
-            }
-            Err(e) => {
-                entry.clipboard_conflict_pending = true;
-                let _ = inner.transition(SessionStatus::ClipboardConflict);
-                inner.active_error = Some(e.detail);
-                (AnalysisStage::ClipboardConflict, false)
-            }
-        }
-    };
+    inner.transition(status)?;
     inner.last_result = Some(entry);
     if let Some(job) = inner.analysis.as_mut() {
         job.stage = stage;
@@ -389,8 +400,8 @@ pub async fn run_analysis(app: &AppHandle, state: &AppState, req: AnalysisReques
         status,
         final_text: Some(final_text),
         temp_png_path: temp_png_path.map(|p| p.display().to_string()),
-        clipboard_written,
-        clipboard_conflict: !clipboard_written,
+        clipboard_written: false,
+        clipboard_conflict: conflict,
         discarded: false,
         error: None,
     })
@@ -402,9 +413,10 @@ pub async fn start_background_analysis(
     app: AppHandle,
     state: State<'_, AppState>,
     request: AnalysisRequest,
+    default_enter: Option<bool>,
 ) -> Result<AnalysisOutcome, AppError> {
     guard(&window, ANY_UI)?;
-    run_analysis(&app, &state, request).await
+    run_analysis(&app, &state, request, default_enter.unwrap_or(false)).await
 }
 
 async fn legacy(
@@ -420,6 +432,7 @@ async fn legacy(
         app,
         state,
         AnalysisRequest { capture_id, backend, host: None, mode0_text, external_text: None, geometry_json, png_bytes },
+        false,
     )
     .await?;
     if let Some(e) = outcome.error {
@@ -480,23 +493,25 @@ pub fn cancel_analysis(window: WebviewWindow, app: AppHandle, state: State<'_, A
     Ok(true)
 }
 
-/// Explicit copy of a result held back by `CLIPBOARD_CONFLICT`.
+/// Explicit copy of the reviewed analysis, including a clipboard conflict.
 #[tauri::command]
 pub fn copy_analysis_result(window: WebviewWindow, state: State<'_, AppState>) -> Result<SessionStatus, AppError> {
     guard(&window, ANY_UI)?;
     let mut inner = state.lock()?;
+    let session = inner.session_id.clone();
     let text = {
         let entry = inner.valid_last_result().ok_or_else(|| {
             AppError::new(ErrorCode::SessionExpired, "no held result (expired after 5 minutes)")
         })?;
-        entry.analysis_text.clone().unwrap_or_else(|| entry.mode0_text.clone())
+        entry.analysis_text.clone().filter(|_| entry.session_id == session)
+            .ok_or_else(|| AppError::new(ErrorCode::SessionExpired, "analysis no longer current"))?
     };
-    let was_conflict = inner.status == SessionStatus::ClipboardConflict;
-    if was_conflict {
+    let pending = matches!(inner.status, SessionStatus::ClipboardConflict | SessionStatus::Ready);
+    if pending {
         inner.transition(SessionStatus::Copying)?;
     }
     if let Err(e) = platform::write_clipboard_text(&text) {
-        if was_conflict {
+        if pending {
             let _ = inner.transition(SessionStatus::Failed);
         }
         return Err(e);
@@ -504,7 +519,7 @@ pub fn copy_analysis_result(window: WebviewWindow, state: State<'_, AppState>) -
     if let Some(entry) = inner.valid_last_result() {
         entry.clipboard_conflict_pending = false;
     }
-    if was_conflict {
+    if pending {
         inner.transition(SessionStatus::Complete)?;
     }
     Ok(inner.status)
@@ -513,6 +528,34 @@ pub fn copy_analysis_result(window: WebviewWindow, state: State<'_, AppState>) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn review_never_copies_before_explicit_confirmation() {
+        assert_eq!(review_status(Some(4), Some(4)), (SessionStatus::Ready, AnalysisStage::Ready));
+        for (a, b) in [(Some(4), Some(5)), (None, None), (None, Some(5)), (Some(4), None)] {
+            assert_eq!(review_status(a, b), (SessionStatus::ClipboardConflict, AnalysisStage::ClipboardConflict));
+        }
+    }
+
+    #[test]
+    fn manual_consent_does_not_authorize_default_enter() {
+        let mut s = SettingsV1::default();
+        s.default_enter_backend = DefaultEnterBackend::Mode1;
+        let cfg = &mut s.mode1;
+        cfg.verification.connection_status = crate::storage::ConnectionStatus::BinaryFound;
+        cfg.verification.user_consent = crate::storage::UserConsentRecord {
+            accepted: true, accepted_model: cfg.model_id.clone(), accepted_endpoint_or_binary: cfg.endpoint_url.clone(),
+            policy_revision: crate::storage::CONSENT_POLICY_REVISION.into(), accepted_at_epoch_sec: Some(1),
+        };
+        assert!(authorize(&s, None, false).is_ok());
+        assert!(authorize(&s, None, true).is_err());
+        s.mode1.verification.connection_status = crate::storage::ConnectionStatus::Verified;
+        s.mode1.verification.verification_fingerprint = super::super::settings::mode1_fingerprint(&s.mode1);
+        assert!(authorize(&s, None, true).is_ok());
+        s.mode1.verification.user_consent.accepted = false;
+        assert!(authorize(&s, None, true).is_err());
+        assert!(authorize(&s, Some(AgentHostId::Codex), false).is_err());
+    }
 
     #[test]
     fn external_prompt_never_contains_local_paths_or_placeholder() {

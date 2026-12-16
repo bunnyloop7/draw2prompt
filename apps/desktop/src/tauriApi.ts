@@ -68,6 +68,7 @@ export type {
 /** Backend → WebView events (see src-tauri/src/lifecycle.rs). */
 export const TAURI_EVENTS = {
   triggerCapture: "draw2prompt://trigger-capture",
+  captureError: "draw2prompt://capture-error",
   overlayPrepare: "draw2prompt://overlay-prepare",
   overlayClear: "draw2prompt://overlay-clear",
   captureReady: "draw2prompt://capture-ready",
@@ -112,6 +113,8 @@ export const tauriApi = {
 
   // Overlay lifecycle (overlay window only, except status / handoff take)
   overlayAttach: () => invoke<OverlayStatus>("overlay_attach"),
+  overlaySetCaptureMode: (mode: SettingsV1["last_capture_mode"]) =>
+    invoke<void>("overlay_set_capture_mode", { mode }),
   overlayReportReady: (frameToken: string, stage: OverlayReadyStage) =>
     invoke<OverlayStatus>("overlay_report_ready", { frameToken, stage }),
   overlayReportCleared: () => invoke<OverlayStatus>("overlay_report_cleared"),
@@ -150,8 +153,8 @@ export const tauriApi = {
   getBackendGateStatus: () => invoke<BackendGateStatus[]>("get_backend_gate_status"),
 
   // Background analysis
-  startBackgroundAnalysis: (request: AnalysisRequest) =>
-    invoke<AnalysisOutcome>("start_background_analysis", { request }),
+  startBackgroundAnalysis: (request: AnalysisRequest, defaultEnter = false) =>
+    invoke<AnalysisOutcome>("start_background_analysis", { request, defaultEnter }),
   runMode1BackgroundAnalysis: (payload: {
     captureId: string;
     mode0Text: string;

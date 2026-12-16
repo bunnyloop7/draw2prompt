@@ -8,6 +8,13 @@
 | **Mode 1** | **BYOK API / Ollama** | 비활성 | `adapter_support` + `connection_status` + `user_consent` 충족 후 선택 가능 | 공식 API(OS 키체인)/로컬 Ollama. 무료 티어 약관(예: Gemini 무료 티어 기밀 제한) 및 Ollama 클라우드 모델 구분 고지 필수 |
 | **Mode 2** | **Local CLI (구독 CLI 5종)** | **Opt-in (기본 OFF)** | `adapter_support` + `connection_status` + `user_consent` 충족 후 선택 가능 | 공식 CLI 단발 호출 전용. OAuth/auth 추출 금지·약관 확인 필수. 외부 사유로 검증 실패한 CLI는 `Unsupported` 처리(타 기능·v1.0 공개 비차단) |
 
+### 1.1 진단, 동의, 실행의 구분
+
+- Mode 1에서 제공사, URL, `model_id`, 로컬 여부와 제한 시간을 저장한다. 원격은 HTTPS, HTTP는 루프백에서만 허용한다. URL의 자격 증명·쿼리·프래그먼트는 거부한다. 키는 제공사와 엔드포인트별 OS 키체인에 저장하고 키를 변경하면 검증과 동의를 초기화한다.
+- Mode 2에서 내장 CLI와 선택적 `model_id`를 지정한다. 앱의 현재 어댑터 표에서 Claude Code는 `Experimental`, Codex·Antigravity·OpenCode·Kiro는 `Unsupported`다. 설치 확인 성공만으로 등급을 올리지 않는다. 따라서 이 버전에서 기본 `Enter`가 가능한 Mode 2 어댑터는 없다.
+- 무료 진단은 모델을 호출하지 않는다. API 설정·키 유무와 로컬 서버 연결 또는 CLI 경로·버전을 확인한다. 실호출 검토 버튼이 `request_doctor_approval`로 대상에 묶인 2분짜리 일회용 승인을 요청한다. 토큰·구독 한도 고지 후 사용자가 별도 승인 버튼을 눌러야 `run_doctor_live`로 합성 이미지를 한 번 보낸다. 이 진단은 사용자 캡처 전송에 동의한 것으로 간주하지 않는다.
+- 수동 분석에는 `supported` 또는 `experimental`, 무료 진단 통과(`binary_found`) 또는 유효한 `verified`, 대상·모델·정책 버전이 맞는 동의가 필요하다. 기본 `Enter`는 `supported`와 현재 fingerprint가 일치하는 `verified` 및 유효한 동의가 모두 필요하다. UI에서 선택과 실행을 제한하고 Rust가 실행 전에 다시 확인한다.
+
 ---
 
 ## 2. 보안·격리 및 Local CLI 연동 정책
@@ -39,8 +46,8 @@
 | **Kiro (`kiro-cli`)** | `kiro-cli chat --no-interactive` | 이미지 바이너리 전달 가능 여부, 도구 차단, AWS 서비스 약관상 개인/무료 계정 콘텐츠 보존 조건 고지 확인 필요 |
 
 ### 2.3 외부 전송 및 구독 CLI 1회 고지·동의 요건 (`user_consent`)
-Mode 1(원격 API/Ollama 클라우드) 또는 Mode 2(Local CLI) 최초 활성화 시(원격 엔드포인트·모델·약관 버전 변경 시 재동의):
-1. 크롭·가리기(`redact`) 완료된 실제 전송 이미지 미리보기와 제공사·모델·엔드포인트(로컬/외부)를 명시한다.
+Mode 1(로컬 서버 포함)과 Mode 2 모두 최초 전송 전 동의가 필요하다. 대상·모델·정책 버전이 바뀌면 동의 유효성을 다시 검사한다.
+1. 크롭·가리기(`redact`) 후의 전송 PNG와 프롬프트를 미리 보여 주고 제공사·모델·엔드포인트 또는 CLI를 표시한다. 로컬 경로와 `__TEMP_PNG_PATH__`는 외부 요청 및 미리보기에 포함하지 않는다. 외부 전송용 PNG는 Rust가 마스크를 불투명하게 다시 적용해 메타데이터 없이 인코딩한다.
 2. `draw2prompt`는 OAuth/auth 로그인 정보를 읽거나 중계하지 않으며, 사용자가 직접 로그인해 둔 공식 CLI를 캡처 확정당 1회 실행함을 안내한다.
 3. 각 제공사의 최신 약관·구독 한도·개인정보 처리 정책을 사용자가 직접 확인하고 사용해야 함을 명시한다.
 4. `doctor` 실호출 진단은 토큰·구독 한도를 소비할 수 있음을 사전 고지하고 별도 승인을 받는다.
@@ -56,7 +63,7 @@ Mode 1(원격 API/Ollama 클라우드) 또는 Mode 2(Local CLI) 최초 활성화
 | :--- | :--- | :--- | :--- | :--- |
 | **로컬 코딩 에이전트** (Codex, Claude Code, Antigravity, OpenCode, Kiro 터미널/IDE) | Mode 0 구조화 텍스트(`drawprompt-format: 1`, 스킬 토글 ON 시 호스트 접두어) + 임시 주석 PNG 경로(WSL 옵션) | 주석 이미지(메모 라벨 포함) | 분석 결과(Mode 0 `[관측 정보]` 고정 + 모델 `[해석]`, 스킬 토글 ON 시 접두어) + PNG 경로 | 외부 호출 없이 Mode 0 즉시 복사 |
 | **GUI / 웹 에이전트 · 채팅 VLM** | 주석 이미지(도형별 메모 라벨 렌더링, 기본 ON) | Mode 0 구조화 텍스트 (채팅 VLM 영상 프롬프트 변환 템플릿 포함) | 분석 결과 텍스트 + 필요 시 주석 이미지 재복사 버튼 | 외부 호출 없이 Mode 0 주석 이미지 즉시 복사 |
-| **외부 AI 영상·이미지 생성 툴** | 채팅 VLM 변환용 Mode 0 구조화 텍스트 (무비용 중간안) | 주석 이미지 | 접두어·파일 경로를 제외한 순수 자연어 프롬프트 텍스트(한/영 선택) | 외부 호출 없이 Mode 0 텍스트 즉시 복사 |
+| **외부 AI 영상·이미지 생성 툴** | 채팅 VLM 변환용 Mode 0 구조화 텍스트 (무비용 중간안) | 주석 이미지 | 접두어·파일 경로를 제외한 순수 자연어 프롬프트 텍스트(4언어 선택) | 외부 호출 없이 Mode 0 텍스트 즉시 복사 |
 
 ### 3.1 Mode 0 표준 출력 형식 예시 (`drawprompt-format: 1`, 스킬 토글 OFF 기본)
 ```text
@@ -72,5 +79,6 @@ drawprompt-format: 1
 [실행 조건] 대상·행동이 모호하거나 충돌하면 실행 전 반드시 확인합니다.
 ```
 - **스킬 설치됨 토글 ON 시**: 첫 줄 위에 호스트별 호출 접두어(Claude Code `/drawprompt`, Codex `$drawprompt`, 기타 에이전트 확인된 형식)를 추가한다.
-- **출력 언어(`en`) 선택 시**: 동일 구조의 영문 라벨(`[Language]`, `[Observed Geometry]`, `[Global Note]`, `[Execution Policy]`)로 출력한다.
+- 기본 출력은 영어(`en`)다. 중국어 간체(`zh`), 일본어(`ja`), 한국어(`ko`)에서도 동일한 구조로 라벨·실행 정책·오류 안내를 표시한다.
+- Mode 1·2 결과는 정상 완료 시에도 검토 후 복사한다. 분석 중 클립보드가 변경됐거나 변경 여부를 확인할 수 없으면 `CLIPBOARD_CONFLICT`로 보관한다. 수동 복사 전에는 기존 클립보드를 그대로 둔다.
 - **분석 실패·취소·`CLIPBOARD_CONFLICT` 시**: 기존 클립보드를 자동 덮어쓰지 않고, 작업·결과를 보존한 채 수동 복사 또는 Mode 0 폴백 버튼을 제공한다.

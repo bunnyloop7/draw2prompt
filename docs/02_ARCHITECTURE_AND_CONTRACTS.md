@@ -5,16 +5,19 @@
 ```text
 draw2prompt/
 ├── schemas/
-│   └── geometry.v1.schema.json  # 공개 계약 정본 (기하 JSON v1 → TS 타입·검증 생성)
-├── packages/core/               # UI·OS 무의존 순수 TS 코어 (Vitest + Playwright 무창 테스트)
+│   └── geometry.v1.schema.json  # 기하 JSON v1 정본, Ajv로 TS 출력과 문서 예시 검증
+├── packages/core/src/           # 공통 TS 코어, Vitest 단위 검증
 │   ├── geometry/                # 물리 px 각도·8방위·회전·bbox·3x3 구도·from/to 연결·에지 스냅
 │   ├── renderer/                # 화면 표시 + OffscreenCanvas PNG(redact 베이킹 포함) 단일 정본
-│   ├── prompt/                  # Mode 0 포맷터(drawprompt-format: 1, 한/영, 5종 프로파일, VLM 템플릿)
+│   ├── prompt/                  # drawprompt-format: 1, en/zh/ja/ko, 프로파일 3종, 에이전트 5종
 │   ├── commands/                # UI 명령 레지스트리 + Undo/Redo 이력 관리
-│   └── errors/                  # ErrorCode(Rust 생성) 기반 locale(ko/en) 오류 문구 카탈로그
-├── apps/browser-harness/        # Slice 0 브라우저 단독 캔버스 프로토타입 (packages/core 직접 사용)
+│   └── errors/                  # Rust ErrorCode에 대응하는 4언어 오류 카탈로그
+├── apps/browser-harness/        # 공통 에디터 + 브라우저 파일·붙여넣기·다운로드
+├── tests/e2e/                   # 브라우저 하네스와 desktop mockIPC의 Playwright 검증
 ├── apps/desktop/                # Tauri v2 (Windows + macOS 동시 지원)
-│   ├── src/                     # React + TS(설정·에디터 UI) + 순수 TS 캔버스 컨트롤러
+│   ├── src/                     # App.tsx는 창 분기, useDesktop.ts는 IPC 수명주기, Settings.tsx는 설정
+│   │   └── editor/              # Editor, Stage, Controls와 모델·문구를 하네스와 공유
+│   ├── e2e/                     # 테스트 전용 mockIPC 진입점, 배포 번들에서 제외
 │   └── src-tauri/               # Rust 정본 백엔드 (보안·OS·상태 전이·설정·외부 연동 소유)
 │       └── src/
 │           ├── platform/        # CaptureBackend, WindowBounds, Clipboard, ProcessTree, Tray/Shortcut
@@ -43,13 +46,15 @@ draw2prompt/
 ## 2. 성능·좌표·데이터 전달 및 상태 머신 아키텍처
 
 ### 2.1 오버레이 프리워밍, 숨김 창 스로틀링 대응 및 4K 전달 경로
-- **창 관리**: 오버레이 창 1개는 앱 시작 시 미리 생성해 재사용하고, 에디터·설정 창은 필요 시 생성·파괴한다.
+- **창 관리**는 Tauri의 실제 창 라벨을 따른다. `main`은 에디터와 설정 화면을 전환한다. 별도 `overlay`는 앱 시작 시 생성해 재사용하며 파일 시스템·셸 권한이 없다. `overlay_set_capture_mode`로 마지막 모드만 저장할 수 있고 일반 설정 쓰기, 키 관리, 진단·승인·동의는 `main` 전용이다.
+- **준비 순서**는 이벤트 구독 → `overlay_attach` → `draw2prompt://overlay-prepare` → `get_frame_rgba_binary` → `overlay_report_ready(frame_decoded)` → 캔버스 렌더 → `overlay_report_ready(composited)`다. Rust는 현 토큰의 순서가 맞는 보고만 가시화에 사용한다.
+- **세션 이동** 시 `E`는 `overlay_open_editor`로 편집 상태·이력을 넘기고 `main`이 `take_editor_handoff`로 한 번만 소비한다. 외부 분석 의도는 수신 시 대상과 게이트를 다시 확인한다. `Esc` 후 5분 안에 `reopen_recent_session`으로 복원할 때는 전송 의도를 실행하지 않는다.
 - **숨김 창 렌더링 스로틀링 대응**: Windows WebView2(`IsVisible=false`)와 macOS WKWebView는 숨긴 창에서 `requestAnimationFrame` 및 합성을 멈출 수 있다. 따라서:
   - 데이터 준비 완료(`frame_decoded`)와 화면 합성 완료를 분리하고 `rAF` 단독 대기를 금지한다.
-  - 표시 전환은 **DWM cloak 또는 투명도 0 표시 → 첫 프레임 합성 확인 → 가시화** 방식을 Slice 1에서 실측 비교한다.
-  - 준비 응답 타임아웃 시 안전 취소 및 창 재생성 경로를 두며, 숨기기 전 빈 불투명 배경 렌더 및 `ImageBitmap.close()` 완료를 확인해 이전 화면 잔상을 0프레임으로 막는다.
+  - WebView에서 동기 렌더 후 두 번의 `requestAnimationFrame`을 기다린다. 프레임 콜백이 지연되면 140ms 후 레이아웃과 픽셀 읽기로 준비를 확인한다. 실제 화면 합성과 잔상 0프레임은 실기기 측정 항목이다.
+  - 1.5초 안에 준비되지 않으면 오버레이를 재생성하고 같은 프레임을 `main`으로 넘긴다. 복사·취소·인계 시 Windows DWM cloak 또는 macOS alpha 0으로 먼저 가린 뒤 `draw2prompt://overlay-clear` → 캔버스·소스 해제 → `overlay_report_cleared` 순서로 처리한다.
 - **4K RGBA(~31.64MiB) 전달**: 일반 JSON IPC 직렬화를 금지한다. Slice 1에서 **① 커스텀 비동기 URI 스킴(1회용 토큰 GET)**과 **② `tauri::ipc::Response` 바이너리**를 비교해 `전달+디코드 p95 ≤ 100ms` 경로를 채택한다.
-- **내보내기**: `await offscreenCanvas.convertToBlob({ type: "image/png" })` → `tauri::ipc::Request(InvokeBody::Raw)` → Rust가 클립보드·임시 파일에 기록. 최종 출력 색공간은 외부 AI 도구 호환을 위해 **SDR sRGB PNG**로 통일하며, 리사이즈 축소 시에도 선이 보이도록 최소 선 두께를 보장한다.
+- **내보내기**는 동일 렌더러로 크롭·주석·가리기를 그린 뒤 `OffscreenCanvas.convertToBlob` 또는 WebKit의 `HTMLCanvasElement.toBlob`으로 PNG를 만든다. 1단계 IPC 계약의 `png_bytes` 바이트 배열로 전달한다. Rust가 외부 전송 직전 크기와 필수 `redactions`를 검증하고 불투명 마스크를 다시 적용해 메타데이터 없는 SDR PNG로 재인코딩한다. 원시 바이트 요청으로의 변경 여부는 4K 성능 실측 후 판단한다.
 - **세부 성능 목표 (실측 전 공격적 초기 목표, 구간별 분리 측정)**:
   - Mode 0 텍스트 생성: `p95 ≤ 50ms`
   - `Enter` → 처리 중 시각 피드백: `p95 ≤ 50ms`
@@ -127,7 +132,7 @@ draw2prompt/
 ### 2.3 세션 상태 머신 (Rust 정본)
 `IDLE → CAPTURING → SELECTING_REGION → ANNOTATING → REVIEWING(선택) → ANALYZING_BG(오버레이 닫힘·백그라운드) → READY → COPYING → COMPLETE`
 - 종료/오류 분기 상태: `CANCELLED`, `TIMED_OUT`, `FAILED`, `TRUNCATED`, `CLIPBOARD_CONFLICT`(분석 대기 중 외부 클립보드 변경 감지).
-- 각 요청은 `session_id` + 세대 번호를 가지며, 외부 분석이 시작되면 오버레이를 즉시 닫고 트레이/토스트 진행 표시로 백그라운드 실행한다.
+- 각 요청은 `session_id`와 세대 번호를 가진다. 같은 이미지 재시도도 새 세대로 구분한다. Mode 0은 분석 없이 복사한다. 외부 분석 시 오버레이를 닫고 메인 에디터에 진행 단계·경과 시간·취소 동작을 표시한다. 늦게 도착한 이전 세대 응답은 폐기한다.
 
 ---
 
@@ -140,13 +145,13 @@ draw2prompt/
 ### 계약 2. 클립보드 무결성 및 프라이버시 방어
 - 평상시 백그라운드 감시 금지.
 - **쓰기 경로**: OS 호환 형식(`CF_DIBV5`+`PNG` / `PNG`·`TIFF`)을 `EmptyClipboard` 호출 직전까지 메모리에 모두 준비하고, 지원 범위에서 히스토리·클라우드 동기화 제외 플래그를 적용한다.
-- **외부 분석 대기 중 보호**: 분석 시작 시 OS 클립보드 시퀀스 번호를 기록하고 완료 시 재비교해 변경됐으면 자동 덮어쓰기를 중단하고 복사 버튼을 표시한다(`CLIPBOARD_CONFLICT`).
+- **외부 분석**은 결과를 자동 복사하지 않는다. 시작과 완료 시점의 OS 클립보드 번호가 같으면 `READY`, 달라졌거나 읽지 못하면 `CLIPBOARD_CONFLICT`로 보관한다. 검토 후 `copy_analysis_result` 또는 Mode 0 폴백을 명시적으로 선택한다.
 - **명시적 읽기 경로("클립보드에서 열기")**: 시퀀스 괄호 검증 + 프라이버시 마커 존중.
 - **민감정보 마스킹**: 오류·로그·미리보기에 API 키·토큰·개인키 노출 차단.
 
 ### 계약 3. UI 명령 레지스트리 및 무창(Offscreen) 테스트
 - UI 명령 ID·단축키·Undo/Redo를 단일 레지스트리로 관리한다.
-- 무창 테스트 계층: L1(Vitest 단위·픽스처·속성 테스트), L2(Playwright headless **Chromium + WebKit** 렌더 스냅샷), L3(`cargo test` + trait mock), L4(`mockIPC`).
+- 무창 테스트는 Vitest 코어 계약, Playwright Chromium·WebKit 하네스의 픽셀·인터랙션, Rust `cargo test`, 같은 두 브라우저의 데스크톱 `mockIPC` 흐름으로 나뉜다. OS 권한과 실제 합성, 실제 제공사 호출은 개별 검증 대상이다.
 
 ### 계약 4. 외부 CLI 자식 프로세스 트리 소유 및 종료 (Mode 2 활성화 전 필수)
 - Windows는 생성 시점부터 `Job Object`(`KILL_ON_JOB_CLOSE`, 핸들 상속 방지), macOS는 전용 `PGID`(`종료 요청 → 유예 → 강제 종료 → 회수 확인`, 비정상 종료 한계 명시). 정리 실패는 독립 오류로 보고.
@@ -156,7 +161,7 @@ draw2prompt/
 
 ### 계약 6. 3계층 검증 상태 및 무료/실호출 `doctor` 분리
 - 기존 `Verified`를 **① `adapter_support`(앱 배포 버전 기준 기술·보안·약관 지원: `Supported / Experimental / Unsupported`)**, **② `connection_status`(사용자 PC 설치·로그인·분석 상태)**, **③ `user_consent`(제공사·전송·비용·약관 동의)** 3계층으로 분리한다.
-- 기본 `Enter` 활성화는 3조건이 모두 충족된 경우에만 허용한다.
+- 기본 `Enter`는 `supported` + `verified`(현재 fingerprint 일치) + 유효한 대상별 동의를 UI와 Rust에서 모두 확인한다. 수동 실행과 기본 실행을 `defaultEnter`로 구분한다. `experimental`은 명시적 수동 실행만, `unsupported`는 실행 불가다.
 - **무효화 트리거**: CLI 바이너리/버전, 모델, 제공사/엔드포인트, 인증 방식, 어댑터 보안 정책, 약관 검토 버전 중 하나라도 변경되면 관련 상태를 자동 무효화한다.
 - `doctor`는 **무료 사전 진단**(바이너리 경로·버전·권한·키 존재)과 **사용자 승인 후 실호출 진단**(토큰·구독 한도 소비 고지)을 분리한다.
 
@@ -181,8 +186,8 @@ draw2prompt/
 ### 계약 12. 번들 `drawprompt` 스킬 계약 및 간결성 유지
 - `skills/drawprompt/SKILL.md`는 간결하게 유지하고, 출력 형식 버전 헤더(`drawprompt-format: 1`)로 스킬·앱 버전 불일치를 감지한다. v1.0은 5종 에이전트별 수동 설치 안내와 "스킬 설치됨" 토글(기본 OFF)을 제공한다.
 
-### 계약 13. 다국어(`ko`/`en`) 사용자 오류 문구 카탈로그
-- Rust `ErrorCode`와 TS `Record<ErrorCode, { ko, en }>`로 macOS 화면녹화 권한 상태 머신, 단축키 충돌, 미검증 CLI, 응답 잘림, 클립보드 충돌 등을 스택트레이스 없이 `원인 / 다음 행동 / 재시도 의미` 3요소로 안내한다.
+### 계약 13. 다국어 사용자 오류 문구 카탈로그
+- Rust `AppError.code`를 `packages/core/src/errors/catalog.ts`에 대응시켜 영어(`en`, 기본), 중국어(`zh`), 일본어(`ja`), 한국어(`ko`)로 원인·다음 행동·재시도 의미를 보여 준다. 미등록 코드는 `INTERNAL_STATE_ERROR`로 처리하고 내부 상세 오류, 스택, 키를 화면에 노출하지 않는다.
 
 ### 계약 14. 오픈소스 공개 품질 CI 게이트
-- Vitest + Playwright(Chromium·WebKit) + `cargo test`, `ts-rs`/JSON Schema diff, `SKILL.md` 검사, 비밀값 스캔, `LICENSE`(Apache-2.0)·`NOTICE`·자산 출처 원장 검사, 개인 경로 혼입 검사를 CI에서 자동 실행한다.
+- Ubuntu에서는 타입·빌드·Vitest(Ajv 스키마/예시 포함), 저장소 검사(`SKILL.md`, 비밀값·개인 경로, `LICENSE`·`NOTICE`, 문서 링크), Playwright Chromium·WebKit을 실행한다. Windows와 macOS는 각각 `cargo test --locked` 후 빈 임시 경로에서 생성한 `ts-rs` 결과 전체와 저장된 타입을 비교한다. 추가·누락도 실패로 처리한다. 자산 출처 및 재배포 의무는 공개 전 별도로 검토한다.

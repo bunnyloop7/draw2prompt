@@ -6,7 +6,7 @@
 ## 1. 현재 상태 요약
 - **원격 저장소**: `https://github.com/bunnyloop7/draw2prompt` (Public)
 - **현재 브랜치**: `feat/v1-implementation` (`origin/feat/v1-implementation` 추적)
-- **현재 단계**: **1단계(코어 계약 + Rust 백엔드) 잠금 완료 → 2단계(UI 오버레이 페이지·설정 UI·Playwright) 진행 대기**, 이후 실기기(macOS M4 Pro)·실계정 검증 및 `main`/v1.0 릴리스 대기
+- **현재 단계**는 1단계 계약 `6f3e30c`에 오버레이·에디터·설정과 Playwright를 연결한 2단계다. 해당 커밋의 [GitHub Actions CI](https://github.com/bunnyloop7/draw2prompt/actions/workflows/ci.yml) 3개 잡이 모두 성공하면 실기기 검증에 인계한다. `main` 통합 및 릴리스는 별도 승인이 필요하다.
 - **로컬 환경 (2026-12-16 확인)**:
   - `git`: 2.40.1.windows.1 (`bunnyloop7`), `gh`: 2.100.0 (로그인 완료)
   - `node`: v24.18.0 / `npm`: 11.16.0
@@ -17,8 +17,8 @@
 ### Slice 0 — 저장소 골격 + `packages/core` + 브라우저 프로토타입 (완료)
 - [x] Git 초기화, 공개 GitHub 저장소 생성(`bunnyloop7/draw2prompt`), `LICENSE`(Apache-2.0)·`NOTICE`
 - [x] `schemas/geometry.v1.schema.json` + Ajv 2020-12 strict 검증 및 문서 수식 일치(`2.21°`, `0.2416`)
-- [x] `packages/core`: 물리 px 기하·분류(55픽스처)·국소 Sobel 에지 스냅(`altHeld` 제외)·`from_ids`/`to_ids` 연결·불변 번호·Undo/Redo·`event.code`/한글 IME 가드·`redact` 불투명 베이킹 렌더러·Mode 0 포맷터(`drawprompt-format: 1`, `ko`/`en`, 3프로파일, 5종 호스트, 스킬 토글 기본 OFF)·15종 다국어 오류 카탈로그
-- [x] `apps/browser-harness`: 브라우저 단독 프로토타입
+- [x] `packages/core`는 물리 px 기하·분류·국소 Sobel 에지 스냅(`altHeld` 제외), `from_ids`/`to_ids` 연결, 불변 번호, Undo/Redo, `event.code`와 IME 가드, 불투명 `redact` 렌더러, Mode 0 포맷터와 오류 카탈로그를 소유한다. `drawprompt-format: 1`, 영어(`en`) 기본·중국어(`zh`)·일본어(`ja`)·한국어(`ko`), 프로파일 3종, 주력 호스트 5종, 스킬 토글 기본 OFF.
+- [x] `apps/browser-harness`는 데스크톱과 같은 React 에디터를 사용한다. 데모·파일·이미지 붙여넣기·영역 선택·PNG 다운로드를 지원하며 실제 제공사는 호출하지 않는다.
 
 ### Slice 1 — Tauri v2 데스크톱 + Windows/macOS 캡처 3모드 + 4K 바이너리 IPC (코드 구현·Windows 실측 완료)
 - [x] `apps/desktop` Tauri v2 + React/TS + `ts-rs` Rust→TS 타입 자동 생성 (`apps/desktop/src/types/generated/`)
@@ -55,18 +55,29 @@
 - **IPC 창 정책**: 설정·키·진단·doctor·동의·자동 시작·업데이트는 `main` 전용, 오버레이 수명주기 보고는 `overlay` 전용(`overlay` capability에 `fs`/`shell` 없음)
 - **IPC 변경**: 추가 — `get_session_state`, `reopen_recent_session`, `get_recent_session_summary`, `overlay_attach`, `overlay_report_ready`, `overlay_report_cleared`, `get_overlay_status`, `overlay_open_editor`, `take_editor_handoff`, `update_mode1_config`, `update_mode2_config`, `clear_mode1_api_key`, `diagnose_mode1_fast`, `request_doctor_approval`, `run_doctor_live`, `record_provider_consent`, `get_backend_gate_status`, `set_launch_on_startup`, `check_for_updates`, `get_startup_report`, `start_background_analysis`, `cancel_analysis`, `copy_analysis_result`, `preview_external_payload`, `preview_external_png` / 변경 — `cancel_current_session(editorStateJson?)` / 제거 — `record_user_consent_timestamp`(→ `record_provider_consent`). `tauriApi.ts`는 생성 타입(`src/types/generated/`, 44개) 기반으로 전환
 - **Mode 2 실환경 무료 진단 (2026-12-17, Windows 로컬, 모델 호출 없음)**: `cargo run --example diagnose_cli --manifest-path apps/desktop/src-tauri/Cargo.toml` — 5종 모두 실제 실행 파일 확인(`codex-cli 0.178.0`, Claude Code `2.1.345`, `agy 1.5.31`, `opencode 1.19.6`, `kiro-cli 3.11.0`). `opencode`는 npm `.cmd` shim을 실행하지 않고 패키지 내부 `opencode.exe`로 직접 해석. 설치된 Claude Code `--help`에 앱이 넘기는 격리 플래그 7개(`--input-format`, `--output-format`, `--verbose`, `--tools`, `--strict-mcp-config`, `--safe-mode`, `--disable-slash-commands`)가 모두 표시됨. 실제 모델 호출(라이브 `doctor`)로 도구·MCP 0개와 이미지 수신을 확인하는 단계는 사용량이 들므로 별도 승인 대상
-- **환경 제한(미검증)**: macOS 실기기 동작(권한 대화상자·Spaces·스로틀링), 실계정 CLI 라이브 `doctor`·7대 격리 증거, 실제 클립보드 쓰기 테스트(로컬은 사용자 클립보드 보호로 생략, CI `CI` 환경에서만 실행), 오버레이 페이지 UI 연결(2단계)
+- **환경 제한**으로 macOS 실기기 동작(권한 대화상자·Spaces·스로틀링)과 실계정 CLI 라이브 `doctor`·7대 격리 증거는 따로 검증한다. 사용자 클립보드를 보호하기 위해 실제 쓰기 테스트는 CI에서만 수행한다.
+
+### 2단계 UI 및 1단계 계약 교차 검증 (2026-12-17)
+
+- `App.tsx`와 `useDesktop.ts`는 창 라벨에 맞춰 구독하고 최신 모드로 캡처한다. `overlay_attach` → 준비 이벤트 → 현재 토큰의 디코드·합성 보고 → 표시 순서를 지킨다. 오버레이의 모드 변경은 `overlay_set_capture_mode`만 사용한다. 복사하거나 취소하면 먼저 가린 다음 캔버스를 비우고 응답한다.
+- `src/editor/`는 도형 클릭·더블클릭, IME 안전 메모, 클릭 연결, 닫힌 라쏘 스냅·해제, Undo/Redo를 공유한다. `E` 인계와 5분 이내 재열기에서 전체 메모의 입력 공백·도형·편집 이력을 유지한다.
+- `Settings.tsx`는 프로파일·호스트·실행 정책·단축키·자동 시작·수동 업데이트, Mode 1과 2의 무료 진단·실호출 승인·실제 전송 내용 미리보기·동의를 제공한다. 라이브 진단은 한도 고지와 별도 승인 후에만 실행된다. Mode 2에는 현재 기본 Enter 자격을 갖춘 어댑터가 없다.
+- 분석은 전송 대상·기본 Enter 자격을 다시 검사한다. `READY`와 `CLIPBOARD_CONFLICT` 모두 결과를 보여 준 뒤 사용자가 복사한다. 실패·취소 시 작업을 보존한다. Rust는 외부 프롬프트의 임시 경로와 잘못된 마스크를 거부하고 PNG를 불투명하게 다시 가린다.
+- 설정의 키체인은 `keyring` 3.6.3의 Windows·Apple 네이티브 백엔드를 사용한다. 제공사·엔드포인트별로 키를 구분한다. 이전 공용 이름의 키는 다른 대상에 자동 이관하지 않는다.
+- 개발용 `@playwright/test` 1.63.0(Microsoft, Apache-2.0, 2026-12-17 도입)은 테스트 전용이다. npm 배포본의 출처·버전·무결성 해시는 `package-lock.json`, Rust 의존성 버전·소스·체크섬은 `Cargo.lock`이 정본이다. 브라우저와 테스트 진입점은 데스크톱 배포 번들에서 제외한다.
 
 ## 3. 자동 검증 결과 요약 (2026-12-17, Windows 로컬)
 - `npm run typecheck`: **실행 통과** (3개 워크스페이스)
 - `npm test` (Vitest): **실행 통과** (5개 파일, 79/79 통과)
 - `npm run build`: **실행 통과** (`@draw2prompt/core`, `@draw2prompt/browser-harness`, `@draw2prompt/desktop`)
-- `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml`: **실행 통과** (101/101 통과, 클립보드 쓰기 테스트는 로컬에서 생략·CI 전용)
-- `cargo build --manifest-path apps/desktop/src-tauri/Cargo.toml`: **실행 통과** (경고 0)
+- `npm run test:e2e` 실행 통과. Chromium 11건과 WebKit 11건, 총 22건을 headless 워커 1개로 실행했다. 320×180 크롭·마스크 기준 PNG 4종은 픽셀 차이 0으로 비교한다. `test-results/draw2prompt-e2e/` 아래의 합성 시나리오 캡처로 오버레이·에디터·가리기·결과 검토·다국어 오류 화면을 시각 검수했다.
+- `cargo test --offline --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` 실행 통과. 테스트 러너 집계는 106건이다. 실제 클립보드 쓰기 본문은 로컬에서 실행하지 않고 CI에서만 실행한다.
+- 빈 임시 디렉터리로 `TS_RS_EXPORT_DIR`를 지정해 `ts-rs`로 생성한 44개 파일과 `apps/desktop/src/types/generated/`의 차이가 없음을 확인했다. 생성 디렉터리의 추가·삭제도 비교 대상이다.
+- `cargo build --offline --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` 실행 통과. Windows 개발 빌드에서 경고가 없었다.
 - `npm run ci:check`: **실행 통과**
 - GitHub Actions CI(`ts-and-repo-gates`, `rust-windows`, `rust-macos`): push 후 실행 기록이 정본
 
 ## 4. 다음 재개 지점 (Next Action)
-1. 2단계: 오버레이 페이지(`overlay_attach` → `draw2prompt://overlay-prepare` 처리 → `overlay_report_ready`), Mode 1/2 설정·진단·doctor 승인·동의 UI, 진행 표시·`CLIPBOARD_CONFLICT` 재복사 UI, Playwright 시나리오.
-2. M4 Pro MacBook에서 저장소 clone 후 `cargo test` 및 macOS 캡처·화면녹화 권한 실기기 확인.
-3. 실사용 환경에서 `npm run dev:desktop`으로 5종 에이전트 연동·KPI 확인 후 승인 시 `main` 통합 및 v1.0 태그/릴리스 진행.
+1. Windows와 M4 Pro MacBook에서 고정 캡처·혼합 배율·창 경계·권한·유휴 복귀·잔상·한글 IME·클립보드를 실측한다. [04 검증 매트릭스](04_MVP_MILESTONES_AND_OPEN_QUESTIONS.md)에 결과를 대조한다.
+2. 실계정과 비용 사용을 별도 승인받은 대상에서만 라이브 진단과 격리 증거를 확인한다. `Unsupported` 차단은 유지한다.
+3. 5종 에이전트 실수신과 20건 KPI를 별도 기록한다. 통합·릴리스는 각각 승인 전까지 보류한다.

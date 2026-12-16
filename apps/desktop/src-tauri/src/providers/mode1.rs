@@ -12,7 +12,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-pub const MODE1_KEY_ACCOUNT: &str = "mode1_api_key";
+// Do not forward a previously saved remote key to another provider or a local server.
+pub fn key_account(cfg: &Mode1Config) -> String {
+    format!("mode1:{:?}:{}", cfg.provider_kind, cfg.endpoint_url.trim())
+}
 
 fn is_loopback_host(host: &str) -> bool {
     let h = host.trim_start_matches('[').trim_end_matches(']');
@@ -26,7 +29,7 @@ pub fn validate_mode1_endpoint(cfg: &Mode1Config) -> Result<reqwest::Url, AppErr
     let bad = |d: &str| AppError::new(ErrorCode::ProviderFailed, format!("Mode 1 endpoint: {d}"));
     let url = reqwest::Url::parse(cfg.endpoint_url.trim()).map_err(|e| bad(&e.to_string()))?;
     let host = url.host_str().ok_or_else(|| bad("missing host"))?.to_string();
-    if !url.username().is_empty() || url.password().is_some() {
+    if !url.username().is_empty() || url.password().is_some() || url.query().is_some() || url.fragment().is_some() {
         return Err(bad("credentials in the URL are not allowed; use the keychain"));
     }
     let loopback = is_loopback_host(&host);
@@ -56,7 +59,7 @@ pub fn adapter_support(_kind: Mode1ProviderKind) -> AdapterSupportTier {
 }
 
 fn api_key(cfg: &Mode1Config) -> Result<String, AppError> {
-    let key = load_secret_from_keyring(MODE1_KEY_ACCOUNT)?;
+    let key = load_secret_from_keyring(&key_account(cfg))?;
     match (cfg.is_local_server, key) {
         (_, Some(k)) => Ok(k),
         (true, None) => Ok(String::new()),
@@ -84,7 +87,7 @@ pub async fn diagnose_mode1_fast(cfg: &Mode1Config) -> FastDiagnoseReport {
         notes.push(e.detail);
         status = ConnectionStatus::Failed;
     }
-    match load_secret_from_keyring(MODE1_KEY_ACCOUNT) {
+    match load_secret_from_keyring(&key_account(cfg)) {
         Ok(Some(_)) => notes.push("API key present in the OS keychain".into()),
         Ok(None) if cfg.is_local_server => notes.push("no API key (optional for a local server)".into()),
         Ok(None) => {
@@ -285,6 +288,8 @@ mod tests {
         assert!(validate_mode1_endpoint(&cfg("http://example.com/v1", false)).is_err());
         assert!(validate_mode1_endpoint(&cfg("http://192.168.0.10:11434/v1", false)).is_err());
         assert!(validate_mode1_endpoint(&cfg("https://user:pw@api.example.com/v1", false)).is_err());
+        assert!(validate_mode1_endpoint(&cfg("https://api.example.com/v1?key=private", false)).is_err());
+        assert_ne!(key_account(&cfg("https://api.example.com/v1", false)), key_account(&cfg("http://localhost:8080", true)));
         assert!(validate_mode1_endpoint(&cfg("file:///etc/passwd", false)).is_err());
         // Local flag must match the host.
         assert!(validate_mode1_endpoint(&cfg("https://api.example.com/v1", true)).is_err());

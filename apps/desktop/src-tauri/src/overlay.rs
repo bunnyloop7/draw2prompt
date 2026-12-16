@@ -150,7 +150,7 @@ impl OverlayController {
                 self.phase = OverlayPhase::FrameDecoded;
                 ReadyDecision::Wait
             }
-            (OverlayPhase::Preparing | OverlayPhase::FrameDecoded, OverlayReadyStage::Composited) => {
+            (OverlayPhase::FrameDecoded, OverlayReadyStage::Composited) => {
                 self.phase = OverlayPhase::Composited;
                 ReadyDecision::Reveal
             }
@@ -237,6 +237,7 @@ mod tests {
         let mut c = ready();
         let now = Instant::now();
         c.begin("t1", now, OVERLAY_READY_TIMEOUT).unwrap();
+        assert_eq!(c.report("t1", OverlayReadyStage::Composited, now), ReadyDecision::Stale);
         assert_eq!(c.report("t1", OverlayReadyStage::FrameDecoded, now), ReadyDecision::Wait);
         assert_eq!(c.report("t0", OverlayReadyStage::Composited, now), ReadyDecision::Stale);
         assert_eq!(c.phase(), OverlayPhase::FrameDecoded);
@@ -252,8 +253,9 @@ mod tests {
         let mut c = ready();
         let now = Instant::now();
         c.begin("t1", now, OVERLAY_READY_TIMEOUT).unwrap();
+        c.report("t1", OverlayReadyStage::FrameDecoded, now);
         c.report("t1", OverlayReadyStage::Composited, now);
-        c.mark_visible("t1");
+        assert!(c.mark_visible("t1"));
         assert!(c.begin_hide());
         assert_eq!(c.phase(), OverlayPhase::Clearing);
         assert_eq!(c.current_token(), None);
@@ -263,6 +265,7 @@ mod tests {
         assert_eq!(c.phase(), OverlayPhase::Preparing);
         c.report_cleared(); // late ack must not disturb the new handoff
         assert_eq!(c.phase(), OverlayPhase::Preparing);
+        c.report("t2", OverlayReadyStage::FrameDecoded, now);
         assert_eq!(c.report("t2", OverlayReadyStage::Composited, now), ReadyDecision::Reveal);
     }
 
@@ -289,8 +292,9 @@ mod tests {
         let mut c = ready();
         let start = Instant::now();
         c.begin("t1", start, Duration::from_millis(10)).unwrap();
+        c.report("t1", OverlayReadyStage::FrameDecoded, start);
         c.report("t1", OverlayReadyStage::Composited, start);
-        c.mark_visible("t1");
+        assert!(c.mark_visible("t1"));
         assert!(!c.check_timeout("t1", start + Duration::from_secs(1)));
         c.begin_hide();
         c.begin("t2", start, Duration::from_millis(10)).unwrap();

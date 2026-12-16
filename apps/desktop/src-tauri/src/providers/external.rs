@@ -226,7 +226,10 @@ pub fn parse_crop_and_redactions(geometry_json: &str) -> Result<(CropGeometry, V
         return Err(bad("crop_px outside the frame"));
     }
     let mut redactions = Vec::new();
-    for r in v.get("redactions").and_then(|r| r.as_array()).into_iter().flatten() {
+    // Geometry v1 requires an explicit array, even for an unmasked image.
+    // Treating a malformed list as empty could silently disclose pixels.
+    let masks = v.get("redactions").and_then(|r| r.as_array()).ok_or_else(|| bad("redactions"))?;
+    for r in masks {
         let bbox = r
             .get("bbox")
             .and_then(|b| b.as_array())
@@ -239,6 +242,12 @@ pub fn parse_crop_and_redactions(geometry_json: &str) -> Result<(CropGeometry, V
                 return Err(bad("redaction bbox out of 0..100"));
             }
             out[i] = x;
+        }
+        // The origin and extent are rounded independently to 0.01 percent.
+        if out[2] <= 0.0 || out[3] <= 0.0 || out[0] >= 100.0 || out[1] >= 100.0
+            || out[0] + out[2] > 100.01001 || out[1] + out[3] > 100.01001
+        {
+            return Err(bad("empty or out-of-crop redaction"));
         }
         redactions.push(out);
     }
@@ -410,5 +419,23 @@ mod tests {
         assert!(prepare_external_png(&input, outside).is_err());
         let bad_bbox = r#"{"frame":{"width_px":100,"height_px":80,"crop_px":[0,0,10,10]},"redactions":[{"id":"r1","bbox":[0,0,150,10]}]}"#;
         assert!(prepare_external_png(&input, bad_bbox).is_err());
+    }
+
+    #[test]
+    fn missing_or_invalid_redactions_never_mean_no_redactions() {
+        let mut data = serde_json::json!({
+            "frame": { "width_px": 8000, "height_px": 40, "crop_px": [0, 0, 8000, 40] }
+        });
+        assert!(parse_crop_and_redactions(&data.to_string()).is_err());
+        for invalid in [
+            serde_json::json!(null), serde_json::json!({}),
+            serde_json::json!([{"bbox": [20, 10, 0, 1]}]),
+            serde_json::json!([{"bbox": [95, 20, 10, 20]}]),
+        ] {
+            data["redactions"] = invalid;
+            assert!(parse_crop_and_redactions(&data.to_string()).is_err());
+        }
+        data["redactions"] = serde_json::json!([{"bbox": [99.98, 20, 0.03, 20]}]);
+        assert!(parse_crop_and_redactions(&data.to_string()).is_ok());
     }
 }

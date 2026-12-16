@@ -11,6 +11,7 @@
   "scripts": {
     "typecheck": "npm --workspace @draw2prompt/core run typecheck && npm --workspace @draw2prompt/browser-harness run typecheck && npm --workspace @draw2prompt/desktop run typecheck",
     "test": "vitest run",
+    "test:e2e": "playwright test",
     "test:watch": "vitest",
     "build": "npm --workspace @draw2prompt/core run build && npm --workspace @draw2prompt/browser-harness run build && npm --workspace @draw2prompt/desktop run build",
     "dev:harness": "npm --workspace @draw2prompt/browser-harness run dev",
@@ -18,6 +19,7 @@
     "ci:check": "node scripts/ci/check-repo.mjs"
   },
   "devDependencies": {
+    "@playwright/test": "1.63.0",
     "ajv": "^8.17.1",
     "ajv-formats": "^3.0.1",
     "typescript": "^5.9.3",

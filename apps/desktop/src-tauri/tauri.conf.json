@@ -33,7 +33,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' blob: data: http://drawframe.localhost drawframe://localhost; style-src 'self' 'unsafe-inline'; connect-src 'self' http://drawframe.localhost drawframe://localhost"
+      "csp": "default-src 'self'; img-src 'self' blob: data: http://drawframe.localhost drawframe://localhost; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost http://drawframe.localhost drawframe://localhost"
     }
   },
   "bundle": {

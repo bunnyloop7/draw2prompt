@@ -167,6 +167,7 @@ pub enum AnalysisStage {
     Preparing,
     Running,
     Finalizing,
+    Ready,
     Copied,
     ClipboardConflict,
     Failed,
@@ -266,6 +267,15 @@ pub struct AppStateInner {
 }
 
 impl AppStateInner {
+    pub fn require_active_frame(&self, capture_id: &str) -> Result<(), AppError> {
+        if self.analysis.is_some() || !self.frames.values().any(|f| {
+            f.meta.capture_id == capture_id && Some(&f.meta.session_id) == self.session_id.as_ref()
+        }) {
+            return Err(AppError::new(ErrorCode::SessionExpired, "frame is stale or busy"));
+        }
+        Ok(())
+    }
+
     pub fn transition(&mut self, to: SessionStatus) -> Result<(), AppError> {
         if !is_valid_transition(self.status, to) {
             return Err(AppError::new(

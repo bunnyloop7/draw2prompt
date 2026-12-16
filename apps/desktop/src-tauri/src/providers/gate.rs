@@ -111,10 +111,7 @@ pub fn evaluate_gate(
     } else if !verified {
         reasons.push("approved live doctor has not verified this configuration".into());
     }
-    let reachable = matches!(
-        state.connection_status,
-        ConnectionStatus::BinaryFound | ConnectionStatus::Verified
-    );
+    let reachable = state.connection_status == ConnectionStatus::BinaryFound || verified;
     if !reachable {
         reasons.push("free pre-flight diagnosis has not passed".into());
     }
@@ -193,6 +190,7 @@ mod tests {
             let g = evaluate_gate("mode1", None, &st, &changed, "https://api.example.com/v1", "vision-1");
             assert!(!g.eligible_default_enter);
             assert!(!g.fingerprint_valid);
+            assert!(!g.can_run_manually);
         }
 
         // Consent is bound to target + model + policy revision.

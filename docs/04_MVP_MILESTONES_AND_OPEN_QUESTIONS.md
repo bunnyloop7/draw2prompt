@@ -11,9 +11,9 @@
   - 물리 px 기준 각도(`0°` 오른쪽·시계방향)·8방위·회전 방향(`cw`/`ccw`)·대각선 길이 비율·`bbox [x,y,w,h]`·3×3 구도
   - `semantic`/`semantic_source`, `from_ids`/`to_ids`(면적 최소, 12 논리 px)/`target_source` + 수동 연결 교정, `redact` 불투명 가리기
   - 자동 화살표·사각형·원·닫힌 라쏘 판별 + 즉시 전환 칩(`Tab`), 불변 번호, Undo/Redo, 캔버스/편집 모드 분리, `event.code`, 한글 IME `Enter` 방어
-  - 단일 정본 렌더러(주석 + 메모 라벨 + `redact` 베이킹) 및 Mode 0 포맷터(`drawprompt-format: 1`, 한/영, 3프로파일, 스킬 토글 기본 OFF)
+  - 단일 정본 렌더러(주석 + 메모 라벨 + `redact` 베이킹) 및 Mode 0 포맷터(`drawprompt-format: 1`, `en` 기본·`zh`·`ja`·`ko`, 3프로파일, 스킬 토글 기본 OFF)
 - `apps/browser-harness` 브라우저 단독 캔버스 프로토타입 (정지 이미지 로드 + 사각/전체 영역 시뮬레이션 + 전체 주석·복사)
-- **통과 기준**: Vitest 픽스처 50건+ 통과, 문서 JSON 예시 스키마 검증 통과, Playwright headless Chromium(+가능 시 WebKit) 렌더 스냅샷 통과, 실제 과제 10건 조기 비교 검증(`이미지만 / 이미지+텍스트 / 텍스트만`).
+- **통과 기준**은 Vitest 픽스처 50건 이상, 문서 JSON 예시 스키마, Playwright headless Chromium과 WebKit 양쪽의 렌더 스냅샷 및 실제 과제 10건 조기 비교 검증(`이미지만 / 이미지+텍스트 / 텍스트만`)이다. 자동 검사와 실사용 검증 결과는 따로 기록한다.
 
 ### Slice 1. Windows + macOS 캡처·3모드·IPC 실측 (핵심 OS 검증)
 - Tauri v2 데스크톱 앱 초기화(`apps/desktop`, Rust toolchain 필요), `ts-rs` Rust→TS 타입 동기화, `settings.json` `schema_version`·원자적 쓰기, 상주 트레이·단일 인스턴스·기본 전역 단축키
@@ -47,6 +47,20 @@
 ---
 
 ## 2. 단계별 필수 검증 매트릭스 (선후 관계 분리)
+
+### 2단계 UI·계약 검증의 완료 조건
+
+1단계 계약 `6f3e30c` 위에 UI를 연결하는 작업은 여러 Slice에 걸쳐 있다. 이 단계에서는 같은 브랜치 커밋의 다음 세 CI 잡이 모두 성공해야 한다.
+
+| CI 잡 | 확인 범위 |
+| --- | --- |
+| `ts-and-repo-gates` | 타입·Vitest·빌드·저장소 검사와 Playwright Chromium + WebKit. 하네스와 desktop `mockIPC`에서 캡처·도형·연결·Sobel·가리기 픽셀·IME·Undo/Redo·4언어를 확인하고 데스크톱에서는 핸드셰이크, 3계층 게이트, 진단 승인 순서, 취소·충돌·수동 복사도 검사한다. |
+| `rust-windows` | Windows에서 Rust 계약·플랫폼 테스트와 새로 생성한 `ts-rs` 전체 디렉터리 비교 |
+| `rust-macos` | macOS에서 같은 Rust 검사와 독립된 `ts-rs` 전체 디렉터리 비교 |
+
+로컬에서도 Rust 빌드와 UI 캡처 시각 검수를 수행한다. Playwright 스냅샷 기준은 물리 캔버스의 크롭 및 불투명 마스크 픽셀이다. OS 실제 합성·권한, 유료 라이브 진단, 실사용 KPI는 아래 별도 실측 항목으로 남긴다. CI 통과로 `main` 통합이나 릴리스를 승인하지 않는다.
+
+### v1.0 실측 및 최종 확인
 
 | 검증 영역 | 세부 항목 (Windows 11 + macOS M4 Pro) | 통과 기준 | 최초 필수 단계 | 최종 확인 |
 | :--- | :--- | :--- | :--- | :--- |

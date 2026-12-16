@@ -152,6 +152,7 @@ pub fn mode2_gate(settings: &SettingsV1, host: AgentHostId) -> BackendGateStatus
 fn reset_verification(st: &mut ProviderVerificationState) {
     st.connection_status = ConnectionStatus::Unchecked;
     st.verification_fingerprint.clear();
+    st.user_consent = UserConsentRecord::default();
 }
 
 fn validate_mode1_input(cfg: &Mode1Config) -> Result<(), AppError> {
@@ -305,8 +306,9 @@ pub fn save_mode1_api_key(window: WebviewWindow, state: State<'_, AppState>, api
     if key.is_empty() {
         return Err(AppError::new(ErrorCode::MissingCredential, "API key cannot be empty"));
     }
-    save_secret_to_keyring(mode1::MODE1_KEY_ACCOUNT, key)?;
     let mut inner = state.lock()?;
+    validate_mode1_input(&inner.settings.mode1)?;
+    save_secret_to_keyring(&mode1::key_account(&inner.settings.mode1), key)?;
     invalidate_mode1_auth(&mut inner);
     persist(&inner)
 }
@@ -314,8 +316,8 @@ pub fn save_mode1_api_key(window: WebviewWindow, state: State<'_, AppState>, api
 #[tauri::command]
 pub fn clear_mode1_api_key(window: WebviewWindow, state: State<'_, AppState>) -> Result<(), AppError> {
     guard(&window, MAIN_ONLY)?;
-    delete_secret_from_keyring(mode1::MODE1_KEY_ACCOUNT)?;
     let mut inner = state.lock()?;
+    delete_secret_from_keyring(&mode1::key_account(&inner.settings.mode1))?;
     invalidate_mode1_auth(&mut inner);
     persist(&inner)
 }
@@ -362,6 +364,9 @@ pub async fn diagnose_cli_fast(
     let mut inner = state.lock()?;
     let model = inner.settings.mode2.model_id.clone();
     let mut st = cli_state(&inner.settings, host);
+    if st.detected_binary_path != report.binary_path || st.detected_cli_version != report.cli_version {
+        reset_verification(&mut st);
+    }
     st.detected_binary_path = report.binary_path.clone();
     st.detected_cli_version = report.cli_version.clone();
     st.adapter_support = report.adapter_support;
@@ -475,9 +480,11 @@ pub async fn run_doctor_live(
         }
         crate::state::AnalysisBackend::Mode2 => {
             let host = target.host.unwrap_or(AgentHostId::Generic);
+            let expected = settings.mode2.cli_states.get(&host_key(host)).cloned();
             let model = settings.mode2.model_id.clone();
             let timeout = Duration::from_millis(settings.mode2.timeout_ms as u64);
             tauri::async_runtime::spawn_blocking(move || {
+                cli::check_installation(host, expected.as_ref())?;
                 cli::run_cli(
                     &CliRun { host, model_id: &model, timeout, png: &png, prompt: cli::DOCTOR_PROMPT },
                     &AtomicBool::new(false),
@@ -637,7 +644,7 @@ pub async fn check_for_updates(window: WebviewWindow) -> Result<UpdateCheckResul
 
 #[tauri::command]
 pub fn get_startup_report(window: WebviewWindow, state: State<'_, AppState>) -> Result<StartupReport, AppError> {
-    guard(&window, ANY_UI)?;
+    guard(&window, MAIN_ONLY)?;
     Ok(state.lock()?.startup.clone())
 }
 

@@ -145,6 +145,7 @@ pub fn commit_mode0_copy(
     let clean_png = providers::reencode_clean_sdr_png(&png_bytes)?;
     let (temp_dir, wsl) = {
         let inner = state.lock()?;
+        inner.require_active_frame(&capture_id)?;
         (inner.temp_dir.clone(), inner.settings.wsl_path_conversion)
     };
     let temp_png_path = if save_temp_file {
@@ -154,20 +155,19 @@ pub fn commit_mode0_copy(
     };
     let final_text = external::finalize_clipboard_text(&mode0_text, temp_png_path.as_deref(), wsl);
 
-    let copying = {
-        let mut inner = state.lock()?;
-        inner.transition(SessionStatus::Copying).is_ok()
-    };
+    let mut inner = state.lock()?;
+    inner.require_active_frame(&capture_id)?;
+    if inner.status.is_resting() && inner.status != SessionStatus::ClipboardConflict {
+        inner.transition(SessionStatus::Annotating)?;
+    }
+    inner.transition(SessionStatus::Copying)?;
     let written = if copy_mode == "image" {
         platform::write_clipboard_png(&clean_png)
     } else {
         platform::write_clipboard_text(&final_text)
     };
-    let mut inner = state.lock()?;
     if let Err(e) = written {
-        if copying {
-            let _ = inner.transition(SessionStatus::Failed);
-        }
+        let _ = inner.transition(SessionStatus::Failed);
         inner.active_error = Some(e.detail.clone());
         return Err(e);
     }
@@ -183,9 +183,7 @@ pub fn commit_mode0_copy(
         clipboard_conflict_pending: false,
         created_at: Instant::now(),
     });
-    if copying {
-        let _ = inner.transition(SessionStatus::Complete);
-    }
+    inner.transition(SessionStatus::Complete)?;
     inner.frames.clear();
     inner.recent_session = None;
     drop(inner);
@@ -225,7 +223,6 @@ pub fn recopy_last_result(window: WebviewWindow, state: State<'_, AppState>, as_
         let entry = inner.valid_last_result().ok_or_else(|| {
             AppError::new(ErrorCode::SessionExpired, "no recent result in memory (expired after 5 minutes)")
         })?;
-        entry.clipboard_conflict_pending = false;
         (
             entry.png_bytes.clone(),
             entry.analysis_text.clone().unwrap_or_else(|| entry.mode0_text.clone()),
@@ -300,6 +297,24 @@ pub fn get_recent_session_summary(
 // ---------------------------------------------------------------------------
 // Overlay lifecycle (overlay window only)
 // ---------------------------------------------------------------------------
+
+/// The overlay may remember only the capture mode, never submit an entire settings object.
+#[tauri::command]
+pub fn overlay_set_capture_mode(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    mode: crate::storage::CaptureRegionMode,
+) -> Result<(), AppError> {
+    guard(&window, OVERLAY_ONLY)?;
+    let mut inner = state.lock()?;
+    let previous = inner.settings.last_capture_mode;
+    inner.settings.last_capture_mode = mode;
+    if let Err(e) = settings::persist(&inner) {
+        inner.settings.last_capture_mode = previous;
+        return Err(e);
+    }
+    Ok(())
+}
 
 /// Called by the overlay page once loaded: marks it pre-warmed and parks it (cloaked/alpha 0).
 #[tauri::command]
@@ -415,5 +430,16 @@ mod tests {
         assert!(label_allowed("main", ANY_UI) && label_allowed("overlay", ANY_UI));
         assert!(!label_allowed("devtools", ANY_UI));
         assert!(!label_allowed("", ANY_UI));
+    }
+
+    #[test]
+    fn overlay_capability_is_window_and_event_only() {
+        let cap: serde_json::Value =
+            serde_json::from_str(include_str!("../../capabilities/overlay.json")).unwrap();
+        assert_eq!(cap["windows"], serde_json::json!(["overlay"]));
+        for permission in cap["permissions"].as_array().unwrap() {
+            assert!(matches!(permission.as_str(), Some("core:window:allow-hide"
+                | "core:window:allow-show" | "core:window:allow-set-focus" | "core:event:default")));
+        }
     }
 }

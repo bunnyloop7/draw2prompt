@@ -334,6 +334,19 @@ pub fn diagnose_cli_fast(host: AgentHostId) -> FastDiagnoseReport {
     }
 }
 
+/// Recheck the actual installation before sending data to a previously diagnosed CLI.
+pub fn check_installation(host: AgentHostId, expected: Option<&crate::storage::ProviderVerificationState>) -> Result<(), AppError> {
+    let expected = expected.ok_or_else(|| AppError::new(ErrorCode::CliUnverified, "diagnosis required"))?;
+    let report = diagnose_cli_fast(host);
+    if report.connection_status != ConnectionStatus::BinaryFound
+        || report.binary_path != expected.detected_binary_path
+        || report.cli_version != expected.detected_cli_version
+    {
+        return Err(AppError::new(ErrorCode::CliUnverified, "CLI installation changed"));
+    }
+    Ok(())
+}
+
 /// Claude Code argv: print mode, stream-json in/out, zero built-in tools, no MCP servers,
 /// safe mode (no CLAUDE.md/skills/plugins/hooks), no slash commands. Prompt and image go via stdin.
 pub fn build_claude_args(model_id: &str) -> Result<Vec<String>, AppError> {

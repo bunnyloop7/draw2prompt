@@ -134,24 +134,24 @@ export const ERROR_CATALOG: Record<ErrorCode, LocalizedErrorEntry> = {
   CLIPBOARD_CONFLICT: {
     en: {
       cause:
-        "Clipboard changed while waiting for analysis, so auto-overwrite was skipped.",
+        "The clipboard changed during analysis or its state could not be checked. Your result is on hold.",
       nextAction: "Click 'Copy Result' in the result banner when ready.",
       retryMeaningful: false
     },
     zh: {
-      cause: "等待分析期间剪贴板已被其他内容更新，已停止自动覆盖。",
+      cause: "分析期间剪贴板已更改或无法确认其状态。结果已保留。",
       nextAction: "请在结果栏中点击“复制结果”按钮手动复制。",
       retryMeaningful: false
     },
     ja: {
       cause:
-        "分析待機中にクリップボードが変更されたため自動上書きを中止しました。",
+        "解析中にクリップボードが変更されたか、状態を確認できませんでした。結果は保持されています。",
       nextAction: "結果パネルの「結果をコピー」ボタンから手動でコピーしてください。",
       retryMeaningful: false
     },
     ko: {
       cause:
-        "분석을 기다리는 동안 다른 내용이 클립보드에 복사되어 자동 덮어쓰기를 중단했습니다.",
+        "분석 중 클립보드가 바뀌었거나 상태를 확인할 수 없어 결과를 보관 중입니다.",
       nextAction: "결과 창에서 '결과 복사' 버튼을 눌러 수동으로 복사하세요.",
       retryMeaningful: false
     }
@@ -557,23 +557,23 @@ export const ERROR_CATALOG: Record<ErrorCode, LocalizedErrorEntry> = {
   },
   APPROVAL_REQUIRED: {
     en: {
-      cause: "This live check may consume tokens or subscription quota, so it needs your explicit approval.",
-      nextAction: "Review the cost notice and approve it, or use the free diagnosis instead.",
+      cause: "The selected target is missing a required check or approval.",
+      nextAction: "Check support, connection and consent. Approve a live check separately after reviewing its quota usage.",
       retryMeaningful: false
     },
     zh: {
-      cause: "该实时诊断可能消耗令牌或订阅额度，需要您的明确批准。",
-      nextAction: "请查看费用提示并批准，或改用免费诊断。",
+      cause: "所选目标尚未满足验证或授权条件。",
+      nextAction: "请检查支持状态、连接和传输授权。实时诊断需在查看额度提示后单独批准。",
       retryMeaningful: false
     },
     ja: {
-      cause: "このライブ診断はトークンやサブスクリプション枠を消費する可能性があるため、明示的な承認が必要です。",
-      nextAction: "費用に関する案内を確認して承認するか、無料診断を使用してください。",
+      cause: "選択した送信先に必要な確認または承認が不足しています。",
+      nextAction: "対応状況、接続、送信への同意を確認してください。実診断には利用枠の案内を確認した上で別途承認が必要です。",
       retryMeaningful: false
     },
     ko: {
-      cause: "이 실호출 진단은 토큰이나 구독 한도를 소비할 수 있어 명시적인 승인이 필요합니다.",
-      nextAction: "비용 고지를 확인한 뒤 승인하거나 무료 진단을 사용하세요.",
+      cause: "선택한 대상에 필요한 검증이나 승인이 부족합니다.",
+      nextAction: "지원 등급, 연결 상태, 전송 동의를 확인하세요. 실호출 진단은 한도 차감 안내를 읽고 별도로 승인해야 합니다.",
       retryMeaningful: false
     }
   }
