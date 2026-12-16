@@ -8,23 +8,29 @@
 
 Draw **what to change and how** directly on a screenshot or photo, and `draw2prompt` turns your annotations into structured instructions and an annotated image ready for coding agents or AI video/image generation tools.
 
-### Sketching a Fox Diving into Snow
+### One fox, two movements
 
-**“Keep the camera fixed. Make snow powder spray up when the fox lands.”**
+**The tail flicks up as the fox dives down into the snow.**
 
-Trace the red fox with a lasso, draw an arrow from its nose to the landing spot, and add the one-line global note above.
+Trace the fox once with the lasso (#1). Draw from the tail toward the upper left (#2, `Lift tail`), then from the nose toward the landing spot at the lower right (#3, `Dive into snow`). Keep the camera fixed and ask for powder to fly up on impact.
 
-![Tracing a red fox in blue, drawing an orange motion arrow into the snow, adding a global note, and exporting the annotated PNG](docs/assets/demo-workflow.gif)
+![A lasso around the fox and two arrows showing the tail lift and the landing spot](docs/assets/demo-workflow.gif)
 
-[Full Workflow Video · 12s MP4](docs/assets/demo-workflow.mp4) · [Workspace Screenshot](docs/assets/demo-workspace.png) · [Exported Annotated PNG](docs/assets/demo-annotated-export.png)
+[Workflow · 9s MP4](docs/assets/demo-workflow.mp4) · [Workspace](docs/assets/demo-workspace.png) · [Annotated PNG](docs/assets/demo-annotated-export.png)
 
-In the browser harness’s **Video / Image Tool** profile, the arrow’s start point automatically links to the fox. Below is an excerpt of the Mode 0 output (`en` default):
+Both arrows link to #1. The notes distinguish a change in pose from a change in position. To move the fox without changing its pose, draw only the second arrow and write “Keep the pose. Move the whole fox to the arrow tip.”
+
+<details>
+<summary>Mode 0 output in the browser’s Video / Image Tool profile</summary>
 
 ```text
-- 1) [target / lasso] region: center (13.3%, 24.4%, 45.0%x32.7%) | memo: "red fox"
-- 2) [subject motion / arrow] from #1 down-right (46.72deg, 20.1% of diagonal) | memo: "dive into snow"
-[Global Note] Keep the camera fixed. Make snow powder spray up when the fox lands.
+- 1) [target / lasso] region: center (13.3%, 24.5%, 45.0%x32.7%) | memo: "Red fox"
+- 2) [subject motion / arrow] from #1 up-left (241.21deg, 15.1% of diagonal) | memo: "Lift tail"
+- 3) [subject motion / arrow] from #1 down-right (46.72deg, 20.1% of diagonal) | memo: "Dive into snow"
+[Global Note] Fixed camera. Spray powder snow on landing.
 ```
+
+</details>
 
 Photo credit: [NPS / Neal Herbert, *Hunting fox, Hayden Valley*](https://commons.wikimedia.org/wiki/File:Hunting_fox%2C_Hayden_Valley_%2832953742594%29.jpg) · [License & Terms](NOTICE)
 
@@ -81,23 +87,29 @@ For signing status, macOS Gatekeeper, and Screen Recording permission instructio
 
 在屏幕截图或照片上直接画出**要修改什么以及如何修改**，`draw2prompt` 会将其转换为可直接交给编程代理或 AI 视频/图像生成工具的结构化指令与标注图像。
 
-### 绘制跃入雪地的红狐动作
+### 一只红狐，两个动作
 
-**“保持镜头固定。狐狸落地时溅起雪花。”**
+**尾巴向上扬，红狐向右下方扑进雪里。**
 
-用套索沿红狐轮廓勾勒目标，再从鼻尖向落点画出箭头，最后在底部输入上述全局备注。
+用套索圈出红狐（#1）。从尾巴向左上方画箭头（#2，`Lift tail`），再从鼻尖向右下方的落点画箭头（#3，`Dive into snow`）。在全局备注中写明固定镜头，落地时扬起雪粉。
 
-![用蓝色套索勾勒红狐轮廓、向雪地画出橙色运动箭头、输入备注并导出标注 PNG 的演示](docs/assets/demo-workflow.gif)
+![用套索圈出红狐，分别画出尾巴上扬和身体扑入雪地的路线](docs/assets/demo-workflow.gif)
 
-[完整操作视频 · 12 秒 MP4](docs/assets/demo-workflow.mp4) · [工作区截图](docs/assets/demo-workspace.png) · [导出的标注 PNG](docs/assets/demo-annotated-export.png)
+[操作演示 · 9 秒 MP4](docs/assets/demo-workflow.mp4) · [工作区截图](docs/assets/demo-workspace.png) · [标注 PNG](docs/assets/demo-annotated-export.png)
 
-在浏览器原型的**视频·图像工具**配置中，箭头起点会自动关联到红狐目标。下方为 Mode 0 生成的部分指令示例（`zh`）：
+两支箭头都关联到 #1。备注分别说明局部动作和整体位移。如果只想调整位置，只画第二支箭头，注明“保持姿势不变，将整只红狐移至箭头所指的位置”。
+
+<details>
+<summary>浏览器版视频·图像工具的 Mode 0 输出节选（保留英文备注）</summary>
 
 ```text
-- 1) [目标区域 / 套索] 位置：中央 (13.3%, 24.4%, 45.0%×32.7%) · 备注："红狐"
-- 2) [主体移动 / 箭头] 从 #1 出发向右下（46.72°，占对角线 20.1%） · 备注："跃入雪中"
-[全局备注] 保持镜头固定。狐狸落地时溅起雪花。
+- 1) [目标区域 / 套索] 位置：中央 (13.3%, 24.5%, 45.0%×32.7%) · 备注："Red fox"
+- 2) [主体移动 / 箭头] 从 #1 出发向左上（241.21°，占对角线 15.1%） · 备注："Lift tail"
+- 3) [主体移动 / 箭头] 从 #1 出发向右下（46.72°，占对角线 20.1%） · 备注："Dive into snow"
+[全局备注] Fixed camera. Spray powder snow on landing.
 ```
+
+</details>
 
 照片来源：[NPS / Neal Herbert, *Hunting fox, Hayden Valley*](https://commons.wikimedia.org/wiki/File:Hunting_fox%2C_Hayden_Valley_%2832953742594%29.jpg) · [使用条款](NOTICE)
 
@@ -154,23 +166,29 @@ npm run dev:desktop
 
 スクリーンショットや写真の上に**何をどう変えたいか**を直接描くだけで、`draw2prompt` がコーディングエージェントや AI 動画・画像生成ツールに渡せる構造化プロンプトと注釈付き画像を生成します。
 
-### 雪原に飛び込むキツネの動きを描く
+### キツネのしっぽと着地点を別々に指定する
 
-**「カメラは固定。キツネが着地するときに雪しぶきが舞うようにしてください。」**
+**しっぽを跳ね上げながら、キツネが右下の雪に飛び込む。**
 
-アカギツネの輪郭を投げ縄で囲み、鼻先から着地点へ矢印を引いて、最後に上の全体メモを入力します。
+投げ縄でキツネを囲みます（#1）。しっぽから左上へ矢印を引き（#2、`Lift tail`）、鼻先から右下の着地点へもう一本引きます（#3、`Dive into snow`）。全体メモには、カメラを固定して着地時に雪しぶきを上げるように書きます。
 
-![アカギツネの輪郭を青でなぞり、雪原へオレンジの矢印を描いてメモを入力し PNG を保存する様子](docs/assets/demo-workflow.gif)
+![キツネを投げ縄で囲み、しっぽの動きと着地点を二本の矢印で指定する操作](docs/assets/demo-workflow.gif)
 
-[フル操作動画 · 12秒 MP4](docs/assets/demo-workflow.mp4) · [ワークスペース画面](docs/assets/demo-workspace.png) · [保存した注釈付き PNG](docs/assets/demo-annotated-export.png)
+[操作動画 · 9秒 MP4](docs/assets/demo-workflow.mp4) · [作業画面](docs/assets/demo-workspace.png) · [注釈付き PNG](docs/assets/demo-annotated-export.png)
 
-ブラウザ版の**動画・画像ツール**プロファイルでは、矢印の始点がキツネに自動リンクされます。以下は Mode 0 が出力したプロンプトの一部です（`ja`）：
+どちらの矢印も #1 にリンクされます。メモで体の一部の動きと全身の移動を区別します。位置だけを変えたいときは、二本目の矢印だけを引き、「姿勢を保ったまま、キツネ全体を矢印の先に移動」と書きます。
+
+<details>
+<summary>ブラウザ版の動画・画像ツールでの Mode 0 出力例（入力したメモは英語のままです）</summary>
 
 ```text
-- 1) [対象指定 / 投げ縄] 位置: 中央 (13.3%, 24.4%, 45.0%×32.7%) ・メモ: "アカギツネ"
-- 2) [被写体移動 / 矢印] #1から右下方向（46.72°、対角線比 20.1%）を指示 ・メモ: "雪の中へダイブ"
-[全体メモ] カメラは固定。キツネが着地するときに雪しぶきが舞うようにしてください。
+- 1) [対象指定 / 投げ縄] 位置: 中央 (13.3%, 24.5%, 45.0%×32.7%) ・メモ: "Red fox"
+- 2) [被写体移動 / 矢印] #1から左上方向（241.21°、対角線比 15.1%）を指示 ・メモ: "Lift tail"
+- 3) [被写体移動 / 矢印] #1から右下方向（46.72°、対角線比 20.1%）を指示 ・メモ: "Dive into snow"
+[全体メモ] Fixed camera. Spray powder snow on landing.
 ```
+
+</details>
 
 写真提供：[NPS / Neal Herbert, *Hunting fox, Hayden Valley*](https://commons.wikimedia.org/wiki/File:Hunting_fox%2C_Hayden_Valley_%2832953742594%29.jpg) · [利用条件](NOTICE)
 
@@ -227,23 +245,29 @@ npm run dev:desktop
 
 화면 캡처나 사진 위에 **무엇을 어떻게 바꿀지** 그리면, `draw2prompt`가 코딩 에이전트나 영상·이미지 생성 도구에 전달할 지시문과 주석 이미지를 만듭니다.
 
-### 눈밭에 뛰어드는 여우의 움직임 그리기
+### 꼬리 동작과 착지 위치를 따로 그리기
 
-**“카메라는 고정. 여우가 착지할 때 눈가루가 튀게 해 주세요.”**
+**여우가 꼬리를 치켜들며 오른쪽 아래 눈밭에 뛰어듭니다.**
 
-붉은여우의 윤곽을 라쏘로 따라 그리고 코끝에서 착지할 곳까지 화살표를 긋습니다. 마지막으로 위 문장을 메모에 적습니다.
+라쏘로 여우를 한 번만 감쌉니다(#1). 꼬리 끝에서 왼쪽 위로 화살표를 그려 `Lift tail`(#2), 코끝에서 오른쪽 아래 착지점까지 그려 `Dive into snow`(#3)라고 적습니다. 전체 메모에는 카메라를 고정하고 착지할 때 눈가루가 튀도록 요청합니다.
 
-![붉은여우의 윤곽을 파란색으로 따라 그리고 눈밭을 향해 주황색 화살표를 그린 뒤 메모를 입력하고 PNG를 저장하는 모습](docs/assets/demo-workflow.gif)
+![여우의 윤곽을 따라 그린 뒤 꼬리 동작과 착지 위치를 화살표 두 개로 지정하는 과정](docs/assets/demo-workflow.gif)
 
-[전체 작업 영상 · 12초 MP4](docs/assets/demo-workflow.mp4) · [작업 화면](docs/assets/demo-workspace.png) · [저장한 주석 PNG](docs/assets/demo-annotated-export.png)
+[작업 영상 · 9초 MP4](docs/assets/demo-workflow.mp4) · [작업 화면](docs/assets/demo-workspace.png) · [주석 PNG](docs/assets/demo-annotated-export.png)
 
-브라우저 버전의 **영상·이미지 툴** 프로파일에서 화살표의 시작점이 여우에 자동으로 연결됩니다. 아래는 Mode 0에서 만든 지시문의 일부입니다(`ko`):
+두 화살표가 모두 여우 #1에 연결됩니다. 어느 부위를 움직일지, 몸 전체를 어디로 옮길지는 메모로 구분합니다. **위치만 바꾸려면** 두 번째 화살표만 그리고 “자세는 그대로 두고 여우 전체를 화살표 끝으로 옮겨 주세요”라고 적습니다.
+
+<details>
+<summary>브라우저 버전 영상·이미지 툴의 Mode 0 출력 일부입니다. 직접 입력한 영어 메모는 그대로 유지됩니다.</summary>
 
 ```text
-- 1) [대상 지정 / 라쏘] 위치: 중앙 (13.3%, 24.4%, 45.0%×32.7%) · 메모: "붉은여우"
-- 2) [피사체 이동 / 화살표] 1번 대상에서 오른쪽 아래(46.72°, 대각선 대비 20.1%) 지시 · 메모: "눈 속으로 다이빙"
-[전체 메모] 카메라는 고정. 여우가 착지할 때 눈가루가 튀게 해 주세요.
+- 1) [대상 지정 / 라쏘] 위치: 중앙 (13.3%, 24.5%, 45.0%×32.7%) · 메모: "Red fox"
+- 2) [피사체 이동 / 화살표] 1번 대상에서 왼쪽 위(241.21°, 대각선 대비 15.1%) 지시 · 메모: "Lift tail"
+- 3) [피사체 이동 / 화살표] 1번 대상에서 오른쪽 아래(46.72°, 대각선 대비 20.1%) 지시 · 메모: "Dive into snow"
+[전체 메모] Fixed camera. Spray powder snow on landing.
 ```
+
+</details>
 
 사진 제공 [NPS / Neal Herbert, *Hunting fox, Hayden Valley*](https://commons.wikimedia.org/wiki/File:Hunting_fox%2C_Hayden_Valley_%2832953742594%29.jpg) · [이용 조건](NOTICE)
 
