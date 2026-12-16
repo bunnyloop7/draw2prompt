@@ -35,6 +35,8 @@ let handoff: string | null = null;
 let last: Record<string, unknown> | null = null;
 let finish: (value: object) => void;
 let cancelled = false;
+let generation = meta.generation;
+let lastProgress: object;
 
 async function prepare(token = meta.frame_token, state: string | null = null) {
   meta.frame_token = token;
@@ -46,13 +48,14 @@ const bridge = {
   clear: () => emit(events.overlayClear),
   handoff: () => handoff,
   take: (state: string) => { handoff = state; return emit(events.editorOpen); },
+  replayProgress: () => emit(events.analysisProgress, lastProgress),
   data: {} as Record<string, unknown>,
   ready: [] as string[],
   error: (code: string) => emit(events.captureError, { code, detail: "sensitive detail and stacktrace" }),
   finish: (conflict = false, code?: string) => {
     const text = "Observed geometry\nModel interpretation";
     if (!code) last = { age_seconds: 0, analysis_text: text, clipboard_conflict_pending: conflict };
-    finish({ session_id: meta.session_id, generation: 2, status: conflict ? "CLIPBOARD_CONFLICT" : "READY",
+    finish({ session_id: meta.session_id, generation, status: conflict ? "CLIPBOARD_CONFLICT" : "READY",
       discarded: cancelled, final_text: code ? null : text, clipboard_written: false, clipboard_conflict: conflict,
       error: code ? { code, detail: "sensitive detail and stacktrace" } : null });
   }
@@ -142,7 +145,9 @@ mockIPC(async (cmd, args) => {
     case "start_background_analysis":
       bridge.data = a;
       cancelled = false;
-      await emit(events.analysisProgress, { session_id: meta.session_id, backend: a.request.backend, stage: "running", elapsed_ms: 2200, timeout_ms: 30000 });
+      lastProgress = { session_id: meta.session_id, generation: ++generation, host: a.request.host,
+        backend: a.request.backend, stage: "running", elapsed_ms: 2200, timeout_ms: 30000, error: null };
+      await bridge.replayProgress();
       return new Promise(resolve => { finish = resolve; });
     case "cancel_analysis": cancelled = true; bridge.finish(false, "PROVIDER_CANCELLED"); return true;
     case "copy_analysis_result": return "COMPLETE";

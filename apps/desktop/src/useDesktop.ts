@@ -30,6 +30,8 @@ export function useDesktop(overlay: boolean) {
   const [last, setLast] = useState<LastResultSummaryDto | null>(null);
   const current = useRef<Frame | undefined>(undefined);
   const revision = useRef(0);
+  const analysis = useRef<{ seq: number; session: string; backend: Backend; host: AnalysisProgress["host"] } | undefined>(undefined);
+  const finishedGeneration = useRef(0);
   const pending = useRef<symbol | undefined>(undefined);
   const previous = useRef<HTMLCanvasElement | undefined>(undefined);
   const backend: SettingsV1Dto["default_enter_backend"] = settings ? activeBackend(settings, gates) : "mode0";
@@ -120,12 +122,16 @@ export function useDesktop(overlay: boolean) {
       throw { code: "APPROVAL_REQUIRED" };
     }
     const host = b === "mode2" ? prefs.mode2.active_cli : null;
+    // A handoff can submit and receive its first progress event before React
+    // commits the frame. Bind events to the request before crossing IPC.
+    const job = analysis.current = { seq, session: f.meta.session_id, backend: b, host };
     setProgress({ ...f.meta, backend: b, host, stage: "preparing", elapsed_ms: 0, timeout_ms: prefs[b].timeout_ms, error: null });
     try {
       const outcome = await api.startBackgroundAnalysis({
         capture_id: f.session.captureId, backend: b, host, geometry_json: data.geometryJson,
         mode0_text: data.mode0Text, external_text: data.externalText, png_bytes: data.pngBytes
       }, primary);
+      finishedGeneration.current = Math.max(finishedGeneration.current, outcome.generation);
       if (revision.current !== seq || outcome.session_id !== f.meta.session_id || outcome.discarded) return;
       if (outcome.error) throw outcome.error;
       if (!outcome.final_text) throw { code: "PROVIDER_FAILED" };
@@ -133,6 +139,7 @@ export function useDesktop(overlay: boolean) {
       if (outcome.clipboard_conflict) setError("CLIPBOARD_CONFLICT");
       await summaries();
     } finally {
+      if (analysis.current === job) analysis.current = undefined;
       if (revision.current === seq) setProgress(undefined);
     }
   }
@@ -237,7 +244,10 @@ export function useDesktop(overlay: boolean) {
         }),
         on(events.updateRequested, () => act(updates)),
         on<AnalysisProgress>(events.analysisProgress, value => {
-          if (value.session_id !== current.current?.meta.session_id) return;
+          const job = analysis.current;
+          if (!job || job.seq !== revision.current || value.session_id !== job.session
+            || value.backend !== job.backend || value.host !== job.host
+            || value.generation <= finishedGeneration.current) return;
           if (value.stage === "running" || value.stage === "preparing" || value.stage === "finalizing") setProgress(value);
           if (value.error) fail(value.error);
         })

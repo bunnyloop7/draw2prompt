@@ -444,6 +444,8 @@ test("overlay analysis intent closes the overlay and submits once via main", asy
   await expect(main.locator(".analysis")).toContainText("Analyzing");
   await main.evaluate(() => window.bridge.finish());
   await expect(main.locator("#analysisPreview")).toBeVisible();
+  await main.evaluate(() => window.bridge.replayProgress());
+  await expect(main.locator("#statusPill")).toContainText("Review before copying");
   expect((await calls(main)).filter(c => c === "start_background_analysis")).toHaveLength(1);
   await main.keyboard.press("Shift+Enter");
   await expect.poll(() => calls(main)).toContain("commit_mode0_copy");
