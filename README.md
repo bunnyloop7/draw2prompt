@@ -2,6 +2,15 @@
 
 [English](#english) · [中文](#中文) · [日本語](#日本語) · [한국어](#한국어)
 
+### Download
+
+| Platform | Installer | Notes |
+| --- | --- | --- |
+| **Windows (x64)** | [**draw2prompt-windows-x64-setup.exe**](https://github.com/bunnyloop7/draw2prompt/releases/latest/download/draw2prompt-windows-x64-setup.exe) | Windows 10/11 · Unsigned (*More info → Run anyway* on SmartScreen) |
+| **macOS 14.0+ (Universal)** | [**draw2prompt-macos-universal.dmg**](https://github.com/bunnyloop7/draw2prompt/releases/latest/download/draw2prompt-macos-universal.dmg) | Apple Silicon & Intel · Ad-hoc signed ([Gatekeeper guide](docs/INSTALL_AND_PERMISSIONS.md)) |
+
+[All Releases & `SHA256SUMS.txt`](https://github.com/bunnyloop7/draw2prompt/releases) · [Install & Permissions Guide](docs/INSTALL_AND_PERMISSIONS.md)
+
 ---
 
 ## English
@@ -161,7 +170,9 @@ The UI example used the text in the app preview. The other four used **Primary C
   - **Mode 1 (BYOK API / Ollama)**: OpenAI-compatible (including Ollama), Gemini, Anthropic, OpenCode Zen, and OpenCode Go adapters with OS keychain credential isolation.
   - **Mode 2 (4 Subscription CLIs Opt-in)**: Codex, Claude Code, Antigravity, OpenCode (Kiro is supported in Mode 0) — no OAuth/auth extraction, `.cmd`/`.ps1` shims blocked, enabled as default `Enter` only after free diagnosis and consent.
 
-### Quick Start (Development)
+### Quick Start (Install / Development)
+
+Download the prebuilt installer from the [Download](#download) section above or [GitHub Releases](https://github.com/bunnyloop7/draw2prompt/releases). To run from source:
 
 ```powershell
 npm ci
@@ -346,7 +357,9 @@ drawprompt-format: 1
   - **Mode 1（BYOK API / Ollama）**：支持 OpenAI 兼容接口（含 Ollama）、Gemini、Anthropic、OpenCode Zen 与 OpenCode Go，并通过系统钥匙串隔离凭据。
   - **Mode 2（4 款订阅 CLI 可选）**：Codex、Claude Code、Antigravity、OpenCode（Kiro 支持 Mode 0） — 禁止提取 OAuth/auth 令牌，拦截 `.cmd`/`.ps1` shim，通过免费诊断与同意后才可设为默认 `Enter` 后端。
 
-### 快速开始（Development）
+### 快速开始（安装 / 开发）
+
+请从顶部的 [Download](#download) 区域或 [GitHub Releases](https://github.com/bunnyloop7/draw2prompt/releases) 下载 Windows / macOS 安装包。如需从源码运行：
 
 ```powershell
 npm ci
@@ -531,7 +544,9 @@ UI 開発の例ではアプリのプレビューに表示された原文を、�
   - **Mode 1（BYOK API / Ollama）**：OpenAI 互換（Ollama 含む）・Gemini・Anthropic・OpenCode Zen・OpenCode Go アダプター＋OS キーチェーン隔離。
   - **Mode 2（サブスクリプション CLI 4種 Opt-in）**：Codex、Claude Code、Antigravity、OpenCode（Kiro は Mode 0 対応） — OAuth/auth 抽出禁止、`.cmd`/`.ps1` shim 遮断、無料診断と同意通過後にのみ標準 `Enter` として有効化可能。
 
-### クイックスタート（Development）
+### クイックスタート（インストール / 開発）
+
+上部の [Download](#download) または [GitHub Releases](https://github.com/bunnyloop7/draw2prompt/releases) から Windows / macOS インストーラーをダウンロードできます。ソースから起動する場合：
 
 ```powershell
 npm ci
@@ -716,7 +731,9 @@ UI 개발에는 앱 미리보기 원문을, 나머지 네 사례에는 **기본 
   - **Mode 1 (BYOK API / Ollama)**: OpenAI-compatible(Ollama 포함), Gemini, Anthropic, OpenCode Zen, OpenCode Go 어댑터 + OS 키체인 격리.
   - **Mode 2 (구독 CLI 4종 Opt-in)**: Codex, Claude Code, Antigravity, OpenCode (Kiro는 Mode 0 지원) — OAuth/auth 추출 금지, `.cmd`/`.ps1` shim 차단, 무료 진단·동의 통과 후 기본 `Enter` 백엔드 선택 가능.
 
-### 빠른 시작 (Development)
+### 빠른 시작 (설치 / 개발)
+
+상단 [Download](#download) 또는 [GitHub Releases](https://github.com/bunnyloop7/draw2prompt/releases)에서 Windows / macOS 설치 파일을 바로 받을 수 있습니다. 소스에서 직접 실행하려면:
 
 ```powershell
 npm ci

@@ -41,8 +41,9 @@
 ### Slice 4 — 번들 스킬 + CI + 배포 문서 (코드·CI 구성 완료 / 실계정 KPI·릴리스 승인 대기)
 - [x] `skills/drawprompt/SKILL.md`, `skills/drawprompt/INSTALL_GUIDE.md`
 - [x] `docs/INSTALL_AND_PERMISSIONS.md` (Windows 미서명 / macOS Apple Silicon `ad-hoc 서명·미공증` Gatekeeper "그래도 열기"·권한 복구 안내)
-- [x] `.github/workflows/ci.yml` (Ubuntu TS/CI 게이트 + Windows Rust + macOS Rust)
-- [x] `scripts/ci/check-repo.mjs` 통과 (`LICENSE`, `NOTICE`, JSON Schema, `SKILL.md`, 비밀값 스캔, 개인 경로 스캔, Markdown 링크)
+- [x] `.github/workflows/ci.yml` (Ubuntu TS/CI 게이트 + Windows Rust + macOS Rust) 및 `.github/workflows/release.yml` (Windows NSIS `.exe` + macOS Universal `.dmg` + `SHA256SUMS.txt` 자동 릴리스·드라이런 빌드)
+- [x] `README.md` 최상단 Windows/macOS 설치 파일 다운로드 표 및 4언어 설치 안내
+- [x] `scripts/ci/check-repo.mjs` 통과 (`LICENSE`, `NOTICE`, JSON Schema, `SKILL.md`, 비밀값 스캔, 개인 경로 스캔, Markdown 링크, 릴리스 워크플로·README 다운로드 링크 일치)
 - [ ] (실사용 검증) 5종 에이전트 실수신 및 20건 KPI 비교 측정
 - [ ] (사용자 승인 후) `main` 브랜치 통합 및 GitHub v1.0 릴리스 아티팩트 게시
 

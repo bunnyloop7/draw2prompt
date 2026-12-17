@@ -143,10 +143,22 @@ if (fs.existsSync(tauriConfPath)) {
   }
 }
 
+// 6. Release workflow & README installer filename alignment
+const releaseWorkflowPath = path.join(ROOT, ".github/workflows/release.yml");
+check(fs.existsSync(releaseWorkflowPath), "Missing .github/workflows/release.yml");
+if (fs.existsSync(releaseWorkflowPath)) {
+  const wf = fs.readFileSync(releaseWorkflowPath, "utf8");
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+  for (const asset of ["draw2prompt-windows-x64-setup.exe", "draw2prompt-macos-universal.dmg"]) {
+    check(wf.includes(asset), `release.yml missing stable asset name: ${asset}`);
+    check(readme.includes(asset), `README.md missing installer download link for: ${asset}`);
+  }
+}
+
 if (failures.length > 0) {
   console.error("CI repository checks FAILED:");
   for (const f of failures) console.error(`  - ${f}`);
   process.exit(1);
 }
 
-console.log("CI repository checks PASSED (LICENSE, NOTICE, schema, secrets, personal paths, markdown links, bundle/icons).");
+console.log("CI repository checks PASSED (LICENSE, NOTICE, schema, secrets, personal paths, markdown links, bundle/icons, release workflow).");
