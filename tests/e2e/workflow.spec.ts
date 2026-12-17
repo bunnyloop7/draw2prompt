@@ -1,4 +1,4 @@
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 
 declare global {
   interface Window { bridge: any }
@@ -306,26 +306,127 @@ test("Mode 1 · sequential approval, real canvas export, gate, conflict review a
   await expect.poll(() => calls(page)).toContain("copy_analysis_result");
 });
 
-test("Mode 2 · five hosts, Unsupported gate and explicit Experimental analysis", async ({ page }, info) => {
+async function saveKey(page: Page) {
+  const field = page.locator("#providerKey");
+  const key = "placeholder-for-mock-only";
+  await expect(page.locator(".key-title small")).toHaveText("No saved key");
+  await field.fill(key);
+  await button(page, "Save to Keychain").click();
+  await expect(field).toHaveValue("");
+  await expect(page.locator(".key-title small")).toHaveText("Key saved");
+  expect(await page.evaluate(() => JSON.stringify(window.bridge))).not.toContain(key);
+  await expect(page.locator("body")).not.toContainText(key);
+}
+
+async function deleteKey(page: Page) {
+  await button(page, "Delete saved key").click();
+  await expect(page.locator(".key-title small")).toHaveText("Key saved");
+  await button(page, "Delete saved key ?").click();
+  await expect(page.locator(".key-title small")).toHaveText("No saved key");
+}
+
+test("Mode 1 · six preset targets, first-use credentials, catalog tiers and manual IDs", async ({page}, info) => {
+  await start(page);
+  await settingsPage(page, "Mode 1 · API");
+  const preset = page.locator("[name=preset]"), picker = page.locator("[name=model]");
+  const model = page.locator("[name=model_id]");
+  await expect(preset.locator("option")).toHaveText(["Ollama (local)", "OpenAI", "Google Gemini",
+    "Anthropic", "OpenCode Zen", "OpenCode Go"]);
+  for (const [id, kind, url, value] of [
+    ["ollama", "openai_compatible", "http://127.0.0.1:11434/v1/chat/completions", "ollama-demo"],
+    ["openai", "openai_compatible", "https://api.openai.com/v1/chat/completions", "openai-demo"],
+    ["gemini", "gemini", "https://generativelanguage.googleapis.com/v1beta", "gemini-demo"],
+    ["anthropic", "anthropic", "https://api.anthropic.com/v1/messages", "anthropic-demo"],
+    ["opencode", "opencode", "https://opencode.ai/zen/v1/chat/completions", "opencode/vision"],
+    ["opencode_go", "opencode_go", "https://opencode.ai/zen/go/v1/chat/completions", "opencode-go/vision"]
+  ]) {
+    await preset.selectOption(id);
+    await expect(page.locator("[name=endpoint_url]")).toHaveValue(url);
+    await expect(page.locator("fieldset input[type=checkbox]")).toBeChecked({ checked: id === "ollama" });
+    await expect(picker).toBeDisabled();
+    if (id !== "ollama") {
+      await expect(model).toHaveValue("");
+      await expect(button(page, "Save")).toBeDisabled();
+      if (id === "gemini") {
+        await button(page, "Load models").click();
+        await expect(page.getByRole("alert")).toContainText("MISSING_CREDENTIAL");
+      }
+      await saveKey(page);
+      expect(await page.evaluate(() => window.bridge.settings.mode1.endpoint_url)).not.toEqual(url);
+    }
+    await button(page, "Load models").click();
+    await expect(picker).toBeEnabled();
+    if (id === "opencode" || id === "opencode_go") {
+      const zen = id === "opencode";
+      await expect(picker.locator("option").nth(1)).toContainText((zen ? "zen" : "go") + " · Image input");
+      await expect(picker.locator("option").nth(2)).toContainText(zen ? "zen_free · No image input" : "go_free · Image support unknown");
+      await model.fill(zen ? "opencode-go/wrong" : "opencode/wrong");
+      await expect(button(page, "Save")).toBeDisabled();
+    }
+    await picker.selectOption(value);
+    await expect(model).toHaveValue(value);
+    await button(page, "Save").click();
+    expect(await page.evaluate(() => window.bridge.settings.mode1)).toMatchObject({
+      provider_kind: kind, endpoint_url: url, is_local_server: id === "ollama", model_id: value
+    });
+    if (id === "opencode_go") await capture(page, info, "go-api");
+  }
+  await model.fill("direct-input");
+  await expect(picker).toHaveValue("");
+  await button(page, "Save").click();
+  expect(await page.evaluate(() => window.bridge.settings.mode1.model_id)).toBe("direct-input");
+  await deleteKey(page);
+  await preset.selectOption("opencode");
+  await expect(page.locator(".key-title small")).toHaveText("Key saved");
+  await preset.selectOption("opencode_go");
+  await expect(page.locator(".key-title small")).toHaveText("No saved key");
+  expect(await calls(page)).not.toContain("run_doctor_live");
+});
+
+test("Mode 1 · free check and consent allow manual only, doctor unlocks Enter, key changes revoke it", async ({page}) => {
+  await start(page, "&mode=fullscreen");
+  await button(page, "Screen Capture").click();
+  await settingsPage(page, "Mode 1 · API");
+  await button(page, "Free diagnosis").click();
+  await consent(page);
+  await expect(page.getByRole("button", { name: /Run once/ })).toBeEnabled();
+  await button(page, "Settings").click();
+  await expect(page.locator(".default-gates")).toContainText("approved live doctor");
+  await assertBlocked(page, "mode1");
+  await button(page, "Mode 1 · API").click();
+  await button(page, "Review live doctor").click();
+  await button(page, "Approve one live call").click();
+  await button(page, "Settings").click();
+  await page.locator("[name=default_enter_backend]").selectOption("mode1");
+  await button(page, "Mode 1 · API").click();
+  await saveKey(page);
+  await expect(page.locator(".gates")).toContainText("Unchecked");
+  await expect(page.locator("#statusPill")).toContainText("OFF");
+  await button(page, "Settings").click();
+  await assertBlocked(page, "mode1");
+});
+
+test("Mode 2 · five Experimental adapters, optional live doctor and explicit manual analysis", async ({ page }, info) => {
   await start(page, "&mode=fullscreen");
   await button(page,"Open Clipboard").click();
   await settingsPage(page,"Mode 2 · CLI");
   const cli = page.locator("[name=active_cli]");
   await expect(cli.locator("option")).toHaveCount(5);
-  for (const id of ["codex","antigravity","opencode","kiro"]) {
+  for (const id of ["codex","antigravity","opencode","kiro","claude_code"]) {
     await cli.selectOption(id);
-    await expect(page.locator(".gates")).toContainText("Unsupported");
+    await expect(page.locator(".gates")).toContainText("Experimental");
+    await expect(page.locator(".settings")).not.toContainText(/Unsupported|manual only/i);
     await expect(button(page,"Review live doctor")).toBeDisabled();
-    await expect(button(page,"Preview transfer")).toBeDisabled();
   }
-  await cli.selectOption("claude_code");
+  await button(page,"Load models").click();
+  await expect(page.locator(".picker small")).toContainText("Fallback");
   await page.locator("[name=model_id]").fill("demo-2");
   await button(page,"Save").click();
   await doctor(page, true);
   await consent(page);
   await capture(page, info, "cli");
   await button(page,"Settings").click();
-  await assertBlocked(page, "mode2");
+  await expect(page.locator("[name=default_enter_backend] option[value=mode2]")).toBeEnabled();
   await button(page,"Mode 2 · CLI").click();
   await button(page,"Preview transfer").click();
   await page.getByRole("button",{ name:/Run once/ }).click();
@@ -337,6 +438,240 @@ test("Mode 2 · five hosts, Unsupported gate and explicit Experimental analysis"
   expect(await calls(page)).not.toContain("copy_analysis_result");
   await button(page,"Copy with Mode 0").click();
   await expect.poll(() => calls(page)).toContain("commit_mode0_copy");
+});
+
+for (const [host, name] of Object.entries({
+  codex: "Codex", claude_code: "Claude Code", antigravity: "Antigravity", opencode: "OpenCode", kiro: "Kiro"
+})) {
+  test("Mode 2 · " + name + " key, free preflight, consent, default Enter and invalidation", async ({page}, info) => {
+    await start(page, "&mode=fullscreen");
+    await button(page, "Screen Capture").click();
+    await settingsPage(page, "Mode 2 · CLI");
+    const cli = page.locator("[name=active_cli]"), picker = page.locator("[name=model]");
+    const choose = page.locator("[name=default_enter_backend]");
+    const alternate = host === "kiro" ? "codex" : "kiro";
+    await cli.selectOption(host);
+    await expect(cli.locator("option:checked")).toContainText(name);
+    await saveKey(page);
+    await page.locator("#providerKey").fill("unsaved-placeholder");
+    await cli.selectOption(alternate);
+    await expect(page.locator("#providerKey")).toHaveValue("");
+    await expect(page.locator(".key-title small")).toHaveText("No saved key");
+    await cli.selectOption(host);
+    await expect(page.locator(".key-title small")).toHaveText("Key saved");
+    await button(page, "Load models").click();
+    await expect(picker).toBeEnabled();
+    if (host === "opencode") {
+      const plan = page.locator("[name=plan]");
+      await expect(picker.locator("optgroup")).toHaveCount(2);
+      await plan.selectOption("zen");
+      await expect(picker.locator("optgroup")).toHaveAttribute("label", "OpenCode Zen");
+      await expect(picker.locator("optgroup option")).toHaveText(["Zen Vision · zen · Image input", "Zen Text · zen_free · No image input"]);
+      await picker.selectOption("opencode/vision");
+      await expect(page.locator("[name=model_id]")).toHaveValue("opencode/vision");
+      await plan.selectOption("go");
+      await expect(picker.locator("optgroup")).toHaveAttribute("label", "OpenCode Go");
+      await expect(picker.locator("optgroup option")).toHaveText(["Go Vision · go · Image input", "Go Demo · go_free · Image support unknown"]);
+      await expect(page.locator("[name=model_id]")).toHaveValue("opencode/vision");
+    }
+    const id = host === "opencode" ? "opencode-go/vision" : host + "-demo";
+    await picker.selectOption(id);
+    await expect(page.locator("[name=model_id]")).toHaveValue(id);
+    await button(page, "Save").click();
+    expect(await page.evaluate(() => window.bridge.settings.mode2)).toMatchObject({ active_cli: host, model_id: id });
+    await expect(button(page, "Review live doctor")).toBeDisabled();
+    await button(page, "Free diagnosis").click();
+    await expect(page.locator(".gates")).toContainText("Preflight passed");
+    if (host === "opencode") await capture(page, info, "go-cli");
+    await button(page, "Settings").click();
+    await expect(page.locator(".default-gates")).toContainText("Preview and allow");
+    await assertBlocked(page, "mode2");
+    await button(page, "Mode 2 · CLI").click();
+    await consent(page);
+    await button(page, "Settings").click();
+    await expect(choose.locator("option[value=mode2]")).toBeEnabled();
+    await choose.selectOption("mode2");
+    await expect(page.locator("#statusPill")).toContainText(id);
+    if (host === "opencode") await capture(page, info, "default-enter");
+    await button(page, "Editor").click();
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".analysis")).toContainText("Analyzing");
+    expect(await page.evaluate(() => window.bridge.data)).toMatchObject({
+      defaultEnter: true, request: { backend: "mode2", host }
+    });
+    await page.evaluate(() => window.bridge.finish());
+    await expect(page.locator("#analysisPreview")).toBeVisible();
+    await page.locator(".analysis").getByRole("button", { name: "Editor" }).click();
+    await settingsPage(page, "Mode 2 · CLI");
+    await deleteKey(page);
+    await expect(page.locator(".gates")).toContainText("Unchecked");
+    await expect(button(page, "Revoke consent")).toHaveCount(0);
+    await button(page, "Settings").click();
+    await assertBlocked(page, "mode2");
+    const c = await calls(page);
+    expect(c).toEqual(expect.arrayContaining(["has_mode2_api_key", "save_mode2_api_key", "clear_mode2_api_key", "list_mode2_models"]));
+    expect(c).not.toContain("request_doctor_approval");
+    expect(c).not.toContain("run_doctor_live");
+  });
+}
+
+test("Mode 2 · CLI login, empty catalog, default model and consent withdrawal", async ({page}) => {
+  await start(page, "&mode=fullscreen&empty");
+  await button(page, "Open Clipboard").click();
+  await settingsPage(page, "Mode 2 · CLI");
+  await page.locator("[name=active_cli]").selectOption("kiro");
+  await button(page, "Load models").click();
+  await expect(page.locator(".picker")).toContainText("No models found");
+  await expect(page.locator("[name=model_id]")).toHaveValue("");
+  await button(page, "Save").click();
+  await button(page, "Free diagnosis").click();
+  await consent(page);
+  await button(page, "Settings").click();
+  await page.locator("[name=default_enter_backend]").selectOption("mode2");
+  await expect(page.locator("#statusPill")).toContainText("CLI default");
+  await button(page, "Mode 2 · CLI").click();
+  await button(page, "Revoke consent").click();
+  await button(page, "Settings").click();
+  await assertBlocked(page, "mode2");
+  expect(await calls(page)).not.toContain("save_mode2_api_key");
+});
+
+test("Mode 2 · failed isolation check leaves the installed CLI locked", async ({page}) => {
+  await start(page, "&missingFlags&backend=mode2&verified");
+  await settingsPage(page, "Mode 2 · CLI");
+  await button(page, "Free diagnosis").click();
+  await expect(page.locator(".gates")).toContainText("Failed");
+  await expect(page.getByRole("status")).toContainText("isolation flags");
+  await expect(page.locator("#statusPill")).toContainText("OFF");
+  await expect(button(page, "Review live doctor")).toBeDisabled();
+  await button(page, "Settings").click();
+  await assertBlocked(page, "mode2");
+});
+
+test("Mode 2 · a stale approval flag cannot bypass any individual gate", async ({page}) => {
+  for (const override of [{ adapter_support: "unsupported" }, { connection_status: "failed" },
+    { consent_valid: false }, { fingerprint_valid: false }, { can_run_manually: false }, { eligible_default_enter: false }]) {
+    await start(page, "&mode=fullscreen&backend=mode2&verified");
+    await expect(page.locator("#statusPill")).toContainText("demo");
+    await page.evaluate(patch => Object.assign(window.bridge.gates.find((g: any) => g.host === "claude_code"), patch), override);
+    await button(page, "Screen Capture").click();
+    await expect(stage(page)).toBeVisible();
+    await expect(page.locator("#statusPill")).toContainText("OFF");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => calls(page)).toContain("commit_mode0_copy");
+    expect(await calls(page)).not.toContain("start_background_analysis");
+  }
+});
+
+async function coverage(page: Page) {
+  const missing = await page.locator("button,select,input:not([hidden]),summary,canvas").evaluateAll(nodes =>
+    nodes.filter(n => !n.getAttribute("data-tip")?.trim()).map(n => n.outerHTML.slice(0, 100)));
+  expect(missing).toEqual([]);
+}
+
+async function tip(page: Page, locator: Locator, contains: string, key?: string, focus = false) {
+  if (focus) {
+    await page.mouse.move(1, 1);
+    await locator.focus();
+  } else await locator.hover();
+  const tooltip = page.getByRole("tooltip");
+  await expect(tooltip).toBeVisible();
+  await expect(tooltip).toContainText(contains);
+  await expect(locator).toHaveAttribute("aria-describedby", "controlHelp");
+  if (key) await expect(tooltip.locator("kbd")).toContainText(key);
+  await expect(tooltip).toHaveCSS("pointer-events", "none");
+  await expect(tooltip).toBeInViewport({ ratio: 1 });
+}
+
+test("help · localized hover, keyboard focus, disabled tools and viewport edges", async ({page}, info) => {
+  await start(page, "&mode=fullscreen");
+  await coverage(page);
+  await tip(page, button(page, "Settings"), "change output");
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#topbarLangSelect")).toBeFocused();
+  await expect(page.getByRole("tooltip")).toContainText("Memos stay as written");
+  await page.mouse.move(1, 1);
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("tooltip")).toContainText("change output");
+  await tip(page, button(page, "Screen Capture"), "monitor", "Control+Shift+Alt+D");
+  await button(page, "Screen Capture").click();
+  await coverage(page);
+  await tip(page, page.locator("#undoBtn"), "Undo the last edit", "Ctrl/Cmd+Z");
+  await tip(page, page.locator("[data-semantic=unspecified]"), "next shape", "0");
+  await tip(page, page.locator("#copySecondaryBtn"), "without sending", "Shift+Enter", true);
+  await page.setViewportSize({ width: 720, height: 620 });
+  for (const [lang, redact, local] of [["zh","拖动矩形","本地复制"], ["ja","ドラッグで囲む","外部送信せず"],
+    ["ko","사각형으로 드래그","외부 전송 없이"], ["en","Drag a rectangle","without sending"]]) {
+    await page.locator("#topbarLangSelect").selectOption(lang);
+    await expect(page.locator("html")).toHaveAttribute("lang", lang);
+    await tip(page, page.locator("#redactBtn"), redact, "R");
+    await tip(page, page.locator("#copyPrimaryBtn"), local, "Enter");
+    if (lang === "ko") await capture(page, info, "tooltip-bottom-ko");
+  }
+  await page.mouse.move(0, 0);
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await page.setViewportSize({ width: 1180, height: 780 });
+  await draw(page, [35,60], [230,130]);
+  await coverage(page);
+  await tip(page, page.locator("[data-kind=lasso]"), "without redrawing", "Tab");
+  await tip(page, page.locator("[data-link=from]"), "start");
+  await tip(page, button(page, "Memo"), "double-click", "M");
+  await button(page, "Memo").click();
+  await coverage(page);
+  await page.locator("#shapeMemo").press("Escape");
+  await settingsPage(page, "Shortcuts");
+  await coverage(page);
+  await page.locator("input[name=toggle_redact_tool]").fill("KeyB");
+  await button(page, "Save").click();
+  await button(page, "Settings").click();
+  await coverage(page);
+  await tip(page, page.locator("#skillToggle"), "drawprompt", undefined, true);
+  await tip(page, page.locator("[name=default_enter_backend]"), "offline copy", "Enter");
+  await button(page, "Mode 1 · API").click();
+  await coverage(page);
+  await tip(page, page.locator("[name=preset]"), "URL");
+  await tip(page, button(page, "Load models"), "without generating");
+  await tip(page, button(page, "Review live doctor"), "separate approval");
+  await button(page, "Mode 2 · CLI").click();
+  await coverage(page);
+  await tip(page, page.locator("#providerKey"), "never displayed", undefined, true);
+  await button(page, "Editor").click();
+  await tip(page, page.locator("#redactBtn"), "Drag a rectangle", "B");
+  expect(await calls(page)).not.toContain("run_doctor_live");
+});
+
+test("help · Enter on a focused disclosure toggles the preview without sending the capture", async ({page}) => {
+  await start(page, "&mode=fullscreen&backend=mode2&verified");
+  await button(page, "Screen Capture").click();
+  await expect(page.locator("#statusPill")).toContainText("Analyze");
+  const summary = page.locator("details:has(#jsonPreview) summary");
+  await tip(page, summary, "Expand", undefined, true);
+  await summary.press("Enter");
+  await expect(page.locator("#jsonPreview")).toBeVisible();
+  expect(await calls(page)).not.toContain("start_background_analysis");
+  expect(await calls(page)).not.toContain("commit_mode0_copy");
+});
+
+test("help · overlay and harness use shared tips and clean up on handoff", async ({page}, info) => {
+  await start(page, "&overlay&mode=fullscreen");
+  await page.evaluate(() => window.bridge.prepare());
+  await expect(stage(page)).toBeVisible();
+  await coverage(page);
+  await tip(page, page.locator("#captureModeSelect"), "visible window");
+  await tip(page, page.locator(".tools button").last(), "clipboard unchanged", "Escape");
+  await capture(page, info, "overlay-help");
+  await tip(page, page.locator(".tools button").filter({hasText: "Editor"}), "detailed editor", "E");
+  await page.keyboard.press("e");
+  await expect(stage(page)).toHaveCount(0);
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  expect((await calls(page)).filter(c => /api_key|models|presets|doctor/.test(c))).toEqual([]);
+  await page.goto(harness);
+  await coverage(page);
+  await tip(page, page.locator("#demoBtn"), "fresh sample");
+  await page.locator("#captureModeSelect").selectOption("fullscreen");
+  await tip(page, page.locator("#downloadPngBtn"), "PNG");
+  await tip(page, page.locator("#recropBtn"), "replace the current crop", undefined, true);
+  await capture(page, info, "harness-help");
 });
 
 test("analysis · cancellation and timeout preserve work, Shift+Enter copies Mode 0", async ({ page }) => {

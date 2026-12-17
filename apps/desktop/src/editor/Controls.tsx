@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { LANGUAGE_OPTIONS, resolveInternalShortcuts, type CaptureRegionMode, type OutputLanguage } from "@draw2prompt/core";
 import type { DefaultEnterBackend } from "../tauriApi";
 import { hosts, type ChangePrefs, type Preferences } from "./model";
@@ -37,8 +38,21 @@ export function Brand() {
       strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"/></svg>draw2prompt</strong>;
 }
 
+export function FileButton({ label, tip, open }: { label: string; tip: string; open: (file: File) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  return <>
+    <button data-tip={tip} onClick={() => input.current?.click()}><Icon name="file"/>{label}</button>
+    <input ref={input} type="file" id="fileInput" accept="image/png,image/jpeg,image/webp,image/bmp" hidden
+      onChange={e => {
+        const file = e.target.files?.[0];
+        e.target.value = "";
+        if (file) open(file);
+      }}/>
+  </>;
+}
+
 export function Language({ lang, change }: { lang: OutputLanguage; change: ChangePrefs }) {
-  return <select aria-label={messages(lang).languageLabel} id="topbarLangSelect" value={lang}
+  return <select data-tip={messages(lang).tip.language} aria-label={messages(lang).languageLabel} id="topbarLangSelect" value={lang}
     onChange={e => change({ output_language: e.target.value as OutputLanguage })}>
     {LANGUAGE_OPTIONS.map(o => <option key={o.code} value={o.code}>{o.nativeLabel}</option>)}
   </select>;
@@ -48,7 +62,7 @@ export function CaptureMode({ prefs: p, select, browser }: {
   prefs: Preferences; select: (mode: CaptureRegionMode) => void; browser?: boolean
 }) {
   const t = messages(p.output_language);
-  return <select id="captureModeSelect" aria-label={t.captureModeTitle} title={t.captureModeTitle} value={p.last_capture_mode}
+  return <select id="captureModeSelect" aria-label={t.captureModeTitle} data-tip={browser ? t.tip.browserMode : t.tip.mode} value={p.last_capture_mode}
     onChange={e => {
       select(e.target.value as CaptureRegionMode);
       e.currentTarget.blur();
@@ -74,7 +88,7 @@ export function Profile({ prefs: p, change }: { prefs: Preferences; change?: Cha
   const t = messages(p.output_language);
   const profiles = { local_cli_agent: t.profileLocalCli, gui_web_vlm: t.profileGuiWeb, video_image_tool: t.profileVideoImage };
   if (!change) return <b>{profiles[p.active_profile]}</b>;
-  return <select id="profileSelect" aria-label={t.profileLabel} value={p.active_profile}
+  return <select data-tip={t.tip.profile} id="profileSelect" aria-label={t.profileLabel} value={p.active_profile}
     onChange={e => change({ active_profile: e.target.value as Preferences["active_profile"] })}>
     {Object.entries(profiles).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
   </select>;
@@ -99,21 +113,21 @@ export function OutputOptions({ prefs: p, change }: { prefs: Preferences; change
   const t = messages(p.output_language);
   const host = p.active_host;
   return <div className="fields">
-    <label>{t.hostLabel}<select id="hostSelect" value={host}
+    <label>{t.hostLabel}<select data-tip={t.tip.host} id="hostSelect" value={host}
       onChange={e => change({ active_host: e.target.value as Preferences["active_host"] })}>
       {Object.entries(hosts).map(([id, name]) => <option value={id} key={id}>{name}</option>)}
     </select></label>
-    <label>{t.policy}<select value={p.execution_policy}
+    <label>{t.policy}<select data-tip={t.tip.policy} value={p.execution_policy}
       onChange={e => change({ execution_policy: e.target.value as Preferences["execution_policy"] })}>
       <option value="confirm_first">{t.confirm}</option><option value="fast_proceed">{t.fast}</option>
     </select></label>
     <small>{t.policyHint}</small>
-    <label><input type="checkbox" id="skillToggle" checked={!!p.skill_installed_by_host[host]}
+    <label><input type="checkbox" data-tip={t.tip.skill} id="skillToggle" checked={!!p.skill_installed_by_host[host]}
       onChange={e => change({ skill_installed_by_host: { ...p.skill_installed_by_host, [host]: e.target.checked } })}/>
       {t.skillInstalledLabel} · {hosts[host]}</label>
-    <label><input type="checkbox" id="memoLabelToggle" checked={p.render_memo_labels_on_image}
+    <label><input type="checkbox" data-tip={t.tip.memoLabels} id="memoLabelToggle" checked={p.render_memo_labels_on_image}
       onChange={e => change({ render_memo_labels_on_image: e.target.checked })}/>{t.renderMemoLabelsLabel}</label>
-    <label><input type="checkbox" id="wslToggle" checked={p.wsl_path_conversion}
+    <label><input type="checkbox" data-tip={t.tip.wsl} id="wslToggle" checked={p.wsl_path_conversion}
       onChange={e => change({ wsl_path_conversion: e.target.checked })}/>{t.wslPathLabel}</label>
   </div>;
 }

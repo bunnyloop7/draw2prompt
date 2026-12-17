@@ -4,6 +4,7 @@ import {
   type CropPx, type RawPoint
 } from "@draw2prompt/core";
 import { crop, hitTest, rectBetween, snapSource, windowAt, type Frame, type Preferences } from "./model";
+import { keyLabel } from "./Controls";
 import { messages } from "./messages";
 
 interface Props {
@@ -158,6 +159,9 @@ export function Stage({ frame: f, prefs: p, update, link, select, edit, ready, n
 
   return <div className="stage">
     <canvas id="stageCanvas" ref={canvas} tabIndex={0} aria-label={t.editorTab}
+      data-tip={link ? t.pick : f.selecting ? windowMode ? t.windowHint : t.tip.region
+        : s.activeTool === "redact" ? t.tip.redact : t.tip.draw}
+      data-keys={f.selecting ? keyLabel(p, "confirm_copy_primary") : undefined}
       onPointerDown={e => {
         if (pointer.current !== null || e.button !== 0) return;
         e.currentTarget.focus({ preventScroll: true });
@@ -175,6 +179,6 @@ export function Stage({ frame: f, prefs: p, update, link, select, edit, ready, n
       onPointerCancel={reset} onLostPointerCapture={e => { if (pointer.current === e.pointerId) reset(); }}
       onPointerUp={finish}
       onDoubleClick={() => { if (!f.selecting && !link && s.selectedShapeId) edit(s.selectedShapeId); }}/>
-    {(link || f.selecting) && <div className="hint" id="cropHint">{link ? t.pick : windowMode ? t.windowHint : t.cropHint}</div>}
+    {(link || f.selecting) && <div className="hint" id="cropHint">{link ? t.pick : windowMode ? t.windowHint : t.cropHint.replace("Enter", keyLabel(p, "confirm_copy_primary"))}</div>}
   </div>;
 }

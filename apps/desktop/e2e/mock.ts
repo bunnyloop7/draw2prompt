@@ -1,7 +1,8 @@
 // Vite test entry. No mock code or test switch in the packaged app.
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
-import { TAURI_EVENTS as events } from "../src/tauriApi";
+import { TAURI_EVENTS as events, type BackendGateStatus, type Mode1ConfigInput,
+  type Mode1ProviderPreset, type ModelListEntry, type ModelListResult } from "../src/tauriApi";
 
 const params = new URLSearchParams(location.search);
 const overlay = params.has("overlay");
@@ -16,19 +17,71 @@ const settings = {
   internal_shortcuts: {}, global_shortcut: "Control+Shift+Alt+D", skill_installed_by_host: {},
   render_memo_labels_on_image: true, wsl_path_conversion: false, edge_snap_strength_pct: 50, launch_on_startup: false,
   default_enter_backend: params.get("backend") ?? "mode0",
-  mode1: { provider_kind: "openai_compatible", endpoint_url: "http://127.0.0.1:11434/v1/chat/completions",
+  mode1: { provider_kind: "openai_compatible" as const, endpoint_url: "http://127.0.0.1:11434/v1/chat/completions",
     model_id: "vision", is_local_server: true, timeout_ms: 30000, verification: {} },
   mode2: { active_cli: "claude_code", model_id: "demo", timeout_ms: 45000, cli_states: {} }
 };
-const gates = [null, "codex", "claude_code", "antigravity", "opencode", "kiro"].map(host => {
+const presets: Mode1ProviderPreset[] = [
+  { id: "ollama", label: "Ollama (local)", provider_kind: "openai_compatible", is_local_server: true, requires_api_key: false,
+    endpoint_url: "http://127.0.0.1:11434/v1/chat/completions", model_prefix: "" },
+  { id: "openai", label: "OpenAI", provider_kind: "openai_compatible", is_local_server: false, requires_api_key: true,
+    endpoint_url: "https://api.openai.com/v1/chat/completions", model_prefix: "" },
+  { id: "gemini", label: "Google Gemini", provider_kind: "gemini", is_local_server: false, requires_api_key: true,
+    endpoint_url: "https://generativelanguage.googleapis.com/v1beta", model_prefix: "" },
+  { id: "anthropic", label: "Anthropic", provider_kind: "anthropic", is_local_server: false, requires_api_key: true,
+    endpoint_url: "https://api.anthropic.com/v1/messages", model_prefix: "" },
+  { id: "opencode", label: "OpenCode Zen", provider_kind: "opencode", is_local_server: false, requires_api_key: true,
+    endpoint_url: "https://opencode.ai/zen/v1/chat/completions", model_prefix: "opencode/" },
+  { id: "opencode_go", label: "OpenCode Go", provider_kind: "opencode_go", is_local_server: false, requires_api_key: true,
+    endpoint_url: "https://opencode.ai/zen/go/v1/chat/completions", model_prefix: "opencode-go/" }
+];
+
+const gates: BackendGateStatus[] = ([null, "codex", "claude_code", "antigravity", "opencode", "kiro"] as const).map(host => {
   const verified = params.has("verified") && (!host || host === "claude_code");
   return {
-    backend: host ? "mode2" : "mode1", host,
-    adapter_support: !host ? "supported" : host === "claude_code" ? "experimental" : "unsupported",
+    backend: host ? "mode2" : "mode1", host, adapter_support: host ? "experimental" : "supported",
     connection_status: verified ? "verified" : "unchecked", fingerprint_valid: verified,
-    consent_valid: verified, can_run_manually: verified, eligible_default_enter: verified && !host
+    consent_valid: verified, can_run_manually: verified, eligible_default_enter: verified, reasons: []
   };
 });
+
+function gate(host: string | null = null) {
+  const g = gates.find(item => item.host === host);
+  if (!g) throw { code: "CLI_UNSUPPORTED" };
+  return g;
+}
+function evaluate(g: BackendGateStatus) {
+  const verified = g.connection_status === "verified" && g.fingerprint_valid;
+  g.can_run_manually = g.adapter_support !== "unsupported" && g.consent_valid &&
+    (verified || g.connection_status === "binary_found");
+  g.eligible_default_enter = g.can_run_manually && (!!g.host || (verified && g.adapter_support === "supported"));
+}
+function reset(g: BackendGateStatus) {
+  g.connection_status = "unchecked";
+  g.consent_valid = g.fingerprint_valid = false;
+  evaluate(g);
+  if (settings.default_enter_backend === g.backend && (!g.host || settings.mode2.active_cli === g.host)) {
+    settings.default_enter_backend = "mode0";
+  }
+}
+function account(config: Pick<Mode1ConfigInput, "provider_kind" | "endpoint_url">) {
+  return config.provider_kind + ":" + config.endpoint_url;
+}
+const keys = new Set<string>(); // Presence only. Never retain the value in bridge data or settings.
+let approval: { host: string | null; nonce: string } | undefined;
+const catalogs: ModelListEntry[] = [
+  { id: "opencode/vision", name: "Zen Vision", tier: "zen", supports_image: true },
+  { id: "opencode/text-free", name: "Zen Text", tier: "zen_free", supports_image: false },
+  { id: "opencode-go/vision", name: "Go Vision", tier: "go", supports_image: true },
+  { id: "opencode-go/demo-free", name: "Go Demo", tier: "go_free", supports_image: null }
+];
+function listModels(id: string, source: ModelListResult["source"]): ModelListResult {
+  const models = id === "opencode-cli" ? catalogs : id === "opencode" || id === "opencode_go"
+    ? catalogs.filter(m => m.id.startsWith(id === "opencode" ? "opencode/" : "opencode-go/"))
+    : [{ id: source === "fallback" ? "sonnet" : id + "-demo", name: "Demo", tier: id === "ollama" ? "local" : null,
+        supports_image: null }];
+  return { models, source, notes: [] };
+}
 const calls: string[] = [];
 let recent: string | null = null;
 let handoff: string | null = null;
@@ -66,9 +119,15 @@ mockIPC(async (cmd, args) => {
   const a = args as Record<string, any>;
   calls.push(cmd);
   switch (cmd) {
-    case "get_settings": return { ...settings };
+    case "get_settings": return structuredClone(settings);
     case "get_backend_gate_status": return structuredClone(gates);
-    case "save_settings": return { ...Object.assign(settings, a.next) };
+    case "save_settings": {
+      const b = a.next.default_enter_backend;
+      if (b !== "mode0" && !gate(b === "mode2" ? settings.mode2.active_cli : null).eligible_default_enter) {
+        throw { code: "APPROVAL_REQUIRED" };
+      }
+      return structuredClone(Object.assign(settings, a.next, { mode1: settings.mode1, mode2: settings.mode2 }));
+    }
     case "get_session_state": return { session_id: meta.session_id };
     case "get_startup_report": return {};
     case "get_last_result_summary": return last;
@@ -109,46 +168,109 @@ mockIPC(async (cmd, args) => {
       if (overlay) await bridge.clear();
       return { clipboard_written: true, clipboard_conflict: false };
     case "recopy_last_result": bridge.data = a; return;
-    case "update_mode1_config":
-    case "update_mode2_config":
-      Object.assign(cmd.includes("mode1") ? settings.mode1 : settings.mode2, a.config);
-      settings.default_enter_backend = "mode0";
-      return { ...settings };
+    case "get_mode1_provider_presets": return structuredClone(presets);
+    case "has_mode1_api_key":
     case "save_mode1_api_key":
-    case "clear_mode1_api_key": return;
+    case "clear_mode1_api_key":
+    case "has_mode2_api_key":
+    case "save_mode2_api_key":
+    case "clear_mode2_api_key": {
+      const host = cmd.includes("mode2") ? a.host : null;
+      const g = gate(host);
+      const preset = a.presetId ? presets.find(p => p.id === a.presetId) : settings.mode1;
+      if (!preset) throw { code: "PROVIDER_FAILED" };
+      const id = host || account(preset);
+      if (cmd.startsWith("has")) return keys.has(id);
+      if (cmd.startsWith("save")) {
+        if (!a.apiKey.trim()) throw { code: "MISSING_CREDENTIAL" };
+        keys.add(id);
+      } else keys.delete(id);
+      if (host || id === account(settings.mode1)) reset(g);
+      return;
+    }
+    case "list_mode1_models": {
+      const config = a.config ?? settings.mode1;
+      const preset = presets.find(p => account(p) === account(config) && p.is_local_server === config.is_local_server);
+      if (!preset) throw { code: "PROVIDER_FAILED" };
+      if (!preset.model_prefix && preset.requires_api_key && !keys.has(account(config))) throw { code: "MISSING_CREDENTIAL" };
+      return listModels(preset.id, "api");
+    }
+    case "list_mode2_models": {
+      gate(a.host);
+      if (params.has("empty")) return { models: [], notes: [], source: "fallback" };
+      if (keys.has(a.host) && ["claude_code", "codex"].includes(a.host)) return listModels(a.host, "api");
+      return listModels(a.host === "opencode" ? "opencode-cli" : a.host, a.host === "claude_code" ? "fallback" : "cli");
+    }
+    case "update_mode1_config":
+      if (!a.config.model_id) throw { code: "PROVIDER_FAILED" };
+      if (account(a.config) !== account(settings.mode1) || a.config.model_id !== settings.mode1.model_id
+        || a.config.is_local_server !== settings.mode1.is_local_server) reset(gate());
+      Object.assign(settings.mode1, a.config);
+      return structuredClone(settings);
+    case "update_mode2_config":
+      gate(a.config.active_cli);
+      if (settings.mode2.model_id !== a.config.model_id) {
+        for (const g of gates.filter(item => item.host)) {
+          g.consent_valid = g.fingerprint_valid = false;
+          evaluate(g);
+        }
+      }
+      if (settings.default_enter_backend === "mode2" && (settings.mode2.active_cli !== a.config.active_cli ||
+        settings.mode2.model_id !== a.config.model_id)) settings.default_enter_backend = "mode0";
+      Object.assign(settings.mode2, a.config);
+      return structuredClone(settings);
     case "diagnose_mode1_fast":
     case "diagnose_cli_fast": {
-      const gate = gates.find(g => g.host === (a?.host ?? null))!;
-      gate.connection_status = "binary_found";
-      return { ...gate, notes: [] };
+      const g = gate(a?.host);
+      if (g.host && params.has("missingFlags")) {
+        g.connection_status = "failed";
+        g.fingerprint_valid = false;
+        evaluate(g);
+        return { ...g, binary_path: "fixture", notes: ["missing isolation flag"] };
+      }
+      if (!g.host && !settings.mode1.is_local_server && !keys.has(account(settings.mode1))) {
+        g.connection_status = "failed";
+      } else if (!g.fingerprint_valid) g.connection_status = "binary_found";
+      evaluate(g);
+      return { ...g, notes: g.connection_status === "failed" ? ["API key missing"] : [] };
     }
     case "request_doctor_approval":
-      return { target: a.target, target_identity: "demo", nonce: "single-use", expires_in_sec: 120, model_id: "demo" };
+      approval = { host: a.target.host, nonce: "single-use-" + calls.length };
+      return { target: a.target, target_identity: a.target.host || settings.mode1.endpoint_url,
+        nonce: approval.nonce, expires_in_sec: 120, may_consume_quota: true,
+        model_id: a.target.host ? settings.mode2.model_id : settings.mode1.model_id };
     case "run_doctor_live": {
-      const gate = gates.find(g => g.host === a.target.host)!;
-      if (a.nonce !== "single-use") throw { code: "APPROVAL_REQUIRED" };
-      gate.connection_status = "verified";
-      gate.fingerprint_valid = true;
+      const g = gate(a.target.host);
+      if (!approval || a.nonce !== approval.nonce || approval.host !== g.host) throw { code: "APPROVAL_REQUIRED" };
+      approval = undefined;
+      g.connection_status = "verified";
+      g.fingerprint_valid = true;
+      evaluate(g);
       return { ok: true };
     }
     case "record_provider_consent": {
-      const gate = gates.find(g => g.host === a.target.host)!;
-      gate.consent_valid = a.accepted;
-      gate.can_run_manually = a.accepted;
-      gate.eligible_default_enter = a.accepted && gate.fingerprint_valid && !a.target.host;
-      return gate;
+      const g = gate(a.target.host);
+      g.consent_valid = a.accepted;
+      if (!a.accepted && settings.default_enter_backend === g.backend) settings.default_enter_backend = "mode0";
+      evaluate(g);
+      return g;
     }
     case "preview_external_payload":
       bridge.data = a;
       return { png_width: 640, png_height: 360, prompt: a.externalText };
     case "preview_external_png": return Uint8Array.from(a.pngBytes).buffer;
-    case "start_background_analysis":
+    case "start_background_analysis": {
+      const g = gate(a.request.host);
+      if (a.request.backend !== g.backend || !g.can_run_manually || (a.defaultEnter &&
+        (!g.eligible_default_enter || settings.default_enter_backend !== g.backend ||
+        (g.host && settings.mode2.active_cli !== g.host)))) throw { code: "APPROVAL_REQUIRED" };
       bridge.data = a;
       cancelled = false;
       lastProgress = { session_id: meta.session_id, generation: ++generation, host: a.request.host,
         backend: a.request.backend, stage: "running", elapsed_ms: 2200, timeout_ms: 30000, error: null };
       await bridge.replayProgress();
       return new Promise(resolve => { finish = resolve; });
+    }
     case "cancel_analysis": cancelled = true; bridge.finish(false, "PROVIDER_CANCELLED"); return true;
     case "copy_analysis_result": return "COMPLETE";
     case "set_launch_on_startup": settings.launch_on_startup = a.enabled; return { ...settings };

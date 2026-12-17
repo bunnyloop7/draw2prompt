@@ -30,6 +30,8 @@
 | OpenCode Go | `opencode_go` | `https://opencode.ai/zen/go/v1/chat/completions` | `opencode-go/<id>` | `/zen/go/v1/models`(공개 카탈로그, 티어 `go`/`go_free`) |
 
 - `get_mode1_provider_presets`가 위 표를 돌려준다. `list_mode1_models`는 저장된 설정 또는 입력 설정으로 목록을 받아 `ModelListResult { source, models[{id, name, tier, supports_image}], notes }`로 돌려준다. `model_id` 정규식을 통과하지 못한 항목은 버린다.
+- **첫 연결 순서**는 프리셋 선택 → 필요한 키 저장 → 모델 불러오기 → 모델 선택 또는 직접 입력 → 설정 저장이다. `has_mode1_api_key`·`save_mode1_api_key`·`clear_mode1_api_key`는 선택 인수 `presetId`가 있으면 Rust 내장 프리셋으로 계정을 정한다. 알 수 없는 ID는 거부한다. 인수가 없으면 종전처럼 저장된 설정을 쓴다. 사용자 지정 주소는 모델 ID와 함께 먼저 저장한다. 키를 먼저 등록해도 활성 대상은 바뀌지 않는다.
+- 목록에서 `supports_image`의 참·거짓·정보 없음을 구별한다. 정보 없음은 이미지 지원을 보장하지 않는다. 목록이 비어도 ID를 입력할 수 있다. 진단·실호출·전송 동의는 별도 동작이다.
 - OpenCode Zen과 Go는 같은 키 체계라도 다른 제공사로 취급한다. `opencode/` 모델을 Go에, `opencode-go/` 모델을 Zen에 쓰면 저장과 진단 단계에서 거부한다. 무료 모델은 `_free` 티어로 구분한다.
 - OpenCode 호출은 카탈로그의 모델별 API를 따른다. `chat-completions` 모델은 `<base>/chat/completions`(Bearer), Anthropic 계열 `messages` 모델은 `<base>/messages`(`x-api-key`)로 보낸다(Go 예: `https://opencode.ai/zen/go/v1/messages`). `responses`·`generate-content` 전용 모델은 목록에서 빼고 호출을 거부한다. 이미지 입력 여부는 `supports_image`로 표시하며 이미지 입력이 없는 모델은 호출을 거부한다. 카탈로그를 받지 못하면 `chat/completions`로 시도한다.
 
@@ -66,6 +68,7 @@
 | **Kiro (`kiro-cli`)** | `chat --no-interactive --trust-tools= --workspace-trust=untrusted` | 샌드박스 `input.png` 참조 | `KIRO_API_KEY` | `kiro-cli chat --list-models --format json`(크레딧 배수 티어) | 도구 신뢰가 0개라 `input.png` 읽기가 막힐 수 있다. 평문 출력이라 도구 사용을 구조적으로 확인할 수 없다. AWS 약관상 개인/무료 계정 콘텐츠 보존 조건 고지 필요 |
 
 - `save_mode2_api_key`·`clear_mode2_api_key`·`has_mode2_api_key`는 CLI별 키체인 항목(`mode2:<host>`)을 다룬다. `list_mode2_models`는 키가 있는 Codex·Claude는 공식 API를, 그 밖에는 CLI 목록 명령을 쓰고, 실패하면 별칭 또는 빈 목록과 사유를 돌려준다. 목록 명령도 샌드박스·환경변수 허용목록·Job Object/PGID 종료를 그대로 적용한다.
+- 설정에서 OpenCode는 Zen(`zen`, `zen_free`)과 Go(`go`, `go_free`)로 그룹을 나누고 필터를 제공한다. 필터만 바꿔서는 선택한 모델이 바뀌지 않는다. 목록에서 선택하면 전체 ID가 입력되고, 직접 수정하거나 비워 CLI 기본 모델을 사용할 수 있다. 키 입력란을 비워도 저장된 키는 유지된다. CLI 로그인으로 돌아가려면 저장한 키를 삭제하고 다시 진단·동의한다.
 - 무료 진단(`diagnose_cli_fast`, `diagnose_cli` 예제 포함)은 `--version` 뒤에 각 CLI의 도움말(Codex `exec --help`, OpenCode `run --help`, Kiro `chat --help`, 그 밖은 `--help`)에 위 격리 플래그가 모두 있는지 확인하고, 하나라도 없으면 `failed`로 둔다. 실행 직전 설치 재확인도 같은 진단을 다시 하므로 격리 플래그가 사라진 버전으로는 실행하지 않는다.
 
 ### 2.3 외부 전송 및 구독 CLI 1회 고지·동의 요건 (`user_consent`)

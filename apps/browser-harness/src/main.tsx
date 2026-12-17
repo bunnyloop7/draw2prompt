@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ERROR_CATALOG, normalizeLanguage, type CaptureRegionMode } from "@draw2prompt/core";
-import { Brand, CaptureMode, Icon, Language, StatusBar } from "../../desktop/src/editor/Controls";
+import { Brand, CaptureMode, FileButton, Language, StatusBar } from "../../desktop/src/editor/Controls";
+import { Tooltip } from "../../desktop/src/editor/Tooltip";
 import { Editor } from "../../desktop/src/editor/Editor";
 import { crop, exportPng, formatted, makeFrame, type Frame, type Preferences } from "../../desktop/src/editor/model";
 import { messages } from "../../desktop/src/editor/messages";
@@ -136,16 +137,12 @@ function Harness() {
   function change(patch: Partial<Preferences>) { set(prev => ({ ...prev, ...patch })); }
 
   return <div className="app harness">
+    <Tooltip/>
     <header><Brand/><div className="row">
-      <label className="button"><Icon name="file"/>{t.openImage}<input hidden id="fileInput" type="file"
-        accept="image/png,image/jpeg,image/webp,image/bmp" onChange={e => {
-          const file = e.target.files?.[0];
-          if (file) void open(file, "file");
-          e.target.value = "";
-        }}/></label>
-      <button id="demoBtn" onClick={() => update(demo(p.last_capture_mode))}>{t.demoScene}</button>
+      <FileButton label={t.openImage} tip={t.tip.file} open={file => void open(file, "file")}/>
+      <button id="demoBtn" data-tip={t.tip.demo} onClick={() => update(demo(p.last_capture_mode))}>{t.demoScene}</button>
       <CaptureMode prefs={p} select={select} browser/>
-      <button id="recropBtn" onClick={() => select("region")}>{t.recrop}</button>
+      <button id="recropBtn" data-tip={t.tip.recrop} onClick={() => select("region")}>{t.recrop}</button>
     </div><Language lang={p.output_language} change={change}/></header>
     <StatusBar prefs={p} change={change} backend="mode0" selecting={frame.selecting}/>
     <Editor key={frame.meta.frame_token} frame={frame} prefs={p} update={update} change={change} backend="mode0"

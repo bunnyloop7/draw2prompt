@@ -1,9 +1,10 @@
 import { useEffect, type ReactNode } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ERROR_CATALOG, normalizeLanguage, type CaptureRegionMode } from "@draw2prompt/core";
-import { Brand, CaptureMode, Icon, Language, StatusBar } from "./editor/Controls";
+import { Brand, CaptureMode, FileButton, Icon, keyLabel, Language, StatusBar } from "./editor/Controls";
 import { crop, safeText } from "./editor/model";
 import { messages } from "./editor/messages";
+import { Tooltip } from "./editor/Tooltip";
 import { Editor } from "./editor/Editor";
 import { Settings } from "./Settings";
 import { tauriApi as api } from "./tauriApi";
@@ -14,12 +15,12 @@ function Recent({ d }: { d: Desktop }) {
   if (!d.last && !d.recent) return null;
   return <section className="recent">
     <h3>{t.recent}</h3>
-    {d.recent && <button onClick={() => d.act(async () => {
+    {d.recent && <button data-tip={t.tip.reopen} onClick={() => d.act(async () => {
       const result = await api.reopenRecentSession();
       if (result.opened_in === "overlay") await d.summaries();
     })}>{t.reopen} · {d.recent.width_px} × {d.recent.height_px}</button>}
     {d.last && <div className="row">
-      {[false, true].map(image => <button key={String(image)} onClick={() => d.act(async () => {
+      {[false, true].map(image => <button data-tip={(image ? t.recopyPngBtn : t.recopyTextBtn) + " · " + t.tip.recopy} key={String(image)} onClick={() => d.act(async () => {
         await api.recopyLastResult(image);
         d.notify("copied");
       })}>{image ? t.recopyPngBtn : t.recopyTextBtn}</button>)}
@@ -34,7 +35,7 @@ function Review({ d }: { d: Desktop }) {
     <h3>{progress.stage === "running" ? t.running : progress.stage === "finalizing" ? t.finalizing : t.busy}
       <small>{(progress.elapsed_ms / 1000).toFixed(1)} / {progress.timeout_ms / 1000} s</small></h3>
     <progress max={progress.timeout_ms} value={progress.elapsed_ms}/>
-    <button onClick={() => void api.cancelAnalysis().then(cancelled => {
+    <button data-tip={t.tip.cancelRun} onClick={() => void api.cancelAnalysis().then(cancelled => {
       if (cancelled) d.setError("PROVIDER_CANCELLED");
     }).catch(d.fail)}>{t.cancel}</button>
   </section>;
@@ -43,15 +44,16 @@ function Review({ d }: { d: Desktop }) {
     {d.review && <>
       <h3>{d.review.conflict ? "CLIPBOARD_CONFLICT" : t.ready}</h3>
       <pre id="analysisPreview">{safeText(d.review.text)}</pre>
-      <button className="primary" onClick={() => d.act(async () => {
+      <button className="primary" data-tip={t.tip.result} onClick={() => d.act(async () => {
         await api.copyAnalysisResult();
         d.setReview(undefined);
         await d.summaries();
         d.notify("copied");
       })}>{t.copyResult}</button>
-      <button onClick={() => { d.setReview(undefined); d.setError(undefined); }}>{t.editorTab}</button>
+      <button data-tip={t.tip.editAgain} onClick={() => { d.setReview(undefined); d.setError(undefined); }}>{t.editorTab}</button>
     </>}
-    {d.frame && !d.frame.selecting && <button onClick={() => d.act(() => d.copy(d.frame!, false, true))}>{t.fallback}</button>}
+    {d.frame && !d.frame.selecting && <button data-tip={t.tip.offline} data-keys={d.review ? keyLabel(d.settings!, "confirm_copy_secondary") : undefined}
+      onClick={() => d.act(() => d.copy(d.frame!, false, true))}>{t.fallback}</button>}
   </section>;
 }
 
@@ -69,9 +71,9 @@ export function App() {
   const problem = error && ERROR_CATALOG[error][lang];
   const feedback = problem ? <div role="alert" className="alert">
     <div><b>{error}</b> {problem.cause} {problem.nextAction} {problem.retryMeaningful ? t.retry : t.resolve}</div>
-    <button aria-label={t.close} onClick={() => d.setError(undefined)}><Icon name="close"/></button>
-  </div> : d.notice ? <div className="toast" role="status">{d.notice === "copied" ? t.copied : d.notice}</div> : null;
-  if (!p) return overlay ? <Overlay parked>{null}</Overlay> : <div className="app"><Brand/>{feedback || t.busy}</div>;
+    <button data-tip={t.tip.dismiss} aria-label={t.close} onClick={() => d.setError(undefined)}><Icon name="close"/></button>
+  </div> : d.notice && !d.panel ? <div className="toast" role="status">{d.notice === "copied" ? t.copied : d.notice}</div> : null;
+  if (!p) return overlay ? <Overlay parked>{null}</Overlay> : <div className="app"><Tooltip/><Brand/>{feedback || t.busy}</div>;
 
   function choose(mode: CaptureRegionMode) {
     d.save({ last_capture_mode: mode });
@@ -94,34 +96,28 @@ export function App() {
     ready={overlay ? token => { void api.overlayReportReady(token, "composited").catch(d.fail); } : undefined}/>;
 
   if (overlay) return <Overlay parked={!f}>
-    <header>{status}{mode}</header>
+    <Tooltip/><header>{status}{mode}</header>
     {editor}{feedback}
   </Overlay>;
 
   const open = <div className="row sources">
-    <button className="primary" onClick={() => act(() => d.capture(api.startMonitorCapture))}>
+    <button className="primary" data-tip={t.tip.capture} data-keys={p.global_shortcut} onClick={() => act(() => d.capture(api.startMonitorCapture))}>
       <Icon name="capture"/>{t.screenCapture}</button>
     {mode}
-    <button onClick={() => act(() => d.capture(api.openClipboardImage))}><Icon name="paste"/>{t.openClipboard}</button>
-    <label className="button"><Icon name="file"/>{t.openFile}
-      <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp,image/bmp" hidden
-        onChange={e => {
-          const file = e.target.files?.[0];
-          e.target.value = "";
-          if (file) act(() => d.capture(async () => {
-            if (file.size > 50 * 1024 * 1024) throw { code: "IMAGE_INVALID_OR_TOO_LARGE" };
-            return api.openStillImageBytes(Array.from(new Uint8Array(await file.arrayBuffer())));
-          }));
-        }}/>
-    </label>
+    <button data-tip={t.tip.clipboard} onClick={() => act(() => d.capture(api.openClipboardImage))}><Icon name="paste"/>{t.openClipboard}</button>
+    <FileButton label={t.openFile} tip={t.tip.file} open={file => act(() => d.capture(async () => {
+      if (file.size > 50 * 1024 * 1024) throw { code: "IMAGE_INVALID_OR_TOO_LARGE" };
+      return api.openStillImageBytes(Array.from(new Uint8Array(await file.arrayBuffer())));
+    }))}/>
   </div>;
   return <div className="app desktop">
+    <Tooltip/>
     <header inert={!!d.progress || !!d.review}>
       <Brand/>
       {f && !d.panel && open}
       <div className="row">
         <Language lang={lang} change={d.save}/>
-        <button disabled={d.busy || !!d.progress} onClick={() => { d.setPanel(!d.panel); d.setError(undefined); }}>
+        <button data-tip={d.panel ? t.tip.editor : t.tip.settings} disabled={d.busy || !!d.progress} onClick={() => { d.setPanel(!d.panel); d.setError(undefined); }}>
           <Icon name={d.panel ? "back" : "settings"}/>{d.panel ? t.editorTab : t.settings}
         </button>
       </div>

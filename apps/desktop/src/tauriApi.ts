@@ -144,9 +144,9 @@ export const tauriApi = {
   checkForUpdates: () => invoke<UpdateCheckResult>("check_for_updates"),
 
   // Mode 1 / Mode 2 configuration, diagnosis, doctor, consent, gate
-  saveMode1ApiKey: (apiKey: string) => invoke<void>("save_mode1_api_key", { apiKey }),
-  clearMode1ApiKey: () => invoke<void>("clear_mode1_api_key"),
-  hasMode1ApiKey: () => invoke<boolean>("has_mode1_api_key"),
+  saveMode1ApiKey: (apiKey: string, presetId?: string) => invoke<void>("save_mode1_api_key", { apiKey, presetId }),
+  clearMode1ApiKey: (presetId?: string) => invoke<void>("clear_mode1_api_key", { presetId }),
+  hasMode1ApiKey: (presetId?: string) => invoke<boolean>("has_mode1_api_key", { presetId }),
   getMode1ProviderPresets: () => invoke<Mode1ProviderPreset[]>("get_mode1_provider_presets"),
   /** Free model list (no generation call). Omit `config` to use the saved Mode 1 settings. */
   listMode1Models: (config?: Mode1ConfigInput) =>

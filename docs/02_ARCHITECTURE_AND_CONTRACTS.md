@@ -151,6 +151,7 @@ draw2prompt/
 
 ### 계약 3. UI 명령 레지스트리 및 무창(Offscreen) 테스트
 - UI 명령 ID·단축키·Undo/Redo를 단일 레지스트리로 관리한다.
+- `editor/Tooltip.tsx`는 창마다 하나의 `role="tooltip"`을 둔다. 컨트롤의 번역된 안내와 현재 단축키를 호버·포커스 시 연결한다. 고정 위치를 뷰포트 안으로 보정하고 `pointer-events: none`으로 캔버스 입력과 분리한다. 브라우저 하네스와 오버레이에는 키 관리 IPC를 연결하지 않는다.
 - 무창 테스트는 Vitest 코어 계약, Playwright Chromium·WebKit 하네스의 픽셀·인터랙션, Rust `cargo test`, 같은 두 브라우저의 데스크톱 `mockIPC` 흐름으로 나뉜다. OS 권한과 실제 합성, 실제 제공사 호출은 개별 검증 대상이다.
 
 ### 계약 4. 외부 CLI 자식 프로세스 트리 소유 및 종료 (Mode 2 활성화 전 필수)
@@ -161,7 +162,9 @@ draw2prompt/
 
 ### 계약 6. 3계층 검증 상태 및 무료/실호출 `doctor` 분리
 - 기존 `Verified`를 **① `adapter_support`(앱 배포 버전 기준 기술·보안·약관 지원: `Supported / Experimental / Unsupported`)**, **② `connection_status`(사용자 PC 설치·로그인·분석 상태)**, **③ `user_consent`(제공사·전송·비용·약관 동의)** 3계층으로 분리한다.
-- 기본 `Enter`는 `supported` + `verified`(현재 fingerprint 일치) + 유효한 대상별 동의를 UI와 Rust에서 모두 확인한다. 수동 실행과 기본 실행을 `defaultEnter`로 구분한다. `experimental`은 명시적 수동 실행만, `unsupported`는 실행 불가다.
+- `get_backend_gate_status`의 대상별 상태가 정본이다. UI는 `gateLock`으로 잠금 사유와 실행 여부를 함께 계산한다. 수동 실행은 실행 가능한 어댑터(`supported` 또는 `experimental`), `binary_found` 또는 현재 fingerprint와 일치하는 `verified`, 유효한 동의와 `can_run_manually`가 필요하다.
+- 기본 동작은 `eligible_default_enter`가 참이어야 한다. Mode 1은 추가로 `supported`와 현재 구성의 `verified`를 요구한다. Mode 2는 실험 등급에서도 무료 진단과 동의로 선택 가능하다. Rust는 `defaultEnter`로 수동 요청과 구분하고 기본 대상 일치 여부까지 재검사한다. `unsupported`는 항상 차단한다.
+- 모델 목록 조회는 진단·동의·기본 설정을 변경하지 않는다. Mode 1은 저장 전 구성으로 목록을 조회할 수 있다. 키 계정은 Rust가 현재 저장한 제공사·URL 또는 내장 프리셋에서 결정한다. Mode 2는 CLI별로 분리한다. 대상 변경 시 UI의 키 입력과 이전 목록을 버리고 키 유무만 다시 조회한다.
 - **무효화 트리거**: CLI 바이너리/버전, 모델, 제공사/엔드포인트, 인증 방식, 어댑터 보안 정책, 약관 검토 버전 중 하나라도 변경되면 관련 상태를 자동 무효화한다.
 - `doctor`는 **무료 사전 진단**(바이너리 경로·버전·권한·키 존재)과 **사용자 승인 후 실호출 진단**(토큰·구독 한도 소비 고지)을 분리한다.
 

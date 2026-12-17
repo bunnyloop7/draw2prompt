@@ -25,11 +25,19 @@ export function gateFor(s: SettingsV1Dto, gates: BackendGateStatus[], backend: B
   return gates.find(g => g.backend === backend && g.host === (backend === "mode2" ? s.mode2.active_cli : null));
 }
 
-export function permitted(g: BackendGateStatus | undefined, primary: boolean) {
-  if (!g?.consent_valid || !g.can_run_manually || g.adapter_support === "unsupported") return false;
+export function gateLock(g: BackendGateStatus | undefined, primary: boolean) {
+  if (!g || (g.adapter_support !== "supported" && g.adapter_support !== "experimental")) return "disabled";
+  if (primary && g.backend === "mode1" && g.adapter_support !== "supported") return "needSupported";
   const verified = g.connection_status === "verified" && g.fingerprint_valid;
-  return primary ? verified && g.adapter_support === "supported" && g.eligible_default_enter
-    : verified || g.connection_status === "binary_found";
+  if (!verified && g.connection_status !== "binary_found") return "needDiagnosis";
+  if (primary && g.backend === "mode1" && !verified) return "needDoctor";
+  if (!g.consent_valid) return "needConsent";
+  if (!g.can_run_manually || (primary && !g.eligible_default_enter)) return "disabled";
+  return null;
+}
+
+export function permitted(g: BackendGateStatus | undefined, primary: boolean) {
+  return gateLock(g, primary) === null;
 }
 
 export function activeBackend(s: SettingsV1Dto, gates: BackendGateStatus[]) {

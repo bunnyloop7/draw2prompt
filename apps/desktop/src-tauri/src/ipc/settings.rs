@@ -292,41 +292,63 @@ pub fn update_mode2_config(
     Ok(inner.settings.clone())
 }
 
-fn invalidate_mode1_auth(inner: &mut AppStateInner) {
+// A first-time user may need a key to list models before choosing a model ID.
+// Only Rust-owned presets can be addressed before saving the configuration.
+fn mode1_key_account(current: &Mode1Config, preset_id: Option<&str>) -> Result<String, AppError> {
+    let Some(id) = preset_id else { return Ok(mode1::key_account(current)) };
+    let cfg = mode1::preset_config(id)
+        .ok_or_else(|| AppError::new(ErrorCode::ProviderFailed, "unknown Mode 1 preset"))?;
+    mode1::validate_mode1_endpoint(&cfg)?;
+    Ok(mode1::key_account(&cfg))
+}
+
+fn invalidate_mode1_auth(inner: &mut AppStateInner, account: &str) -> Result<(), AppError> {
+    if account != mode1::key_account(&inner.settings.mode1) {
+        return Ok(());
+    }
     reset_verification(&mut inner.settings.mode1.verification);
     if inner.settings.default_enter_backend == DefaultEnterBackend::Mode1 {
         inner.settings.default_enter_backend = DefaultEnterBackend::Mode0;
     }
+    persist(inner)
 }
 
 #[tauri::command]
-pub fn save_mode1_api_key(window: WebviewWindow, state: State<'_, AppState>, api_key: String) -> Result<(), AppError> {
+pub fn save_mode1_api_key(
+    window: WebviewWindow, state: State<'_, AppState>, api_key: String, preset_id: Option<String>,
+) -> Result<(), AppError> {
     guard(&window, MAIN_ONLY)?;
     let key = api_key.trim();
     if key.is_empty() {
         return Err(AppError::new(ErrorCode::MissingCredential, "API key cannot be empty"));
     }
     let mut inner = state.lock()?;
-    validate_mode1_input(&inner.settings.mode1)?;
-    save_secret_to_keyring(&mode1::key_account(&inner.settings.mode1), key)?;
-    invalidate_mode1_auth(&mut inner);
-    persist(&inner)
+    if preset_id.is_none() {
+        validate_mode1_input(&inner.settings.mode1)?;
+    }
+    let account = mode1_key_account(&inner.settings.mode1, preset_id.as_deref())?;
+    save_secret_to_keyring(&account, key)?;
+    invalidate_mode1_auth(&mut inner, &account)
 }
 
 #[tauri::command]
-pub fn clear_mode1_api_key(window: WebviewWindow, state: State<'_, AppState>) -> Result<(), AppError> {
+pub fn clear_mode1_api_key(
+    window: WebviewWindow, state: State<'_, AppState>, preset_id: Option<String>,
+) -> Result<(), AppError> {
     guard(&window, MAIN_ONLY)?;
     let mut inner = state.lock()?;
-    delete_secret_from_keyring(&mode1::key_account(&inner.settings.mode1))?;
-    invalidate_mode1_auth(&mut inner);
-    persist(&inner)
+    let account = mode1_key_account(&inner.settings.mode1, preset_id.as_deref())?;
+    delete_secret_from_keyring(&account)?;
+    invalidate_mode1_auth(&mut inner, &account)
 }
 
-/// Whether the OS keychain holds a key for the current Mode 1 provider + endpoint (never the key).
+/// Key presence for a built-in preset or the saved provider + endpoint (never the key).
 #[tauri::command]
-pub fn has_mode1_api_key(window: WebviewWindow, state: State<'_, AppState>) -> Result<bool, AppError> {
+pub fn has_mode1_api_key(
+    window: WebviewWindow, state: State<'_, AppState>, preset_id: Option<String>,
+) -> Result<bool, AppError> {
     guard(&window, MAIN_ONLY)?;
-    let account = mode1::key_account(&state.lock()?.settings.mode1);
+    let account = mode1_key_account(&state.lock()?.settings.mode1, preset_id.as_deref())?;
     Ok(load_secret_from_keyring(&account)?.is_some())
 }
 
@@ -784,6 +806,28 @@ mod tests {
 
     fn inner_with(settings: SettingsV1) -> AppState {
         AppState::new(settings, PathBuf::from("unused.json"), PathBuf::from("tmp"))
+    }
+
+    #[test]
+    fn preset_keys_match_saved_accounts_and_do_not_switch_the_active_target() {
+        let mut s = SettingsV1::default();
+        s.default_enter_backend = DefaultEnterBackend::Mode1;
+        s.mode1.verification.connection_status = ConnectionStatus::Verified;
+        let state = inner_with(s.clone());
+        let mut inner = state.lock().unwrap();
+        let mut accounts = std::collections::HashSet::new();
+        for preset in mode1::provider_presets() {
+            let account = mode1_key_account(&s.mode1, Some(&preset.id)).unwrap();
+            let saved = mode1::preset_config(&preset.id).unwrap();
+            assert_eq!(account, mode1_key_account(&saved, None).unwrap());
+            assert!(accounts.insert(account.clone()));
+            if !preset.is_local_server {
+                invalidate_mode1_auth(&mut inner, &account).unwrap();
+                assert_eq!(inner.settings, s);
+            }
+        }
+        assert_eq!(accounts.len(), 6);
+        assert!(mode1_key_account(&s.mode1, Some("https://fixture.invalid")).is_err());
     }
 
     #[test]

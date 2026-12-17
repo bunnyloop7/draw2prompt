@@ -6,7 +6,7 @@
 ## 1. 현재 상태 요약
 - **원격 저장소**: `https://github.com/bunnyloop7/draw2prompt` (Public)
 - **현재 브랜치**: `feat/v1-implementation` (`origin/feat/v1-implementation` 추적)
-- **현재 단계**는 1단계 계약 `6f3e30c`에 오버레이·에디터·설정과 Playwright를 연결한 2단계다. 해당 커밋의 [GitHub Actions CI](https://github.com/bunnyloop7/draw2prompt/actions/workflows/ci.yml) 3개 잡이 모두 성공하면 실기기 검증에 인계한다. `main` 통합 및 릴리스는 별도 승인이 필요하다.
+- **현재 단계**는 1단계 확장 계약 `02442cd`에 모델 선택·키체인·기본 Enter·4언어 툴팁을 연결한 2단계다. UI 변경을 포함한 브랜치 HEAD의 [GitHub Actions CI](https://github.com/bunnyloop7/draw2prompt/actions/workflows/ci.yml) 3개 잡이 모두 성공하면 실기기 검증에 인계한다. `main` 통합 및 릴리스는 별도 승인이 필요하다.
 - **로컬 환경 (2026-12-16 확인)**:
   - `git`: 2.40.1.windows.1 (`bunnyloop7`), `gh`: 2.100.0 (로그인 완료)
   - `node`: v24.18.0 / `npm`: 11.16.0
@@ -53,7 +53,7 @@
 - **이미지·클립보드**: EXIF 회전, APNG/애니 WebP 첫 프레임, 50MB·8K(7680×4320) 상한, Windows `CF_DIBV5`+`PNG` + 클립보드 기록/클라우드 제외 마커
 - **Mode 1/2 외부 전송**: 외부 텍스트 Rust 재정화 후 잔존 시 차단, 외부 PNG는 `crop_px` 크기 검증 + `redact` 불투명 + 메타데이터 없는 재인코딩, 경로 치환은 최종 클립보드에서만(WSL 포함), `video_image_tool`은 순수 자연어 / 그 외는 `[관측 정보]` + `[해석]`, 진행 이벤트(1초 경과)·세대 폐기·취소 시 프로세스 트리 종료·외부 전송 미리보기·`CLIPBOARD_CONFLICT` 결과 보존
 - **IPC 창 정책**: 설정·키·진단·doctor·동의·자동 시작·업데이트는 `main` 전용, 오버레이 수명주기 보고는 `overlay` 전용(`overlay` capability에 `fs`/`shell` 없음)
-- **IPC 변경**: 추가 — `get_session_state`, `reopen_recent_session`, `get_recent_session_summary`, `overlay_attach`, `overlay_report_ready`, `overlay_report_cleared`, `get_overlay_status`, `overlay_open_editor`, `take_editor_handoff`, `update_mode1_config`, `update_mode2_config`, `clear_mode1_api_key`, `diagnose_mode1_fast`, `request_doctor_approval`, `run_doctor_live`, `record_provider_consent`, `get_backend_gate_status`, `set_launch_on_startup`, `check_for_updates`, `get_startup_report`, `start_background_analysis`, `cancel_analysis`, `copy_analysis_result`, `preview_external_payload`, `preview_external_png` / 변경 — `cancel_current_session(editorStateJson?)` / 제거 — `record_user_consent_timestamp`(→ `record_provider_consent`). `tauriApi.ts`는 생성 타입(`src/types/generated/`, 44개) 기반으로 전환
+- **IPC 변경**: 추가 — `get_session_state`, `reopen_recent_session`, `get_recent_session_summary`, `overlay_attach`, `overlay_report_ready`, `overlay_report_cleared`, `get_overlay_status`, `overlay_open_editor`, `take_editor_handoff`, `update_mode1_config`, `update_mode2_config`, `clear_mode1_api_key`, `diagnose_mode1_fast`, `request_doctor_approval`, `run_doctor_live`, `record_provider_consent`, `get_backend_gate_status`, `set_launch_on_startup`, `check_for_updates`, `get_startup_report`, `start_background_analysis`, `cancel_analysis`, `copy_analysis_result`, `preview_external_payload`, `preview_external_png` / 변경 — `cancel_current_session(editorStateJson?)` / 제거 — `record_user_consent_timestamp`(→ `record_provider_consent`). `tauriApi.ts`는 생성 타입(`src/types/generated/`, 최초 44개, 모델 목록 확장 후 48개) 기반으로 전환
 - **Mode 2 실환경 무료 진단 (2026-12-17, Windows 로컬, 모델 호출 없음)**: `cargo run --example diagnose_cli --manifest-path apps/desktop/src-tauri/Cargo.toml` — 5종 모두 실제 실행 파일 확인(`codex-cli 0.178.0`, Claude Code `2.1.345`, `agy 1.5.31`, `opencode 1.19.6`, `kiro-cli 3.11.0`). `opencode`는 npm `.cmd` shim을 실행하지 않고 패키지 내부 `opencode.exe`로 직접 해석. 설치된 Claude Code `--help`에 앱이 넘기는 격리 플래그 7개(`--input-format`, `--output-format`, `--verbose`, `--tools`, `--strict-mcp-config`, `--safe-mode`, `--disable-slash-commands`)가 모두 표시됨. 실제 모델 호출(라이브 `doctor`)로 도구·MCP 0개와 이미지 수신을 확인하는 단계는 사용량이 들므로 별도 승인 대상
 - **환경 제한**으로 macOS 실기기 동작(권한 대화상자·Spaces·스로틀링)과 실계정 CLI 라이브 `doctor`·7대 격리 증거는 따로 검증한다. 사용자 클립보드를 보호하기 위해 실제 쓰기 테스트는 CI에서만 수행한다.
 
@@ -72,16 +72,23 @@
 - **Mode 2**: 5종 CLI의 `Unsupported` 차단을 없앴다. 게이트는 Mode 2에서 실행 가능한 어댑터, 무료 진단(도움말 격리 플래그 확인 포함) 또는 `verified`, 동의를 갖추면 기본 Enter를 허용한다. Mode 1 기준(`supported`+`verified`+동의)은 그대로다. CLI별 API 키는 키체인(`mode2:<host>`)에 두고 키가 있을 때만 그 CLI의 변수에 주입한다. 키를 바꾸면 그 CLI의 진단·동의를 초기화한다. 정책 리비전은 `adapters-2026-12-v2`다.
 - **IPC 추가**: `has_mode1_api_key`, `get_mode1_provider_presets`, `list_mode1_models(config?)`, `save_mode2_api_key(host, apiKey)`, `clear_mode2_api_key(host)`, `has_mode2_api_key(host)`, `list_mode2_models(host)` / 생성 타입 추가 — `Mode1ProviderPreset`, `ModelListEntry`, `ModelListResult`, `ModelListSource`(총 48개) / 변경 — `Mode1ProviderKind`에 `opencode`·`opencode_go`
 - **무료 실측(Windows, 모델 호출 없음)**: `diagnose_cli` 예제에서 5종 모두 `BinaryFound`이며 앱이 넘기는 격리 플래그가 설치본 도움말에 모두 있다. `--models`로 CLI 모델 목록을 받았다(Codex 9, Antigravity 20, OpenCode 41(`zen_free`·`go`·`go_free`), Kiro 8). Claude Code는 목록 명령이 없어 키가 없으면 별칭을 돌려준다.
-- **남은 일**: 설정 UI의 OpenCode 제공사 선택·모델 목록·CLI 키 입력과 Playwright mock 게이트 갱신은 다음 UI 단계다. 실호출로 이미지 수신과 도구 미사용을 확인하는 7대 증거는 유료 사용 승인 대상이다.
+
+### 2단계 모델 선택·키체인·도움말 (2026-12-17)
+
+- Mode 1은 Rust의 프리셋 6종으로 제공사·URL·로컬 여부를 채운다. 목록 조회에 키가 필요한 경우 모델 ID를 고르기 전에 키부터 저장할 수 있다. 기존 키 조회·저장·삭제 IPC의 선택 인수 `presetId`는 내장 프리셋으로만 해석한다. 사용자 지정 주소는 설정을 먼저 저장한다. 키체인 계정 규칙과 설정 스키마는 유지한다.
+- Mode 2는 5종 모두 Experimental이며 CLI별 키가 없으면 CLI 로그인을 쓴다. OpenCode의 Zen·Go 그룹과 필터는 각각 무료 티어도 포함한다. 두 모드에서 목록의 이미지 지원·미지원·미확인을 구별하고 직접 입력도 유지한다. 키를 바꾸면 해당 대상의 검증과 동의를 다시 확인한다.
+- `editor/model.ts`의 `gateLock`으로 기본 Enter의 잠금 사유와 실행 조건을 함께 판정한다. Mode 1은 Supported·실호출 검증·동의, Mode 2는 실행 가능 등급·무료 진단 또는 유효한 실호출 검증·동의가 필요하다. 실호출은 한도 안내와 별도 승인을 유지한다.
+- `editor/Tooltip.tsx`와 `editor/messages.ts`로 홈·오버레이·에디터·설정·브라우저 하네스의 호버와 키보드 포커스 안내를 공유한다. 화면 경계와 스크롤에 맞춰 위치를 보정하며 단축키 재지정을 반영한다.
+- Playwright의 키체인·모델 목록·진단·전송은 테스트 전용 `mockIPC` 계약 검증이다. 실제 OS 자격 증명 저장소 조작과 제공사 실계정 호출은 포함하지 않는다. 실호출로 이미지 수신과 도구 미사용을 확인하는 7대 증거는 별도 승인 대상이다.
 
 ## 3. 자동 검증 결과 요약 (2026-12-17, Windows 로컬)
 - `npm run typecheck`: **실행 통과** (3개 워크스페이스)
-- `npm test` (Vitest): **실행 통과** (5개 파일, 79/79 통과)
+- `npm test -- --maxWorkers=1` (Vitest): **실행 통과** (5개 파일, 79/79 통과)
 - `npm run build`: **실행 통과** (`@draw2prompt/core`, `@draw2prompt/browser-harness`, `@draw2prompt/desktop`)
-- `npm run test:e2e` 실행 통과. Chromium 11건과 WebKit 11건, 총 22건을 headless 워커 1개로 실행했다. 320×180 크롭·마스크 기준 PNG 4종은 픽셀 차이 0으로 비교한다. `test-results/draw2prompt-e2e/` 아래의 합성 시나리오 캡처로 오버레이·에디터·가리기·결과 검토·다국어 오류 화면을 시각 검수했다.
-- `cargo test --offline --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` 실행 통과. 테스트 러너 집계는 124건이다. 실제 클립보드 쓰기 본문은 로컬에서 실행하지 않고 CI에서만 실행한다.
+- `npm run test:e2e` 실행 통과. Chromium 24건과 WebKit 24건, 총 48건을 headless 워커 1개로 실행했다. 320×180 크롭·마스크 기준 PNG 4종은 픽셀 차이 0으로 비교한다. `test-results/draw2prompt-e2e/` 아래의 합성 시나리오 캡처로 OpenCode Zen·Go 선택 UI와 기본 Enter, 오버레이·에디터·가리기·결과 검토·다국어 오류 및 호버·포커스 안내를 시각 검수했다.
+- `cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` 실행 통과. 테스트 러너 집계는 125건이다. 실제 클립보드 쓰기 본문은 로컬에서 실행하지 않고 CI에서만 실행한다.
 - 빈 임시 디렉터리로 `TS_RS_EXPORT_DIR`를 지정해 `ts-rs`로 생성한 48개 파일과 `apps/desktop/src/types/generated/`의 차이가 없음을 확인했다. 생성 디렉터리의 추가·삭제도 비교 대상이다.
-- `cargo build --offline --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` 실행 통과. Windows 개발 빌드에서 경고가 없었다.
+- `cargo build --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` 실행 통과. Windows 개발 빌드에서 경고가 없었다.
 - `npm run ci:check`: **실행 통과**
 - GitHub Actions CI(`ts-and-repo-gates`, `rust-windows`, `rust-macos`): push 후 실행 기록이 정본
 

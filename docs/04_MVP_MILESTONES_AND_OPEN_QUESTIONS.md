@@ -31,7 +31,7 @@
 
 ### Slice 3. Mode 1 (BYOK API / Ollama) + Mode 2 (구독 CLI 5종 Opt-in)
 - Rust `providers`, OS 키체인, 크롭+`redact` 전용 재인코딩(외부 픽셀·EXIF·절대 경로 제거), 외부 전송 미리보기·재동의, 분석 중 오버레이 닫기·백그라운드 실행 + 클립보드 시퀀스 변경 감지(`CLIPBOARD_CONFLICT`)
-- Mode 1: OpenAI-compatible(Ollama 포함), Gemini, Anthropic 어댑터 + 응답 잘림 거부 + 제공자 고정 + Mode 0 폴백
+- Mode 1: OpenAI-compatible(Ollama 포함), Gemini, Anthropic, OpenCode Zen·Go 어댑터 + 응답 잘림 거부 + 제공자 고정 + Mode 0 폴백
 - Mode 2: 내장 공식 CLI 어댑터 5종(`codex`, `claude`, `agy`, `opencode`, `kiro-cli`) + Windows `.cmd`/`.ps1` shim 금지 + `model_id` 검증 + `stdin` 전달 + 7대 격리 증거(도구 0개·전역 설정/MCP/hooks 미로딩 포함) + OS 프로세스 트리 종료(Job Object / PGID)
 - 3계층 검증(`adapter_support` / `connection_status` / `user_consent`) + 무효화 트리거 + 무료/실호출 `doctor` 분리 + 연결 완료 후 기본 `Enter` 백엔드 선택 UX
 - `[관측 정보]`(Mode 0 고정) vs `[해석]`(모델 출력) 분리 및 `Shift+Enter` = 오프라인 Mode 0 즉시 복사
@@ -50,7 +50,9 @@
 
 ### 2단계 UI·계약 검증의 완료 조건
 
-1단계 계약 `6f3e30c` 위에 UI를 연결하는 작업은 여러 Slice에 걸쳐 있다. 이 단계에서는 같은 브랜치 커밋의 다음 세 CI 잡이 모두 성공해야 한다.
+1단계 확장 계약 `02442cd` 위에 UI를 연결하는 작업은 여러 Slice에 걸쳐 있다. 이 단계에서는 같은 브랜치 커밋의 다음 세 CI 잡이 모두 성공해야 한다.
+
+모델 목록과 키 상태는 6개 API 프리셋과 5개 CLI에서 검증한다. OpenCode Zen·Go 티어와 이미지 지원, 키 변경 시 재잠금, Mode 1의 실호출 검증 필수 조건과 Mode 2의 무료 진단·동의 조건을 구별한다. 4언어 도움말은 호버·키보드 포커스, 현재 단축키, 뷰포트 안쪽 배치와 입력 방해 여부를 검사한다.
 
 | CI 잡 | 확인 범위 |
 | --- | --- |
@@ -82,6 +84,6 @@
 | **라이선스 & 출처** | **Apache-2.0 단독 + `NOTICE`** (`https://github.com/bunnyloop7`) | §4(d) 재배포 출처 고지 및 특허 보호 유지(사용자 결과물 강제 없음) |
 | **플랫폼 & 공개** | **Windows + macOS 동시 개발 · 완성 시 v1.0 GitHub 공개** | M4 Pro 실기기 보유. 1차 배포는 Win 미서명 / macOS `ad-hoc 서명·미공증` + 안내 문서 |
 | **캡처 방식** | **커서 모니터 1대 불투명 고정 창 + 3모드(사각[기본]/창/전체) + 마지막 선택 기억** | 혼합 DPI·Space 리스크 제거, 창 호버 크롭 단일 파이프라인 |
-| **Mode 2 (구독 CLI 5종)** | **v1.0 포함 (Opt-in 기본 OFF, 3계층 검증 + 7대 격리 증거 통과분 활성)** | 연결·동의·검증 후 기본 `Enter` 선택 가능, 외부 사유 `Unsupported` 시 공개 비차단 |
+| **Mode 2 (구독 CLI 5종)** | **v1.0 포함 (Opt-in 기본 OFF, 현재 5종 모두 Experimental)** | 무료 진단 통과 또는 유효한 실호출 검증과 동의 후 기본 `Enter` 선택 가능. 7대 격리 증거는 Supported 승격 기준이다. |
 | **수동 가리기 & 바로 진행** | **수동 사각형 가리기(`redact`) v1.0 포함 · 모호 시 바로 진행도 확인 필수** | 크롭 외 민감정보 차단, 오독 0건 KPI와 정합성 유지 |
 | **코어 & UI 경계** | **React/TS(UI) + 순수 TS 코어(`packages/core`) + Rust(`src-tauri`, `ts-rs`)** | 60fps 캔버스·단일 렌더러·API 키/IPC/프로세스 보안 격리 |

@@ -205,22 +205,22 @@ export const ERROR_CATALOG: Record<ErrorCode, LocalizedErrorEntry> = {
   CLI_NOT_FOUND: {
     en: {
       cause: "The official CLI executable was not found.",
-      nextAction: "Install and sign in to the CLI, then re-run doctor in Settings.",
+      nextAction: "Install the CLI and run Free diagnosis in Settings.",
       retryMeaningful: false
     },
     zh: {
       cause: "未找到已安装的官方 CLI 可执行文件。",
-      nextAction: "请安装并登录对应 CLI，然后在设置中重新运行诊断。",
+      nextAction: "请安装对应 CLI，然后在设置中运行免费诊断。",
       retryMeaningful: false
     },
     ja: {
       cause: "公式 CLI 実行ファイルが見つかりませんでした。",
-      nextAction: "CLI をインストールしてログインした後、設定で診断を再実行してください。",
+      nextAction: "CLI をインストールして、設定で無料診断を実行してください。",
       retryMeaningful: false
     },
     ko: {
       cause: "설치된 공식 CLI 실행 파일을 찾지 못했습니다.",
-      nextAction: "CLI를 설치·로그인한 뒤 설정의 doctor 진단을 다시 실행하세요.",
+      nextAction: "CLI를 설치한 뒤 설정에서 무료 진단을 실행하세요.",
       retryMeaningful: false
     }
   },
@@ -253,24 +253,24 @@ export const ERROR_CATALOG: Record<ErrorCode, LocalizedErrorEntry> = {
     en: {
       cause: "Local CLI verification and user consent are incomplete.",
       nextAction:
-        "Complete doctor verification and consent in Settings before enabling it as default Enter.",
+        "Run Free diagnosis and consent to transfers in Settings before selecting the CLI for Enter.",
       retryMeaningful: false
     },
     zh: {
       cause: "尚未完成本地 CLI 连接验证与用户条款同意。",
-      nextAction: "请先在设置中完成诊断验证与同意确认，再将其设为默认 Enter 后端。",
+      nextAction: "请先在设置中通过免费诊断并同意传输，再将 CLI 设为默认 Enter 后端。",
       retryMeaningful: false
     },
     ja: {
       cause: "サブスクリプション CLI の接続検証と規約同意が完了していません。",
       nextAction:
-        "設定で診断検証と同意を完了してから標準 Enter バックエンドに設定してください。",
+        "設定で無料診断に合格し、送信に同意してから Enter の送信先に選んでください。",
       retryMeaningful: false
     },
     ko: {
       cause: "구독 CLI 연결 검증 및 약관 동의가 완료되지 않았습니다.",
       nextAction:
-        "설정에서 doctor 진단과 고지 동의를 완료한 뒤 기본 Enter 백엔드로 선택하세요.",
+        "설정에서 무료 진단을 통과하고 전송에 동의한 뒤 기본 Enter 백엔드로 선택하세요.",
       retryMeaningful: false
     }
   },
