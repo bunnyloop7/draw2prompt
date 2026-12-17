@@ -52,8 +52,8 @@ function Shortcuts({ d }: { d: Desktop }) {
   </>;
 }
 
-const cliNames: Record<Exclude<AgentHostId, "generic">, string> = {
-  codex: "codex", claude_code: "claude", antigravity: "agy", opencode: "opencode", kiro: "kiro-cli"
+const cliNames: Record<Exclude<AgentHostId, "generic" | "kiro">, string> = {
+  codex: "codex", claude_code: "claude", antigravity: "agy", opencode: "opencode"
 };
 const tierLabel = (t: ReturnType<typeof messages>, tier: AdapterSupportTier) =>
   tier === "supported" ? t.tierSupported : tier === "experimental" ? t.tierExperimental : "—";
@@ -249,8 +249,7 @@ function Provider({ d, b }: { d: Desktop; b: Backend }) {
         d.notify(t.cliCheckFailed);
         return;
       }
-      const missing = report.notes.some(n => n.startsWith("API key missing"));
-      throw { code: host ? "CLI_NOT_FOUND" : missing ? "MISSING_CREDENTIAL" : "PROVIDER_FAILED" };
+      throw { code: report.error_code ?? (host ? "CLI_NOT_FOUND" : "PROVIDER_FAILED") };
     }
     d.notify(t[report.connection_status]);
   }
@@ -259,7 +258,7 @@ function Provider({ d, b }: { d: Desktop; b: Backend }) {
     if (!frame || frame.selecting) return;
     const data = await payload(frame, p);
     const info = await api.previewExternalPayload({ ...data, backend: b });
-    const png = await api.previewExternalPng({ geometryJson: data.geometryJson, pngBytes: data.pngBytes });
+    const png = await api.previewExternalPng(info.preview_token);
     const url = URL.createObjectURL(new Blob([png], { type: "image/png" }));
     setPreview({ url, size: info.png_width + " × " + info.png_height + " px", prompt: safeText(info.prompt),
       warnings: (info.warnings ?? []).map(safeText) });
@@ -295,6 +294,7 @@ function Provider({ d, b }: { d: Desktop; b: Backend }) {
           else setTwo({ ...two, timeout_ms });
         }}/></label>
     </div>
+    {!first && <small>{t.kiroMode0Note}</small>}
     {first && <div className="endpoint">
       <label>{t.url}<input name="endpoint_url" data-tip={t.keyHelp} type="url" autoComplete="off" value={one.endpoint_url}
         onChange={e => setOne({ ...one, endpoint_url: e.target.value.trim() })}/></label>
@@ -364,6 +364,7 @@ function Provider({ d, b }: { d: Desktop; b: Backend }) {
     <section>
       <h3>{t.consent}</h3>
       <p>{t.terms}</p>
+      {host === "antigravity" && <small>{t.agySandboxNote}</small>}
       <small>{safeText(identity)} · {safeText(model)} · {first && one.is_local_server ? t.local : t.remote}</small>
       {(!frame || frame.selecting) && <small>{t.needFrame}</small>}
       <div className="row">
@@ -428,7 +429,14 @@ export function Settings({ d }: { d: Desktop }) {
             const enabled = e.target.checked;
             d.act(async () => { await api.setLaunchOnStartup(enabled); await d.refresh(); });
           }}/>{t.startup}</label>
-          <button data-tip={t.tip.updates} onClick={() => d.act(d.updates)}>{t.updates}</button>
+          <div className="row">
+            <button data-tip={t.tip.updates} onClick={() => d.act(d.updates)}>{t.updates}</button>
+            {d.updateInfo?.update_available && d.updateInfo.release_url && (
+              <a className="button" href={d.updateInfo.release_url} target="_blank" rel="noreferrer" data-tip={t.tip.openRelease}>
+                {t.openRelease}{d.updateInfo.latest_version ? ` (${d.updateInfo.latest_version})` : ""}
+              </a>
+            )}
+          </div>
         </section>
       </> : section === "keys" ? <Shortcuts d={d}/> : <Provider d={d} b={section}/>}
     </fieldset>

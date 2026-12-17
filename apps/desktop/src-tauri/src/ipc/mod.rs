@@ -16,10 +16,38 @@ use crate::state::{
     RecentSessionSummary, SessionStateSnapshot, SessionStatus, StoredFrame,
 };
 use crate::storage::TempCaptureStore;
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use std::sync::Arc;
 use std::time::Instant;
-use tauri::{AppHandle, Emitter, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use ts_rs::TS;
+
+/// Extracts the raw binary body from a Tauri v2 `InvokeBody::Raw` request.
+pub fn raw_body<'a>(request: &'a tauri::ipc::Request<'_>) -> Result<&'a [u8], AppError> {
+    match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) => Ok(bytes.as_slice()),
+        tauri::ipc::InvokeBody::Json(_) => Err(AppError::new(
+            ErrorCode::InternalStateError,
+            "expected raw binary IPC payload",
+        )),
+    }
+}
+
+/// Unpacks `[u32_le meta_len][UTF-8 JSON meta][raw binary payload]` without JSON array expansion
+/// or HTTP header size limits.
+pub fn unpack_binary_envelope<T: DeserializeOwned>(body: &[u8]) -> Result<(T, &[u8]), AppError> {
+    const MAX_META_BYTES: usize = 4 * 1024 * 1024;
+    if body.len() < 4 {
+        return Err(AppError::new(ErrorCode::ImageInvalidOrTooLarge, "binary payload truncated"));
+    }
+    let meta_len = u32::from_le_bytes([body[0], body[1], body[2], body[3]]) as usize;
+    if meta_len > MAX_META_BYTES || body.len() < 4 + meta_len {
+        return Err(AppError::new(ErrorCode::ImageInvalidOrTooLarge, "binary payload metadata out of bounds"));
+    }
+    let meta: T = serde_json::from_slice(&body[4..4 + meta_len])
+        .map_err(|e| AppError::new(ErrorCode::InternalStateError, format!("invalid binary IPC metadata: {e}")))?;
+    Ok((meta, &body[4 + meta_len..]))
+}
 
 pub const MAIN_ONLY: &[&str] = &[MAIN_LABEL];
 pub const OVERLAY_ONLY: &[&str] = &[OVERLAY_LABEL];
@@ -72,7 +100,12 @@ pub async fn start_monitor_capture(
     guard(&window, ANY_UI)?;
     lifecycle::hide_overlay(&app, &state);
     let app2 = app.clone();
-    let captured = tauri::async_runtime::spawn_blocking(move || lifecycle::capture_hiding_own_windows(&app2, true))
+    let captured = tauri::async_runtime::spawn_blocking(move || {
+        let st = app2.state::<AppState>();
+        let _guard = lifecycle::CaptureInFlightGuard::try_acquire(&st.capture_in_flight)
+            .ok_or_else(|| AppError::new(ErrorCode::OverlayNotReady, "another screen capture is already running"))?;
+        lifecycle::capture_hiding_own_windows(&app2, true)
+    })
         .await
         .map_err(|e| AppError::internal(format!("capture task: {e}")))??;
     let meta = lifecycle::store_screen_frame(&state, captured)?;
@@ -83,7 +116,8 @@ pub async fn start_monitor_capture(
     Ok(meta)
 }
 
-/// Binary IPC (`tauri::ipc::Response`): raw RGBA without JSON serialization.
+/// Binary IPC (`tauri::ipc::Response`): raw RGBA without JSON serialization; releases the state
+/// mutex before copying pixels.
 #[tauri::command]
 pub fn get_frame_rgba_binary(
     window: WebviewWindow,
@@ -91,11 +125,16 @@ pub fn get_frame_rgba_binary(
     frame_token: String,
 ) -> Result<tauri::ipc::Response, AppError> {
     guard(&window, ANY_UI)?;
-    let inner = state.lock()?;
-    let frame = inner.frames.get(&frame_token).ok_or_else(|| {
-        AppError::new(ErrorCode::SessionExpired, "frame token expired or unknown")
-    })?;
-    Ok(tauri::ipc::Response::new(frame.rgba.clone()))
+    let rgba = {
+        let inner = state.lock()?;
+        inner
+            .frames
+            .get(&frame_token)
+            .ok_or_else(|| AppError::new(ErrorCode::SessionExpired, "frame token expired or unknown"))?
+            .rgba
+            .clone()
+    };
+    Ok(tauri::ipc::Response::new(rgba.as_ref().clone()))
 }
 
 fn store_still_frame(state: &AppState, source: &str, w: u32, h: u32, rgba: Vec<u8>) -> Result<CaptureFrameMeta, AppError> {
@@ -103,7 +142,7 @@ fn store_still_frame(state: &AppState, source: &str, w: u32, h: u32, rgba: Vec<u
     let (generation, session_id) = inner.begin_new_session(SessionStatus::Annotating)?;
     let meta = lifecycle::new_frame_meta(session_id, generation, source, w, h, (0, 0), None, Vec::new());
     inner.frames.clear();
-    inner.frames.insert(meta.frame_token.clone(), StoredFrame { meta: meta.clone(), rgba });
+    inner.frames.insert(meta.frame_token.clone(), StoredFrame { meta: meta.clone(), rgba: Arc::new(rgba) });
     Ok(meta)
 }
 
@@ -115,53 +154,59 @@ pub fn open_clipboard_image_session(window: WebviewWindow, state: State<'_, AppS
 }
 
 /// PNG/JPEG/WebP/BMP, <= 50 MiB, <= 8K pixels; EXIF orientation applied; first animation frame.
+/// Accepts raw binary bytes via `tauri::ipc::Request` (no JSON integer-array expansion).
 #[tauri::command]
 pub fn open_still_image_bytes(
     window: WebviewWindow,
     state: State<'_, AppState>,
-    bytes: Vec<u8>,
+    request: tauri::ipc::Request<'_>,
 ) -> Result<CaptureFrameMeta, AppError> {
     guard(&window, ANY_UI)?;
-    let decoded = image_input::decode_still_image(&bytes)?;
+    let bytes = raw_body(&request)?;
+    let decoded = image_input::decode_still_image(bytes)?;
     store_still_frame(&state, "file", decoded.width, decoded.height, decoded.rgba)
 }
 
-/// Mode 0 copy. The temp PNG path (WSL-converted when enabled) is substituted only here, into
-/// the final clipboard text.
+#[derive(Debug, Deserialize)]
+struct CommitMode0Meta {
+    capture_id: String,
+    mode0_text: String,
+    geometry_json: String,
+    copy_mode: String,
+    save_temp_file: bool,
+}
+
+/// Mode 0 copy. Accepts binary envelope `[u32_le meta_len][CommitMode0Meta JSON][PNG bytes]`.
+/// The temp PNG path (WSL-converted when enabled) is substituted only here, into final clipboard text.
 #[tauri::command]
-#[allow(clippy::too_many_arguments)]
 pub fn commit_mode0_copy(
     window: WebviewWindow,
     app: AppHandle,
     state: State<'_, AppState>,
-    capture_id: String,
-    mode0_text: String,
-    geometry_json: String,
-    png_bytes: Vec<u8>,
-    copy_mode: String,
-    save_temp_file: bool,
+    request: tauri::ipc::Request<'_>,
 ) -> Result<CommitResultPayload, AppError> {
     guard(&window, ANY_UI)?;
-    let clean_png = providers::reencode_clean_sdr_png(&png_bytes)?;
+    let (meta, png_bytes): (CommitMode0Meta, &[u8]) = unpack_binary_envelope(raw_body(&request)?)?;
+    let clean_png = providers::reencode_clean_sdr_png(png_bytes)?;
     let (temp_dir, wsl) = {
         let inner = state.lock()?;
-        inner.require_active_frame(&capture_id)?;
+        inner.require_active_frame(&meta.capture_id)?;
         (inner.temp_dir.clone(), inner.settings.wsl_path_conversion)
     };
-    let temp_png_path = if save_temp_file {
-        Some(TempCaptureStore::new(temp_dir).save_annotated_png(&capture_id, &clean_png)?)
+    let temp_png_path = if meta.save_temp_file {
+        Some(TempCaptureStore::new(temp_dir).save_annotated_png(&meta.capture_id, &clean_png)?)
     } else {
         None
     };
-    let final_text = external::finalize_clipboard_text(&mode0_text, temp_png_path.as_deref(), wsl);
+    let final_text = external::finalize_clipboard_text(&meta.mode0_text, temp_png_path.as_deref(), wsl);
 
     let mut inner = state.lock()?;
-    inner.require_active_frame(&capture_id)?;
+    inner.require_active_frame(&meta.capture_id)?;
     if inner.status.is_resting() && inner.status != SessionStatus::ClipboardConflict {
         inner.transition(SessionStatus::Annotating)?;
     }
     inner.transition(SessionStatus::Copying)?;
-    let written = if copy_mode == "image" {
+    let written = if meta.copy_mode == "image" {
         platform::write_clipboard_png(&clean_png)
     } else {
         platform::write_clipboard_text(&final_text)
@@ -173,11 +218,11 @@ pub fn commit_mode0_copy(
     }
     let session_id = inner.session_id.clone();
     inner.last_result = Some(LastResultEntry {
-        capture_id,
+        capture_id: meta.capture_id,
         session_id,
         mode0_text: final_text,
         analysis_text: None,
-        geometry_json,
+        geometry_json: meta.geometry_json,
         png_bytes: clean_png,
         temp_png_path: temp_png_path.clone(),
         clipboard_conflict_pending: false,
@@ -186,6 +231,7 @@ pub fn commit_mode0_copy(
     inner.transition(SessionStatus::Complete)?;
     inner.frames.clear();
     inner.recent_session = None;
+    inner.last_preview_png = None;
     drop(inner);
     lifecycle::hide_overlay(&app, &state);
     Ok(CommitResultPayload {
@@ -259,6 +305,7 @@ pub fn cancel_current_session(
         }
         inner.frames.clear();
         inner.editor_handoff = None;
+        inner.last_preview_png = None;
         if !inner.status.is_resting() {
             inner.transition(SessionStatus::Cancelled)?;
         }
@@ -441,5 +488,20 @@ mod tests {
             assert!(matches!(permission.as_str(), Some("core:window:allow-hide"
                 | "core:window:allow-show" | "core:window:allow-set-focus" | "core:event:default")));
         }
+    }
+
+    #[test]
+    fn binary_envelope_roundtrips_meta_and_raw_bytes() {
+        #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+        struct M { a: String, n: u32 }
+        let json = serde_json::to_vec(&M { a: "한글".into(), n: 42 }).unwrap();
+        let mut buf = (json.len() as u32).to_le_bytes().to_vec();
+        buf.extend_from_slice(&json);
+        buf.extend_from_slice(&[0x89, b'P', b'N', b'G']);
+        let (m, bytes): (M, &[u8]) = unpack_binary_envelope(&buf).unwrap();
+        assert_eq!(m, M { a: "한글".into(), n: 42 });
+        assert_eq!(bytes, &[0x89, b'P', b'N', b'G']);
+        assert!(unpack_binary_envelope::<M>(&[1, 0]).is_err());
+        assert!(unpack_binary_envelope::<M>(&[99, 0, 0, 0, b'{', b'}']).is_err());
     }
 }

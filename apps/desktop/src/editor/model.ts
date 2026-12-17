@@ -139,6 +139,6 @@ export async function payload(frame: Frame, prefs: Preferences) {
     mode0Text: formatted(frame.session, prefs, "local"),
     externalText: formatted(frame.session, prefs, "external"),
     geometryJson: JSON.stringify(exportSessionGeometry(frame.session)),
-    pngBytes: Array.from(new Uint8Array(await blob.arrayBuffer()))
+    pngBytes: new Uint8Array(await blob.arrayBuffer())
   };
 }

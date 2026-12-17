@@ -144,8 +144,8 @@ The UI example used the text in the app preview. The other four used **Primary C
 
 - **Primary Target Platforms**: Windows + macOS (Tauri v2 · React/TypeScript · Rust)
 - **Languages (UI & Output)**: **English (default)**, **中文 (`zh`)**, **日本語 (`ja`)**, **한국어 (`ko`)** — instant switching in both the desktop app and browser harness
-- **Primary 5 Coding Agents**: Codex, Claude Code, Antigravity, OpenCode, Kiro
-- **Privacy Defaults**: Offline **Mode 0** by default (external transfer OFF), manual opaque rectangle redaction (`redact`), BYOK API keys stored in the OS keychain, 5 subscription CLIs opt-in (selectable as default `Enter` backend only after connect · verify · consent)
+- **Primary 5 Coding Agents (Mode 0)**: Codex, Claude Code, Antigravity, OpenCode, Kiro
+- **Privacy Defaults**: Offline **Mode 0** by default (external transfer OFF), manual opaque rectangle redaction (`redact`), BYOK API keys stored in the OS keychain, 4 subscription CLIs opt-in in Mode 2 (selectable as default `Enter` backend only after free diagnosis and consent; Mode 1 also requires approved live doctor)
 - **License**: **Apache-2.0** ([LICENSE](LICENSE), [NOTICE](NOTICE) · https://github.com/bunnyloop7)
 
 ### Key Features
@@ -158,8 +158,8 @@ The UI example used the text in the app preview. The other four used **Primary C
 - **CJK / IME-Safe UX**: Physical `event.code` shortcuts and `isComposing || keyCode === 229` guards prevent accidental `Enter` submission during CJK IME composition.
 - **3-Tier Backend Architecture**:
   - **Mode 0 (Default)**: Free, offline instant conversion (`drawprompt-format: 1`, `en`/`zh`/`ja`/`ko`, self-contained text by default even without installed skills).
-  - **Mode 1 (BYOK API / Ollama)**: OpenAI-compatible (including Ollama), Gemini, and Anthropic adapters with OS keychain credential isolation.
-  - **Mode 2 (5 Subscription CLIs Opt-in)**: Codex, Claude Code, Antigravity, OpenCode, Kiro — no OAuth/auth extraction, `.cmd`/`.ps1` shims blocked, enabled as default `Enter` only after connection, verification, and consent.
+  - **Mode 1 (BYOK API / Ollama)**: OpenAI-compatible (including Ollama), Gemini, Anthropic, OpenCode Zen, and OpenCode Go adapters with OS keychain credential isolation.
+  - **Mode 2 (4 Subscription CLIs Opt-in)**: Codex, Claude Code, Antigravity, OpenCode (Kiro is supported in Mode 0) — no OAuth/auth extraction, `.cmd`/`.ps1` shims blocked, enabled as default `Enter` only after free diagnosis and consent.
 
 ### Quick Start (Development)
 
@@ -329,8 +329,8 @@ drawprompt-format: 1
 
 - **主要目标平台**：Windows + macOS 双平台支持（Tauri v2 · React/TypeScript · Rust）
 - **支持语言（界面与输出）**：**English（默认）**、**中文 (`zh`)**、**日本語 (`ja`)**、**한국어 (`ko`)** — 桌面端与浏览器原型均支持即时切换
-- **主力 5 款编程代理**：Codex、Claude Code、Antigravity、OpenCode、Kiro
-- **默认隐私策略**：默认离线 **Mode 0**（关闭外部传输）、手动不透明矩形遮挡（`redact`）、BYOK API 密钥保存在系统钥匙串、5 款订阅 CLI 可选启用（需完成连接·验证·同意后才可设为默认 `Enter` 后端）
+- **主力 5 款编程代理（Mode 0）**：Codex、Claude Code、Antigravity、OpenCode、Kiro
+- **默认隐私策略**：默认离线 **Mode 0**（关闭外部传输）、手动不透明矩形遮挡（`redact`）、BYOK API 密钥保存在系统钥匙串、Mode 2 可选启用 4 款订阅 CLI（需通过免费诊断并同意后才可设为默认 `Enter` 后端；Mode 1 另需通过批准的实时诊断）
 - **开源协议**：**Apache-2.0**（[LICENSE](LICENSE)、[NOTICE](NOTICE) · https://github.com/bunnyloop7）
 
 ### 核心功能
@@ -343,8 +343,8 @@ drawprompt-format: 1
 - **CJK 输入法安全交互**：基于物理键位 `event.code` 的快捷键与 `isComposing || keyCode === 229` 保护机制，防止中文/日文/韩文组字期间按 `Enter` 误触发复制。
 - **三层后端架构**：
   - **Mode 0（默认）**：免费离线即时转换（`drawprompt-format: 1`，支持 `en`/`zh`/`ja`/`ko`，未安装技能时默认输出自包含文本）。
-  - **Mode 1（BYOK API / Ollama）**：支持 OpenAI 兼容接口（含 Ollama）、Gemini、Anthropic，并通过系统钥匙串隔离凭据。
-  - **Mode 2（5 款订阅 CLI 可选）**：Codex、Claude Code、Antigravity、OpenCode、Kiro — 禁止提取 OAuth/auth 令牌，拦截 `.cmd`/`.ps1` shim，通过连接·验证·同意后才可设为默认 `Enter` 后端。
+  - **Mode 1（BYOK API / Ollama）**：支持 OpenAI 兼容接口（含 Ollama）、Gemini、Anthropic、OpenCode Zen 与 OpenCode Go，并通过系统钥匙串隔离凭据。
+  - **Mode 2（4 款订阅 CLI 可选）**：Codex、Claude Code、Antigravity、OpenCode（Kiro 支持 Mode 0） — 禁止提取 OAuth/auth 令牌，拦截 `.cmd`/`.ps1` shim，通过免费诊断与同意后才可设为默认 `Enter` 后端。
 
 ### 快速开始（Development）
 
@@ -514,8 +514,8 @@ UI 開発の例ではアプリのプレビューに表示された原文を、�
 
 - **主要ターゲットプラットフォーム**：Windows + macOS 同時対応（Tauri v2 · React/TypeScript · Rust）
 - **対応言語（UI・出力）**：**English（既定）**、**中文 (`zh`)**、**日本語 (`ja`)**、**한국어 (`ko`)** — デスクトップ版・ブラウザ版の両方で即時切替可能
-- **主要コーディングエージェント 5種**：Codex、Claude Code、Antigravity、OpenCode、Kiro
-- **プライバシー既定値**：オフライン **Mode 0** が既定（外部送信 OFF）、手動不透明マスク（`redact`）、BYOK API キーの OS キーチェーン保存、サブスクリプション CLI 5種 Opt-in（接続・検証・同意後にのみ標準 `Enter` バックエンドとして選択可能）
+- **主要コーディングエージェント 5種（Mode 0）**：Codex、Claude Code、Antigravity、OpenCode、Kiro
+- **プライバシー既定値**：オフライン **Mode 0** が既定（外部送信 OFF）、手動不透明マスク（`redact`）、BYOK API キーの OS キーチェーン保存、Mode 2 サブスクリプション CLI 4種 Opt-in（無料診断と同意後に標準 `Enter` として選択可能、Mode 1 は承認済みの実診断も必要）
 - **ライセンス**：**Apache-2.0**（[LICENSE](LICENSE)、[NOTICE](NOTICE) · https://github.com/bunnyloop7）
 
 ### 主な機能
@@ -528,8 +528,8 @@ UI 開発の例ではアプリのプレビューに表示された原文を、�
 - **CJK / IME 安全 UX**：物理キー `event.code` ベースのショートカットと `isComposing || keyCode === 229` ガードにより、日本語・中国語・韓国語 IME 変換中の `Enter` 誤確定を防ぎます。
 - **3層バックエンド構成**：
   - **Mode 0（既定）**：無料・オフライン即時変換（`drawprompt-format: 1`、`en`/`zh`/`ja`/`ko` 対応、スキル未導入環境でも自己完結テキストを出力）。
-  - **Mode 1（BYOK API / Ollama）**：OpenAI 互換（Ollama 含む）・Gemini・Anthropic アダプター＋OS キーチェーン隔離。
-  - **Mode 2（サブスクリプション CLI 5種 Opt-in）**：Codex、Claude Code、Antigravity、OpenCode、Kiro — OAuth/auth 抽出禁止、`.cmd`/`.ps1` shim 遮断、接続・検証・同意通過後にのみ標準 `Enter` として有効化可能。
+  - **Mode 1（BYOK API / Ollama）**：OpenAI 互換（Ollama 含む）・Gemini・Anthropic・OpenCode Zen・OpenCode Go アダプター＋OS キーチェーン隔離。
+  - **Mode 2（サブスクリプション CLI 4種 Opt-in）**：Codex、Claude Code、Antigravity、OpenCode（Kiro は Mode 0 対応） — OAuth/auth 抽出禁止、`.cmd`/`.ps1` shim 遮断、無料診断と同意通過後にのみ標準 `Enter` として有効化可能。
 
 ### クイックスタート（Development）
 
@@ -699,8 +699,8 @@ UI 개발에는 앱 미리보기 원문을, 나머지 네 사례에는 **기본 
 
 - **1차 타깃 플랫폼**: Windows + macOS 동시 지원 (Tauri v2 · React/TypeScript · Rust)
 - **지원 언어 (UI 및 출력)**: **English (기본)**, **中文 (`zh`)**, **日本語 (`ja`)**, **한국어 (`ko`)** — 데스크톱 앱과 브라우저 하네스 모두 즉시 전환 지원
-- **주력 코딩 에이전트 5종**: Codex, Claude Code, Antigravity, OpenCode, Kiro
-- **프라이버시 기본값**: 오프라인 **Mode 0** 기본(외부 전송 OFF), 수동 사각형 가리기(`redact`), BYOK API 키 OS 키체인 저장, 구독 CLI 5종 Opt-in(연결·검증·동의 후 기본 `Enter` 선택 가능)
+- **주력 코딩 에이전트 5종 (Mode 0)**: Codex, Claude Code, Antigravity, OpenCode, Kiro
+- **프라이버시 기본값**: 오프라인 **Mode 0** 기본(외부 전송 OFF), 수동 사각형 가리기(`redact`), BYOK API 키 OS 키체인 저장, Mode 2 구독 CLI 4종 Opt-in(무료 진단·동의 후 기본 `Enter` 선택 가능, Mode 1은 승인형 실호출 진단 포함)
 - **라이선스**: **Apache-2.0** ([LICENSE](LICENSE), [NOTICE](NOTICE) · https://github.com/bunnyloop7)
 
 ### 핵심 기능
@@ -713,8 +713,8 @@ UI 개발에는 앱 미리보기 원문을, 나머지 네 사례에는 **기본 
 - **한글/CJK IME 안전 UX**: `event.code` 기반 단축키와 `isComposing || keyCode === 229` 가드로 한글·중국어·일본어 조합 중 `Enter` 오복사를 방지합니다.
 - **3단 백엔드 구조**:
   - **Mode 0 (기본)**: 무료·오프라인 즉시 변환 (`drawprompt-format: 1`, `en`/`zh`/`ja`/`ko`, 스킬 미설치 환경 자기완결 텍스트 기본).
-  - **Mode 1 (BYOK API / Ollama)**: OpenAI-compatible(Ollama 포함), Gemini, Anthropic 어댑터 + OS 키체인 격리.
-  - **Mode 2 (구독 CLI 5종 Opt-in)**: Codex, Claude Code, Antigravity, OpenCode, Kiro — OAuth/auth 추출 금지, `.cmd`/`.ps1` shim 차단, 연결·검증·동의 통과 후 기본 `Enter` 백엔드 선택 가능.
+  - **Mode 1 (BYOK API / Ollama)**: OpenAI-compatible(Ollama 포함), Gemini, Anthropic, OpenCode Zen, OpenCode Go 어댑터 + OS 키체인 격리.
+  - **Mode 2 (구독 CLI 4종 Opt-in)**: Codex, Claude Code, Antigravity, OpenCode (Kiro는 Mode 0 지원) — OAuth/auth 추출 금지, `.cmd`/`.ps1` shim 차단, 무료 진단·동의 통과 후 기본 `Enter` 백엔드 선택 가능.
 
 ### 빠른 시작 (Development)
 

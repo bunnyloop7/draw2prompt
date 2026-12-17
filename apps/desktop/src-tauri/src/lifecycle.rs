@@ -6,6 +6,8 @@ use crate::overlay::{OverlayPhase, OVERLAY_READY_TIMEOUT};
 use crate::platform::{self, CapturedMonitor};
 use crate::state::{AppState, CaptureFrameMeta, SessionStatus, StoredFrame};
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use ts_rs::TS;
@@ -117,7 +119,7 @@ pub fn store_screen_frame(state: &AppState, captured: CapturedMonitor) -> Result
         meta.frame_token.clone(),
         StoredFrame {
             meta: meta.clone(),
-            rgba: captured.rgba,
+            rgba: Arc::new(captured.rgba),
         },
     );
     inner.transition(SessionStatus::SelectingRegion)?;
@@ -190,6 +192,8 @@ pub fn hide_overlay(app: &AppHandle, state: &AppState) {
 }
 
 /// Hands a stored frame to the parked overlay and arms the deadline watchdog.
+/// If emitting to the overlay fails after `begin()`, resets the controller and recreates the
+/// overlay so it can never get stuck in `Preparing`.
 fn route_to_overlay(
     app: &AppHandle,
     state: &AppState,
@@ -208,9 +212,18 @@ fn route_to_overlay(
         meta: meta.clone(),
         editor_state_json,
     };
-    overlay
-        .emit_to(OVERLAY_LABEL, EVT_OVERLAY_PREPARE, &payload)
-        .map_err(|e| AppError::new(ErrorCode::OverlayNotReady, format!("overlay emit: {e}")))?;
+    if let Err(e) = overlay.emit_to(OVERLAY_LABEL, EVT_OVERLAY_PREPARE, &payload) {
+        if let Ok(mut inner) = state.lock() {
+            inner.overlay.reset_for_recreate();
+        }
+        let app2 = app.clone();
+        std::thread::spawn(move || {
+            let _ = recreate_overlay(&app2);
+        });
+        show_main(app);
+        let _ = app.emit_to(MAIN_LABEL, EVT_CAPTURE_READY, &payload);
+        return Err(AppError::new(ErrorCode::OverlayNotReady, format!("overlay emit: {e}")));
+    }
 
     let app2 = app.clone();
     let token = meta.frame_token.clone();
@@ -236,11 +249,31 @@ fn overlay_ready(state: &AppState) -> Result<bool, AppError> {
     Ok(inner.overlay.can_begin())
 }
 
+pub struct CaptureInFlightGuard<'a>(&'a std::sync::atomic::AtomicBool);
+
+impl<'a> CaptureInFlightGuard<'a> {
+    pub fn try_acquire(flag: &'a std::sync::atomic::AtomicBool) -> Option<Self> {
+        flag.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .ok()
+            .map(|_| Self(flag))
+    }
+}
+
+impl Drop for CaptureInFlightGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
 /// Global shortcut / tray "Capture": pre-warmed overlay when attached, else the legacy main path.
+/// Serialized via `capture_in_flight` so rapid shortcut/tray bursts cannot overlap.
 pub fn trigger_capture(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         let state = app.state::<AppState>();
+        let Some(_guard) = CaptureInFlightGuard::try_acquire(&state.capture_in_flight) else {
+            return;
+        };
         if let Err(e) = trigger_capture_blocking(&app, &state) {
             show_main(&app);
             let _ = app.emit_to(MAIN_LABEL, EVT_CAPTURE_ERROR, &e);

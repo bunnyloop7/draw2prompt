@@ -6,7 +6,7 @@
 ## 1. 현재 상태 요약
 - **원격 저장소**: `https://github.com/bunnyloop7/draw2prompt` (Public)
 - **현재 브랜치**: `feat/v1-implementation` (`origin/feat/v1-implementation` 추적)
-- **현재 단계**는 1단계 확장 계약 `02442cd`에 모델 선택·키체인·기본 Enter·4언어 툴팁을 연결한 2단계에, 독립 정적 감사 결함(P0-1, P1-1·3·4·5·6·7, P2) 수정을 더한 상태다. UI 변경을 포함한 브랜치 HEAD의 [GitHub Actions CI](https://github.com/bunnyloop7/draw2prompt/actions/workflows/ci.yml) 3개 잡이 모두 성공하면 실기기 검증에 인계한다. `main` 통합 및 릴리스는 별도 승인이 필요하다.
+- **현재 단계**는 2단계 UI 및 1차 감사 수정(`a08ea7c`)에 이어, 2차 독립 감사와 저비용 실CLI 5종 검증에서 확인된 차단 결함(Kiro Mode 2 제외·`agy` `-p` JSON 수정·오버레이/캡처 동시성·키 다이제스트 무효화·바이너리 PNG IPC·실제 아이콘 및 macOS 14.0+ 번들 설정·파서/외부 정화 보강)을 마감한 상태다. 브랜치 HEAD의 [GitHub Actions CI](https://github.com/bunnyloop7/draw2prompt/actions/workflows/ci.yml) 3개 잡이 모두 성공하면 실기기 검증에 인계한다. `main` 통합 및 릴리스는 별도 승인이 필요하다.
 - **로컬 환경 (2026-12-16 확인)**:
   - `git`: 2.40.1.windows.1 (`bunnyloop7`), `gh`: 2.100.0 (로그인 완료)
   - `node`: v24.18.0 / `npm`: 11.16.0
@@ -92,15 +92,26 @@
 - **UI**: 설정의 Mode 제목·탐색·등급·동의·URL·CLI·목록 출처·초 단위와 상태 표시줄의 외부 전송 OFF를 4언어로 옮겼다. 단축키 표시는 `Mod+`를 플랫폼별 `Ctrl+`/`Cmd+`로 바꾼다. 짧은 창에서는 툴팁을 창 너비까지 넓히고 글꼴을 줄여 잘리지 않게 한다.
 - **IPC 변경**: 제거 — 미사용 `run_mode1_background_analysis`, `run_mode2_background_analysis` / 변경 — `preview_external_payload(backend?)`, `ExternalPayloadPreview.warnings`, `ProviderVerificationState.api_key_stored`·`api_key_generation`(생성 타입 48개 유지)
 
+### 2차 감사·실CLI 검증 결함 마감 (2026-12-17)
+
+- **Mode 2 Kiro 제외 및 `agy` 수정**: `kiro-cli`는 직접 이미지 첨부 플래그가 없고 `--trust-tools=fs_read`가 샌드박스 밖 읽기 위험을 남기므로 Mode 2에서 제외했다(Mode 0 오프라인 호스트는 유지, 기존 설정의 `active_cli=kiro`는 로드 시 안전 이관). `agy`는 실호출에서 확인된 `-p` 필수 인수 크래시를 수정해 `--sandbox --disable-slash-commands --output-format=json -p "<고정 안전 안내>"` + 빈 샌드박스 `prompt.txt`/`input.png` + JSON 파서로 전환했다. 정책 리비전은 `adapters-2026-12-v3`다.
+- **Mode 2 파서·doctor 보강**: OpenCode 파서는 명시적 거부가 아닌 `tool_use`(`completed`·`running`·상태 누락)를 모두 거부하고, Claude 파서는 `assistant`의 `tool_use` 블록도 검사하며, Codex 파서는 `web_fetch`/`fetch`/`read_url` 차단 및 `error` 이벤트 공존 시 실패 처리한다. `check_doctor_answer`는 영어 부정 구문(`not green or blue`)을 제외하고 CJK 한자 복합어(`赤字`·`青空`·`青年`·`緑茶`) 오탐을 차단한다.
+- **오버레이·캡처 동시성 및 트레이 안전**: `route_to_overlay`에서 `emit_to` 실패 시 `reset_for_recreate()` + 재생성 + `main` 폴백으로 `Preparing` 고착을 방지했고, `capture_in_flight` 원자 가드로 빠른 연속 단축키/트레이 캡처 경쟁을 차단했다. 트레이 생성 실패 시 메인 창 닫기를 허용하며, 트레이 재열기 실패도 `EVT_CAPTURE_ERROR`로 UI에 전달한다.
+- **Mode 1/2 키 다이제스트 무효화**: `ProviderVerificationState.api_key_digest`(비비밀 SHA-256 16진 접두어)를 추가해 OS 키체인에서 키 값만 외부 교체돼도 Mode 1·2 지문·진단·실행 전 검사에서 즉시 무효화한다. Mode 1 키 저장/삭제도 설정 저장을 키체인 변경보다 먼저 수행하도록 일치시켰다. `record_provider_consent`는 `target.backend` 기준으로 게이트를 반환하며, 비활성 CLI 동의 철회 시 활성 기본 Enter를 유지한다.
+- **바이너리 PNG IPC 및 프레임 공유**: `open_still_image_bytes`, `commit_mode0_copy`, `start_background_analysis`, `preview_external_payload`에서 `Array.from` JSON 정수 배열 전송을 제거하고 원시 바이너리 봉투(`tauri::ipc::Request`)로 전환했다. 미리보기는 1회 업로드 후 `preview_token`으로 캐시된 PNG를 조회한다. `StoredFrame.rgba`는 `Arc<Vec<u8>>`로 감싸 상태 락 점유 중 픽셀 복사를 제거했다.
+- **외부 텍스트 정화·UI·번들**: `external.rs`에 콜론(`:`) 경계 경로·확장 Unix 루트 5종(`/srv/`, `/data/`, `/Applications/`, `/Library/`, `/System/`)·비밀값 마스킹을 추가했다. `App.tsx`의 `CLIPBOARD_CONFLICT` 제목을 4언어화하고, `Settings.tsx`는 영어 문구 비교 대신 `FastDiagnoseReport.error_code`를 사용하며, 업데이트 확인 시 클릭 가능한 GitHub 릴리스 링크를 표시한다. `icons/`에 브랜드 SVG 기반 실제 아이콘 세트(`32x32.png`, `128x128.png`, `128x128@2x.png`, `icon.png`, 다중 해상도 `icon.ico`, `icon.icns`)와 `tauri.conf.json`의 `bundle.icon`·`bundle.macOS.minimumSystemVersion: "14.0"`을 반영하고 `scripts/ci/check-repo.mjs`에 검증을 추가했다.
+
 ## 3. 자동 검증 결과 요약 (2026-12-17, Windows 로컬)
 - `npm run typecheck`: **실행 통과** (3개 워크스페이스)
 - `npm test -- --maxWorkers=1` (Vitest): **실행 통과** (5개 파일, 81/81 통과)
 - `npm run build`: **실행 통과** (`@draw2prompt/core`, `@draw2prompt/browser-harness`, `@draw2prompt/desktop`)
-- `npm run test:e2e` 실행 통과. Chromium 30건과 WebKit 30건, 총 60건을 headless 워커 1개로 실행했다. 320×180 크롭·마스크 기준 PNG 4종은 픽셀 차이 0으로 비교한다. `test-results/draw2prompt-e2e/` 아래의 합성 시나리오 캡처로 OpenCode Zen·Go 선택 UI와 기본 Enter, 오버레이·에디터·가리기·결과 검토·다국어 오류 및 호버·포커스 안내를 시각 검수했다.
-- `cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` 실행 통과. 테스트 러너 집계는 134건이다. 실제 클립보드 쓰기 본문은 로컬에서 실행하지 않고 CI에서만 실행한다.
-- 빈 임시 디렉터리로 `TS_RS_EXPORT_DIR`를 지정해 `ts-rs`로 생성한 48개 파일과 `apps/desktop/src/types/generated/`의 차이가 없음을 확인했다. 생성 디렉터리의 추가·삭제도 비교 대상이다.
-- `cargo build --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` 실행 통과. Windows 개발 빌드에서 경고가 없었다.
-- `npm run ci:check`: **실행 통과**
+- `npm run test:e2e`: **실행 통과** (Chromium 29건 + WebKit 29건 = 총 58건, headless 워커 1개). 320×180 크롭·마스크 기준 PNG 4종 픽셀 차이 0 검증 포함.
+- `cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml -- --test-threads=1`: **실행 통과** (135/135 통과). 실제 클립보드 쓰기 본문은 로컬에서 실행하지 않고 CI에서만 실행한다.
+- 빈 임시 디렉터리로 `TS_RS_EXPORT_DIR`를 지정해 `ts-rs`로 생성한 48개 파일과 `apps/desktop/src/types/generated/`의 차이가 없음을 확인했다.
+- `cargo build --locked --manifest-path apps/desktop/src-tauri/Cargo.toml`: **실행 통과** (경고 0)
+- `cargo run --locked --example diagnose_cli --manifest-path apps/desktop/src-tauri/Cargo.toml -- --models`: **실행 통과** (4종 CLI `BinaryFound`, 격리 플래그 전부 도움말 확인)
+- 저비용 실CLI 4종 프로브(사용자 승인, OAuth/auth 미접근): `codex`(`gpt-6-luna`), `claude`(`haiku`), `agy`(`gemini-4-hydrogen-low`), `opencode`(`opencode-go/deepseek-v4.1-flash`) 모두 합성 색 사각형 판독 통과
+- `npm run ci:check`: **실행 통과** (`LICENSE`, `NOTICE`, JSON Schema, `SKILL.md`, 비밀값·개인 경로 스캔, Markdown 링크, `tauri.conf.json` macOS 14.0+ 및 실제 아이콘 검증)
 - GitHub Actions CI(`ts-and-repo-gates`, `rust-windows`, `rust-macos`): push 후 실행 기록이 정본
 
 ## 4. 다음 재개 지점 (Next Action)

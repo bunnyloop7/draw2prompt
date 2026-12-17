@@ -93,10 +93,29 @@ pub fn mask_secrets(input: &str) -> String {
 
     let mut out = String::with_capacity(text.len());
     let mut redact_next = false;
-    for token in text.split_whitespace() {
-        if !out.is_empty() {
-            out.push(' ');
+    let mut chars = text.char_indices().peekable();
+    while let Some((start, ch)) = chars.peek().copied() {
+        if ch.is_whitespace() {
+            let mut end = start;
+            while let Some((i, c)) = chars.peek().copied() {
+                if !c.is_whitespace() {
+                    break;
+                }
+                end = i + c.len_utf8();
+                chars.next();
+            }
+            out.push_str(&text[start..end]);
+            continue;
         }
+        let mut end = start;
+        while let Some((i, c)) = chars.peek().copied() {
+            if c.is_whitespace() {
+                break;
+            }
+            end = i + c.len_utf8();
+            chars.next();
+        }
+        let token = &text[start..end];
         if redact_next {
             out.push_str("***REDACTED***");
             redact_next = false;

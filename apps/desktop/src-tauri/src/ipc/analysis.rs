@@ -3,7 +3,7 @@
 //! generation-checked results, cancellation (process tree kill), and clipboard-conflict hold.
 
 use super::settings::{mode1_gate, mode2_gate};
-use super::{guard, ANY_UI};
+use super::{guard, raw_body, unpack_binary_envelope, ANY_UI};
 use crate::errors::{AppError, ErrorCode};
 use crate::lifecycle::EVT_ANALYSIS_PROGRESS;
 use crate::platform;
@@ -31,8 +31,6 @@ pub struct AnalysisRequest {
     /// Sanitized again in Rust either way.
     pub external_text: Option<String>,
     pub geometry_json: String,
-    /// Annotated PNG at crop size.
-    pub png_bytes: Vec<u8>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -65,6 +63,8 @@ pub struct ExternalPayloadPreview {
     pub png_height: u32,
     #[ts(type = "number")]
     pub png_bytes: u64,
+    /// One-shot token for `preview_external_png` so the prepared PNG is fetched without re-uploading.
+    pub preview_token: String,
     /// Things the preview cannot confirm about the target (e.g. an OpenCode model whose image
     /// support the free catalog does not confirm); shown, never a block.
     pub warnings: Vec<String>,
@@ -92,26 +92,38 @@ pub fn build_external_prompt(mode0_text: &str, external_text: Option<&str>) -> R
     Ok((sanitized, prompt))
 }
 
-/// `backend`: the target the preview is for; Mode 1 OpenCode adds the free catalog's image check.
+#[derive(Debug, Deserialize)]
+struct PreviewExternalMeta {
+    mode0_text: String,
+    external_text: Option<String>,
+    geometry_json: String,
+    backend: Option<AnalysisBackend>,
+}
+
+/// Accepts binary envelope `[u32_le meta_len][PreviewExternalMeta JSON][PNG bytes]`.
+/// Prepares the exact external PNG once and caches it under `preview_token` for `preview_external_png`.
 #[tauri::command]
 pub async fn preview_external_payload(
     window: WebviewWindow,
     state: State<'_, AppState>,
-    mode0_text: String,
-    external_text: Option<String>,
-    geometry_json: String,
-    png_bytes: Vec<u8>,
-    backend: Option<AnalysisBackend>,
+    request: tauri::ipc::Request<'_>,
 ) -> Result<ExternalPayloadPreview, AppError> {
     guard(&window, ANY_UI)?;
-    let (sanitized, prompt) = build_external_prompt(&mode0_text, external_text.as_deref())?;
-    let png = external::prepare_external_png(&png_bytes, &geometry_json)?;
+    let (meta, png_bytes): (PreviewExternalMeta, &[u8]) = unpack_binary_envelope(raw_body(&request)?)?;
+    let (sanitized, prompt) = build_external_prompt(&meta.mode0_text, meta.external_text.as_deref())?;
+    let png = external::prepare_external_png(png_bytes, &meta.geometry_json)?;
     let dims = image::load_from_memory_with_format(&png, image::ImageFormat::Png)
         .map(|i| (i.width(), i.height()))
         .unwrap_or((0, 0));
+    let png_len = png.len() as u64;
+    let preview_token = uuid::Uuid::new_v4().simple().to_string();
+    let mode1_cfg = {
+        let mut inner = state.lock()?;
+        inner.last_preview_png = Some((preview_token.clone(), png));
+        (meta.backend == Some(AnalysisBackend::Mode1)).then(|| inner.settings.mode1.clone())
+    };
     let mut warnings = Vec::new();
-    if backend == Some(AnalysisBackend::Mode1) {
-        let cfg = state.lock()?.settings.mode1.clone();
+    if let Some(cfg) = mode1_cfg {
         match mode1::opencode_image_check(&cfg).await {
             Ok(Some(w)) => warnings.push(w),
             Ok(None) => {}
@@ -126,19 +138,27 @@ pub async fn preview_external_payload(
         redacted_paths: sanitized.redacted_paths as u32,
         png_width: dims.0,
         png_height: dims.1,
-        png_bytes: png.len() as u64,
+        png_bytes: png_len,
+        preview_token,
     })
 }
 
-/// The exact PNG that would leave the machine (crop + redactions, no metadata), as binary IPC.
+/// Returns the cached prepared PNG from `preview_external_payload` as binary IPC without re-uploading.
 #[tauri::command]
 pub fn preview_external_png(
     window: WebviewWindow,
-    geometry_json: String,
-    png_bytes: Vec<u8>,
+    state: State<'_, AppState>,
+    preview_token: String,
 ) -> Result<tauri::ipc::Response, AppError> {
     guard(&window, ANY_UI)?;
-    Ok(tauri::ipc::Response::new(external::prepare_external_png(&png_bytes, &geometry_json)?))
+    let bytes = {
+        let inner = state.lock()?;
+        match inner.last_preview_png.as_ref() {
+            Some((tok, png)) if tok == &preview_token => png.clone(),
+            _ => return Err(AppError::new(ErrorCode::SessionExpired, "preview token expired or unknown")),
+        }
+    };
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 struct Prepared {
@@ -202,7 +222,7 @@ fn review_status(before: Option<u64>, after: Option<u64>) -> (SessionStatus, Ana
     }
 }
 
-pub async fn run_analysis(app: &AppHandle, state: &AppState, req: AnalysisRequest, default_enter: bool) -> Result<AnalysisOutcome, AppError> {
+pub async fn run_analysis(app: &AppHandle, state: &AppState, req: AnalysisRequest, png_bytes: Vec<u8>, default_enter: bool) -> Result<AnalysisOutcome, AppError> {
     // 1) Gate + payload preparation (fail before any network / process work).
     let host = match req.backend {
         AnalysisBackend::Mode1 => None,
@@ -220,8 +240,8 @@ pub async fn run_analysis(app: &AppHandle, state: &AppState, req: AnalysisReques
         authorize(&inner.settings, host, default_enter)?;
     }
     let (_sanitized, prompt) = build_external_prompt(&req.mode0_text, req.external_text.as_deref())?;
-    let external_png = external::prepare_external_png(&req.png_bytes, &req.geometry_json)?;
-    let local_png = providers::reencode_clean_sdr_png(&req.png_bytes)?;
+    let external_png = external::prepare_external_png(&png_bytes, &req.geometry_json)?;
+    let local_png = providers::reencode_clean_sdr_png(&png_bytes)?;
 
     // 2) Register the job for this generation.
     let prepared = {
@@ -308,7 +328,7 @@ pub async fn run_analysis(app: &AppHandle, state: &AppState, req: AnalysisReques
             tauri::async_runtime::spawn_blocking(move || {
                 cli::check_installation(host, expected.as_ref())?;
                 let key = crate::storage::load_secret_from_keyring(&cli::key_account(host))?;
-                cli::check_key_presence(expected.as_ref(), key.is_some())?;
+                cli::check_key_state(expected.as_ref(), key.as_deref())?;
                 let run = CliRun { host, model_id: &model, timeout, png: &png, prompt: &prompt, api_key: key.as_deref() };
                 cli::run_cli(&run, &cancel).map(|r| r.text)
             })
@@ -426,16 +446,24 @@ pub async fn run_analysis(app: &AppHandle, state: &AppState, req: AnalysisReques
     })
 }
 
+#[derive(Debug, Deserialize)]
+struct StartAnalysisMeta {
+    request: AnalysisRequest,
+    default_enter: Option<bool>,
+}
+
+/// Accepts binary envelope `[u32_le meta_len][StartAnalysisMeta JSON][PNG bytes]`.
 #[tauri::command]
 pub async fn start_background_analysis(
     window: WebviewWindow,
     app: AppHandle,
     state: State<'_, AppState>,
-    request: AnalysisRequest,
-    default_enter: Option<bool>,
+    request: tauri::ipc::Request<'_>,
 ) -> Result<AnalysisOutcome, AppError> {
     guard(&window, ANY_UI)?;
-    run_analysis(&app, &state, request, default_enter.unwrap_or(false)).await
+    let (meta, png_bytes): (StartAnalysisMeta, &[u8]) = unpack_binary_envelope(raw_body(&request)?)?;
+    let png = png_bytes.to_vec();
+    run_analysis(&app, &state, meta.request, png, meta.default_enter.unwrap_or(false)).await
 }
 
 /// Cancels only the background analysis (kills the CLI process tree / aborts the request).

@@ -97,7 +97,7 @@ pub struct CaptureFrameMeta {
 
 pub struct StoredFrame {
     pub meta: CaptureFrameMeta,
-    pub rgba: Vec<u8>,
+    pub rgba: Arc<Vec<u8>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -262,6 +262,8 @@ pub struct AppStateInner {
     pub analysis: Option<AnalysisJob>,
     pub overlay: OverlayController,
     pub doctor_approvals: HashMap<String, DoctorApproval>,
+    /// One-shot cached prepared external PNG `(token, bytes)` from `preview_external_payload`.
+    pub last_preview_png: Option<(String, Vec<u8>)>,
     pub startup: StartupReport,
     pub active_error: Option<String>,
 }
@@ -296,6 +298,7 @@ impl AppStateInner {
         self.session_id = Some(session_id.clone());
         self.active_error = None;
         self.editor_handoff = None;
+        self.last_preview_png = None;
         Ok((self.generation, session_id))
     }
 
@@ -349,6 +352,10 @@ impl AppStateInner {
 
 pub struct AppState {
     pub inner: Mutex<AppStateInner>,
+    /// Guards global-shortcut / tray / button capture triggers from overlapping.
+    pub capture_in_flight: AtomicBool,
+    /// Set once tray creation succeeds; when false, closing the main window exits instead of hiding.
+    pub tray_available: AtomicBool,
 }
 
 impl AppState {
@@ -369,9 +376,12 @@ impl AppState {
                 analysis: None,
                 overlay: OverlayController::new(),
                 doctor_approvals: HashMap::new(),
+                last_preview_png: None,
                 startup: StartupReport::default(),
                 active_error: None,
             }),
+            capture_in_flight: AtomicBool::new(false),
+            tray_available: AtomicBool::new(false),
         }
     }
 
@@ -470,7 +480,7 @@ mod tests {
             windows: vec![],
         };
         inner.recent_session = Some(RecentSession {
-            frame: StoredFrame { meta, rgba: vec![0, 0, 0, 255] },
+            frame: StoredFrame { meta, rgba: Arc::new(vec![0, 0, 0, 255]) },
             editor_state_json: "{}".into(),
             created_at: Instant::now(),
         });

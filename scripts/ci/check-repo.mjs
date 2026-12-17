@@ -106,10 +106,47 @@ for (const md of mdFiles) {
   }
 }
 
+// 5. Desktop bundle metadata & real icon asset checks (Windows + macOS 14.0+)
+const tauriConfPath = path.join(ROOT, "apps/desktop/src-tauri/tauri.conf.json");
+check(fs.existsSync(tauriConfPath), "Missing apps/desktop/src-tauri/tauri.conf.json");
+if (fs.existsSync(tauriConfPath)) {
+  try {
+    const conf = JSON.parse(fs.readFileSync(tauriConfPath, "utf8"));
+    const minMac = conf?.bundle?.macOS?.minimumSystemVersion;
+    check(typeof minMac === "string" && parseFloat(minMac) >= 14.0, "tauri.conf.json bundle.macOS.minimumSystemVersion must be >= 14.0");
+    const icons = Array.isArray(conf?.bundle?.icon) ? conf.bundle.icon : [];
+    check(icons.length >= 5, "tauri.conf.json bundle.icon must list PNG, ICNS, and ICO assets");
+    const expectedDims = { "32x32.png": 32, "128x128.png": 128, "128x128@2x.png": 256 };
+    for (const rel of icons) {
+      const full = path.join(ROOT, "apps/desktop/src-tauri", rel);
+      if (!fs.existsSync(full)) {
+        failures.push(`Missing bundle icon: ${rel}`);
+        continue;
+      }
+      const buf = fs.readFileSync(full);
+      const base = path.basename(rel);
+      if (rel.endsWith(".png")) {
+        check(buf.length > 24 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), `Invalid PNG signature: ${rel}`);
+        if (expectedDims[base] && buf.length >= 24) {
+          const w = buf.readUInt32BE(16);
+          const h = buf.readUInt32BE(20);
+          check(w === expectedDims[base] && h === expectedDims[base], `Icon ${rel} is ${w}x${h}, expected ${expectedDims[base]}x${expectedDims[base]}`);
+        }
+      } else if (rel.endsWith(".ico")) {
+        check(buf.length >= 22 && buf.readUInt16LE(0) === 0 && buf.readUInt16LE(2) === 1 && buf.readUInt16LE(4) >= 3, `Invalid or single-size ICO: ${rel}`);
+      } else if (rel.endsWith(".icns")) {
+        check(buf.length >= 16 && buf.subarray(0, 4).toString("ascii") === "icns", `Invalid ICNS header: ${rel}`);
+      }
+    }
+  } catch (err) {
+    failures.push(`Invalid JSON in tauri.conf.json: ${err.message}`);
+  }
+}
+
 if (failures.length > 0) {
   console.error("CI repository checks FAILED:");
   for (const f of failures) console.error(`  - ${f}`);
   process.exit(1);
 }
 
-console.log("CI repository checks PASSED (LICENSE, NOTICE, schema, secrets, personal paths, markdown links).");
+console.log("CI repository checks PASSED (LICENSE, NOTICE, schema, secrets, personal paths, markdown links, bundle/icons).");

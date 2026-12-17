@@ -37,7 +37,7 @@ const presets: Mode1ProviderPreset[] = [
     endpoint_url: "https://opencode.ai/zen/go/v1/chat/completions", model_prefix: "opencode-go/" }
 ];
 
-const gates: BackendGateStatus[] = ([null, "codex", "claude_code", "antigravity", "opencode", "kiro"] as const).map(host => {
+const gates: BackendGateStatus[] = ([null, "codex", "claude_code", "antigravity", "opencode"] as const).map(host => {
   const verified = params.has("verified") && (!host || host === "claude_code");
   return {
     backend: host ? "mode2" : "mode1", host, adapter_support: host ? "experimental" : "supported",
@@ -84,6 +84,15 @@ function listModels(id: string, source: ModelListResult["source"]): ModelListRes
   return { models, source, notes: [] };
 }
 const calls: string[] = [];
+const textDecoder = new TextDecoder();
+function unpackEnvelope(raw: unknown) {
+  const bytes = raw instanceof Uint8Array ? raw : raw instanceof ArrayBuffer ? new Uint8Array(raw) : null;
+  if (!bytes || bytes.byteLength < 4) throw { code: "INTERNAL_STATE_ERROR" };
+  const len = new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, true);
+  const meta = JSON.parse(textDecoder.decode(bytes.subarray(4, 4 + len)));
+  return { meta, pngBytes: bytes.slice(4 + len) };
+}
+let previewCache: { token: string; png: Uint8Array } | null = null;
 let recent: string | null = null;
 let handoff: string | null = null;
 let last: Record<string, unknown> | null = null;
@@ -163,11 +172,13 @@ mockIPC(async (cmd, args) => {
       await emit(events.sessionReopen, payload);
       return payload;
     }
-    case "commit_mode0_copy":
-      bridge.data = a;
+    case "commit_mode0_copy": {
+      const { meta: m, pngBytes } = unpackEnvelope(args);
+      bridge.data = { ...m, copyMode: m.copy_mode, pngBytes };
       last = { age_seconds: 0, mode0_text: "local" };
       if (overlay) await bridge.clear();
       return { clipboard_written: true, clipboard_conflict: false };
+    }
     case "recopy_last_result": bridge.data = a; return;
     case "get_mode1_provider_presets": return structuredClone(presets);
     case "has_mode1_api_key":
@@ -242,7 +253,7 @@ mockIPC(async (cmd, args) => {
       evaluate(g);
       const notes = g.connection_status === "failed" ? ["API key missing"] : [];
       if (!g.host && params.has("catalogDown") && settings.mode1.provider_kind.startsWith("opencode")) notes.push(catalogWarning);
-      return { ...g, notes };
+      return { ...g, notes, error_code: g.connection_status === "failed" ? "MISSING_CREDENTIAL" : null };
     }
     case "request_doctor_approval":
       approval = { host: a.target.host, nonce: "single-use-" + calls.length };
@@ -271,25 +282,37 @@ mockIPC(async (cmd, args) => {
     case "record_provider_consent": {
       const g = gate(a.target.host);
       g.consent_valid = a.accepted;
-      if (!a.accepted && settings.default_enter_backend === g.backend) settings.default_enter_backend = "mode0";
+      if (!a.accepted && settings.default_enter_backend === g.backend && (!g.host || settings.mode2.active_cli === g.host)) {
+        settings.default_enter_backend = "mode0";
+      }
       evaluate(g);
       return g;
     }
-    case "preview_external_payload":
-      bridge.data = a;
-      return { png_width: 640, png_height: 360, prompt: a.externalText,
-        warnings: a.backend === "mode1" && params.has("catalogDown") && settings.mode1.provider_kind.startsWith("opencode")
+    case "preview_external_payload": {
+      const { meta: m, pngBytes } = unpackEnvelope(args);
+      const token = "preview-" + calls.length;
+      previewCache = { token, png: pngBytes };
+      bridge.data = { ...m, pngBytes, previewToken: token };
+      return { png_width: 640, png_height: 360, prompt: m.external_text ?? m.mode0_text, preview_token: token,
+        warnings: m.backend === "mode1" && params.has("catalogDown") && settings.mode1.provider_kind.startsWith("opencode")
           ? [catalogWarning] : [] };
-    case "preview_external_png": return Uint8Array.from(a.pngBytes).buffer;
+    }
+    case "preview_external_png": {
+      if (!previewCache || previewCache.token !== a.previewToken) throw { code: "SESSION_EXPIRED" };
+      return previewCache.png.buffer.slice(previewCache.png.byteOffset, previewCache.png.byteOffset + previewCache.png.byteLength);
+    }
     case "start_background_analysis": {
-      const g = gate(a.request.host);
-      if (a.request.backend !== g.backend || !g.can_run_manually || (a.defaultEnter &&
+      const { meta: m, pngBytes } = unpackEnvelope(args);
+      const req = m.request;
+      const defaultEnter = !!m.default_enter;
+      const g = gate(req.host);
+      if (req.backend !== g.backend || !g.can_run_manually || (defaultEnter &&
         (!g.eligible_default_enter || settings.default_enter_backend !== g.backend ||
         (g.host && settings.mode2.active_cli !== g.host)))) throw { code: "APPROVAL_REQUIRED" };
-      bridge.data = a;
+      bridge.data = { request: { ...req, png_bytes: pngBytes }, defaultEnter, pngBytes };
       cancelled = false;
-      lastProgress = { session_id: meta.session_id, generation: ++generation, host: a.request.host,
-        backend: a.request.backend, stage: "running", elapsed_ms: 2200, timeout_ms: 30000, error: null };
+      lastProgress = { session_id: meta.session_id, generation: ++generation, host: req.host,
+        backend: req.backend, stage: "running", elapsed_ms: 2200, timeout_ms: 30000, error: null };
       await bridge.replayProgress();
       return new Promise(resolve => { finish = resolve; });
     }
@@ -297,7 +320,8 @@ mockIPC(async (cmd, args) => {
     case "copy_analysis_result": return "COMPLETE";
     case "set_launch_on_startup": settings.launch_on_startup = a.enabled; return { ...settings };
     case "update_global_shortcut": settings.global_shortcut = a.newShortcut; return { ...settings };
-    case "check_for_updates": return { current_version: "1.0.0", latest_version: "1.1.0" };
+    case "check_for_updates": return { current_version: "1.0.0", latest_version: "1.1.0", update_available: true,
+      release_url: "https://github.com/bunnyloop7/draw2prompt/releases/tag/v1.1.0" };
     default: throw new Error("Unexpected command " + cmd);
   }
 }, { shouldMockEvents: true });

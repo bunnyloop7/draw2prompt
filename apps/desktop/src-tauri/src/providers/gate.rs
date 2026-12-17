@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 /// Bumped whenever adapter argv/isolation policy changes; invalidates every verification.
-pub const ADAPTER_POLICY_REVISION: &str = "adapters-2026-12-v2";
+pub const ADAPTER_POLICY_REVISION: &str = "adapters-2026-12-v3";
 
 /// `^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$` — no leading `-` (flag injection), no shell metacharacters.
 pub fn validate_model_id(model_id: &str) -> Result<(), AppError> {
@@ -241,7 +241,7 @@ mod tests {
         st.user_consent.accepted_endpoint_or_binary = target.into();
         st.user_consent.accepted_model = String::new();
         let fp_now = "mode2-fp";
-        for host in [AgentHostId::Codex, AgentHostId::ClaudeCode, AgentHostId::Antigravity, AgentHostId::Opencode, AgentHostId::Kiro] {
+        for host in [AgentHostId::Codex, AgentHostId::ClaudeCode, AgentHostId::Antigravity, AgentHostId::Opencode] {
             let g = evaluate_gate("mode2", Some(host), &st, fp_now, target, "");
             assert!(g.can_run_manually && g.eligible_default_enter, "{host:?}: {:?}", g.reasons);
         }

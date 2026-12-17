@@ -9,10 +9,15 @@ import type { UserConsentRecord } from "./UserConsentRecord";
  */
 export type ProviderVerificationState = { adapter_support: AdapterSupportTier, connection_status: ConnectionStatus, user_consent: UserConsentRecord, detected_binary_path: string | null, detected_cli_version: string | null, verification_fingerprint: string, 
 /**
- * Mode 2: the CLI runs with its OS-keychain API key (otherwise with its own login).
+ * Mode 1 / Mode 2: whether an OS-keychain API key is stored for this target.
  */
 api_key_stored: boolean, 
 /**
- * Mode 2: bumped on every key save or deletion; with `api_key_stored` part of the fingerprint.
+ * Bumped on every key save, replacement, or deletion; part of the verification fingerprint.
  */
-api_key_generation: number, };
+api_key_generation: number, 
+/**
+ * Non-secret SHA-256 prefix (16 hex chars) of the stored key so external OS-keychain value
+ * replacement invalidates prior verification and consent without persisting the secret.
+ */
+api_key_digest: string, };

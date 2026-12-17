@@ -54,7 +54,7 @@ draw2prompt/
   - WebView에서 동기 렌더 후 두 번의 `requestAnimationFrame`을 기다린다. 프레임 콜백이 지연되면 140ms 후 레이아웃과 픽셀 읽기로 준비를 확인한다. 실제 화면 합성과 잔상 0프레임은 실기기 측정 항목이다.
   - 1.5초 안에 준비되지 않으면 오버레이를 재생성하고 같은 프레임을 `main`으로 넘긴다. 복사·취소·인계 시 Windows DWM cloak 또는 macOS alpha 0으로 먼저 가린 뒤 `draw2prompt://overlay-clear` → 캔버스·소스 해제 → `overlay_report_cleared` 순서로 처리한다.
 - **4K RGBA(~31.64MiB) 전달**: 일반 JSON IPC 직렬화를 금지한다. Slice 1에서 **① 커스텀 비동기 URI 스킴(1회용 토큰 GET)**과 **② `tauri::ipc::Response` 바이너리**를 비교해 `전달+디코드 p95 ≤ 100ms` 경로를 채택한다.
-- **내보내기**는 동일 렌더러로 크롭·주석·가리기를 그린 뒤 `OffscreenCanvas.convertToBlob` 또는 WebKit의 `HTMLCanvasElement.toBlob`으로 PNG를 만든다. 1단계 IPC 계약의 `png_bytes` 바이트 배열로 전달한다. Rust가 외부 전송 직전 크기와 필수 `redactions`를 검증하고 불투명 마스크를 다시 적용해 메타데이터 없는 SDR PNG로 재인코딩한다. 원시 바이트 요청으로의 변경 여부는 4K 성능 실측 후 판단한다.
+- **내보내기**는 동일 렌더러로 크롭·주석·가리기를 그린 뒤 `OffscreenCanvas.convertToBlob` 또는 WebKit의 `HTMLCanvasElement.toBlob`으로 PNG를 만든다. PNG 및 정지 이미지 업로드는 JSON 정수 배열 변환 없이 원시 바이너리 봉투(`[u32_le meta_len][UTF-8 JSON][raw PNG]`, `tauri::ipc::Request`)로 전달하며, 미리보기는 1회 전송 후 `preview_token`으로 준비된 PNG를 바이너리 응답으로 회수한다. Rust가 외부 전송 직전 크기와 필수 `redactions`를 검증하고 불투명 마스크를 다시 적용해 메타데이터 없는 SDR PNG로 재인코딩한다.
 - **세부 성능 목표 (실측 전 공격적 초기 목표, 구간별 분리 측정)**:
   - Mode 0 텍스트 생성: `p95 ≤ 50ms`
   - `Enter` → 처리 중 시각 피드백: `p95 ≤ 50ms`

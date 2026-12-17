@@ -6,6 +6,10 @@ export type ExternalPayloadPreview = {
  */
 external_text: string, prompt: string, removed_lines: number, redacted_paths: number, png_width: number, png_height: number, png_bytes: number, 
 /**
+ * One-shot token for `preview_external_png` so the prepared PNG is fetched without re-uploading.
+ */
+preview_token: string, 
+/**
  * Things the preview cannot confirm about the target (e.g. an OpenCode model whose image
  * support the free catalog does not confirm); shown, never a block.
  */

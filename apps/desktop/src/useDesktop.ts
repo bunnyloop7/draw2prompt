@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { ERROR_CATALOG, type ErrorCode } from "@draw2prompt/core";
 import { TAURI_EVENTS as events, tauriApi as api, type BackendGateStatus, type CaptureFrameMetaDto,
-  type LastResultSummaryDto, type RecentSessionSummary, type SettingsV1Dto } from "./tauriApi";
+  type LastResultSummaryDto, type RecentSessionSummary, type SettingsV1Dto, type UpdateCheckResult } from "./tauriApi";
 import type { OverlayPreparePayload } from "./types/generated/OverlayPreparePayload";
 import type { AnalysisProgress } from "./types/generated/AnalysisProgress";
 import { activeBackend, gateFor, makeFrame, payload, permitted, targetId, type Backend, type Frame } from "./editor/model";
@@ -28,6 +28,7 @@ export function useDesktop(overlay: boolean) {
   const [review, setReview] = useState<Review>();
   const [recent, setRecent] = useState<RecentSessionSummary | null>(null);
   const [last, setLast] = useState<LastResultSummaryDto | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult>();
   const current = useRef<Frame | undefined>(undefined);
   const revision = useRef(0);
   const analysis = useRef<{ seq: number; session: string; backend: Backend; host: AnalysisProgress["host"] } | undefined>(undefined);
@@ -129,8 +130,8 @@ export function useDesktop(overlay: boolean) {
     try {
       const outcome = await api.startBackgroundAnalysis({
         capture_id: f.session.captureId, backend: b, host, geometry_json: data.geometryJson,
-        mode0_text: data.mode0Text, external_text: data.externalText, png_bytes: data.pngBytes
-      }, primary);
+        mode0_text: data.mode0Text, external_text: data.externalText
+      }, data.pngBytes, primary);
       finishedGeneration.current = Math.max(finishedGeneration.current, outcome.generation);
       if (revision.current !== seq || outcome.session_id !== f.meta.session_id || outcome.discarded) return;
       if (outcome.error) throw outcome.error;
@@ -208,6 +209,7 @@ export function useDesktop(overlay: boolean) {
 
   async function updates() {
     const report = await api.checkForUpdates();
+    setUpdateInfo(report);
     notify([report.current_version, report.latest_version ?? "—"].join(" → "));
   }
 
@@ -273,7 +275,7 @@ export function useDesktop(overlay: boolean) {
   }, []);
 
   return { settings, gates, frame, setFrame, panel, setPanel, error, setError, notice, notify, busy, progress,
-    recent, last, review, setReview, backend, act, refresh, summaries, save, capture, copy, updates, fail,
+    recent, last, review, setReview, updateInfo, backend, act, refresh, summaries, save, capture, copy, updates, fail,
     expand: (f: Frame) => act(() => api.overlayOpenEditor(serialize(f))),
     cancel: (f: Frame) => act(async () => {
       await api.cancelSession(serialize(f));

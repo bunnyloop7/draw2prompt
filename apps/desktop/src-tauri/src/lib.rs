@@ -51,9 +51,10 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                 let state = app.state::<AppState>();
                 if let Err(e) = lifecycle::reopen_recent(&app, &state) {
                     if let Ok(mut inner) = state.lock() {
-                        inner.active_error = Some(e.detail);
+                        inner.active_error = Some(e.detail.clone());
                     }
                     lifecycle::show_main(&app);
+                    let _ = app.emit_to(MAIN_LABEL, lifecycle::EVT_CAPTURE_ERROR, &e);
                 }
             });
         }
@@ -102,7 +103,7 @@ pub fn run() {
                     .status(StatusCode::OK)
                     .header("Content-Type", "application/octet-stream")
                     .header("Cache-Control", "no-store")
-                    .body(rgba)
+                    .body(rgba.as_ref().clone())
                     .unwrap_or_else(|_| Response::new(Vec::new())),
                 None => Response::builder()
                     .status(StatusCode::NOT_FOUND)
@@ -114,10 +115,12 @@ pub fn run() {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let app = window.app_handle();
                 match window.label() {
-                    // The app stays resident in the tray; Quit is in the tray menu.
+                    // The app stays resident in the tray when a tray icon exists; otherwise allow normal exit.
                     MAIN_LABEL => {
-                        api.prevent_close();
-                        let _ = window.hide();
+                        if app.state::<AppState>().tray_available.load(std::sync::atomic::Ordering::SeqCst) {
+                            api.prevent_close();
+                            let _ = window.hide();
+                        }
                     }
                     OVERLAY_LABEL => {
                         api.prevent_close();
@@ -185,8 +188,15 @@ pub fn run() {
                     let _ = w.hide();
                 }
             }
-            if let Err(e) = build_tray(app) {
-                eprintln!("tray unavailable: {e}");
+            match build_tray(app) {
+                Ok(()) => {
+                    app.state::<AppState>()
+                        .tray_available
+                        .store(true, std::sync::atomic::Ordering::SeqCst);
+                }
+                Err(e) => {
+                    eprintln!("tray unavailable: {e}");
+                }
             }
             Ok(())
         })

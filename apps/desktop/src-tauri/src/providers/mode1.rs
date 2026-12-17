@@ -208,15 +208,17 @@ pub fn adapter_support(_kind: Mode1ProviderKind) -> AdapterSupportTier {
     AdapterSupportTier::Supported
 }
 
-fn api_key(cfg: &Mode1Config) -> Result<String, AppError> {
-    let key = load_secret_from_keyring(&key_account(cfg))?;
-    match (cfg.is_local_server, key) {
-        (_, Some(k)) => Ok(k),
-        (true, None) => Ok(String::new()),
-        (false, None) => Err(AppError::new(
-            ErrorCode::MissingCredential,
-            "Mode 1 API key not found in the OS keychain",
-        )),
+/// Verifies the keychain key still matches what was diagnosed/consented for Mode 1.
+pub fn check_key_state(cfg: &Mode1Config, key: Option<&str>) -> Result<(), AppError> {
+    let digest = crate::storage::key_digest(key);
+    let stored = !digest.is_empty();
+    if cfg.verification.api_key_stored == stored && cfg.verification.api_key_digest == digest {
+        Ok(())
+    } else {
+        Err(AppError::new(
+            ErrorCode::ApprovalRequired,
+            "the Mode 1 API key was added, removed, or replaced outside draw2prompt; run free diagnosis again",
+        ))
     }
 }
 
@@ -225,17 +227,20 @@ fn api_key(cfg: &Mode1Config) -> Result<String, AppError> {
 pub async fn diagnose_mode1_fast(cfg: &Mode1Config) -> FastDiagnoseReport {
     let mut notes = Vec::new();
     let mut status = ConnectionStatus::BinaryFound;
+    let mut error_code: Option<ErrorCode> = None;
     let url = match validate_mode1_endpoint(cfg) {
         Ok(u) => Some(u),
         Err(e) => {
             notes.push(e.detail);
             status = ConnectionStatus::Failed;
+            error_code.get_or_insert(e.code);
             None
         }
     };
     if let Err(e) = validate_model_id(&cfg.model_id).and_then(|_| opencode_bare_model(cfg.provider_kind, &cfg.model_id)) {
         notes.push(e.detail);
         status = ConnectionStatus::Failed;
+        error_code.get_or_insert(e.code);
     }
     match load_secret_from_keyring(&key_account(cfg)) {
         Ok(Some(_)) => notes.push("API key present in the OS keychain".into()),
@@ -243,10 +248,12 @@ pub async fn diagnose_mode1_fast(cfg: &Mode1Config) -> FastDiagnoseReport {
         Ok(None) => {
             notes.push("API key missing from the OS keychain".into());
             status = ConnectionStatus::Failed;
+            error_code = Some(ErrorCode::MissingCredential);
         }
         Err(e) => {
             notes.push(e.detail);
             status = ConnectionStatus::Failed;
+            error_code = Some(e.code);
         }
     }
     if status != ConnectionStatus::Failed {
@@ -256,6 +263,7 @@ pub async fn diagnose_mode1_fast(cfg: &Mode1Config) -> FastDiagnoseReport {
             Err(e) => {
                 notes.push(e.detail);
                 status = ConnectionStatus::Failed;
+                error_code.get_or_insert(e.code);
             }
         }
     }
@@ -274,6 +282,7 @@ pub async fn diagnose_mode1_fast(cfg: &Mode1Config) -> FastDiagnoseReport {
         } else {
             notes.push("local server is not reachable".into());
             status = ConnectionStatus::Failed;
+            error_code.get_or_insert(ErrorCode::ProviderFailed);
         }
     }
     FastDiagnoseReport {
@@ -282,6 +291,11 @@ pub async fn diagnose_mode1_fast(cfg: &Mode1Config) -> FastDiagnoseReport {
         adapter_support: adapter_support(cfg.provider_kind),
         connection_status: status,
         notes,
+        error_code: if status == ConnectionStatus::Failed {
+            error_code.or(Some(ErrorCode::ProviderFailed))
+        } else {
+            None
+        },
     }
 }
 
@@ -488,7 +502,18 @@ pub async fn run_mode1(
     if cancel.load(Ordering::SeqCst) {
         return Err(AppError::new(ErrorCode::ProviderCancelled, "Mode 1 request cancelled"));
     }
-    let key = api_key(cfg)?;
+    let stored = load_secret_from_keyring(&key_account(cfg))?;
+    check_key_state(cfg, stored.as_deref())?;
+    let key = match (cfg.is_local_server, stored) {
+        (_, Some(k)) => k,
+        (true, None) => String::new(),
+        (false, None) => {
+            return Err(AppError::new(
+                ErrorCode::MissingCredential,
+                "Mode 1 API key not found in the OS keychain",
+            ));
+        }
+    };
     race_cancel(call_model(cfg, &key, png, prompt), cancel).await
 }
 

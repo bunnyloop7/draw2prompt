@@ -89,11 +89,23 @@ export const TAURI_EVENTS = {
   updateRequested: "draw2prompt://update-check-requested"
 } as const;
 
+const textEncoder = new TextEncoder();
+
+/** Packs `[u32_le meta_len][UTF-8 JSON meta][raw binary bytes]` for Tauri v2 raw-body IPC. */
+function packBinaryEnvelope(meta: unknown, bytes: Uint8Array): Uint8Array {
+  const header = textEncoder.encode(JSON.stringify(meta));
+  const out = new Uint8Array(4 + header.byteLength + bytes.byteLength);
+  new DataView(out.buffer).setUint32(0, header.byteLength, true);
+  out.set(header, 4);
+  out.set(bytes, 4 + header.byteLength);
+  return out;
+}
+
 interface ExternalPayloadInput {
   mode0Text: string;
   externalText?: string;
   geometryJson: string;
-  pngBytes: number[];
+  pngBytes: Uint8Array;
   /** Target the preview is for: Mode 1 adds the OpenCode catalog's image-support check. */
   backend?: AnalysisBackend;
 }
@@ -105,16 +117,29 @@ export const tauriApi = {
   getFrameRgbaBinary: (frameToken: string) =>
     invoke<ArrayBuffer>("get_frame_rgba_binary", { frameToken }),
   openClipboardImage: () => invoke<CaptureFrameMetaDto>("open_clipboard_image_session"),
-  openStillImageBytes: (bytes: number[]) =>
-    invoke<CaptureFrameMetaDto>("open_still_image_bytes", { bytes }),
+  openStillImageBytes: (bytes: Uint8Array) =>
+    invoke<CaptureFrameMetaDto>("open_still_image_bytes", bytes),
   commitMode0Copy: (payload: {
     captureId: string;
     mode0Text: string;
     geometryJson: string;
-    pngBytes: number[];
+    pngBytes: Uint8Array;
     copyMode: "text" | "image";
     saveTempFile: boolean;
-  }) => invoke<CommitResultDto>("commit_mode0_copy", payload),
+  }) =>
+    invoke<CommitResultDto>(
+      "commit_mode0_copy",
+      packBinaryEnvelope(
+        {
+          capture_id: payload.captureId,
+          mode0_text: payload.mode0Text,
+          geometry_json: payload.geometryJson,
+          copy_mode: payload.copyMode,
+          save_temp_file: payload.saveTempFile
+        },
+        payload.pngBytes
+      )
+    ),
   getLastResultSummary: () => invoke<LastResultSummaryDto | null>("get_last_result_summary"),
   recopyLastResult: (asImage: boolean) => invoke<void>("recopy_last_result", { asImage }),
   /** Esc: keeps the frame + serialized editor state for 5 minutes (re-open). */
@@ -178,12 +203,26 @@ export const tauriApi = {
   getBackendGateStatus: () => invoke<BackendGateStatus[]>("get_backend_gate_status"),
 
   // Background analysis
-  startBackgroundAnalysis: (request: AnalysisRequest, defaultEnter = false) =>
-    invoke<AnalysisOutcome>("start_background_analysis", { request, defaultEnter }),
+  startBackgroundAnalysis: (request: AnalysisRequest, pngBytes: Uint8Array, defaultEnter = false) =>
+    invoke<AnalysisOutcome>(
+      "start_background_analysis",
+      packBinaryEnvelope({ request, default_enter: defaultEnter }, pngBytes)
+    ),
   cancelAnalysis: () => invoke<boolean>("cancel_analysis"),
   copyAnalysisResult: () => invoke<SessionStatus>("copy_analysis_result"),
   previewExternalPayload: (payload: ExternalPayloadInput) =>
-    invoke<ExternalPayloadPreview>("preview_external_payload", { ...payload }),
-  previewExternalPng: (payload: Pick<ExternalPayloadInput, "geometryJson" | "pngBytes">) =>
-    invoke<ArrayBuffer>("preview_external_png", { ...payload })
+    invoke<ExternalPayloadPreview>(
+      "preview_external_payload",
+      packBinaryEnvelope(
+        {
+          mode0_text: payload.mode0Text,
+          external_text: payload.externalText ?? null,
+          geometry_json: payload.geometryJson,
+          backend: payload.backend ?? null
+        },
+        payload.pngBytes
+      )
+    ),
+  previewExternalPng: (previewToken: string) =>
+    invoke<ArrayBuffer>("preview_external_png", { previewToken })
 };

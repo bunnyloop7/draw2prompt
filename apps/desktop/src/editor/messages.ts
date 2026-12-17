@@ -122,7 +122,11 @@ const labels = {
   sourceApi: ["API list", "API 列表", "API の一覧", "API 목록"],
   sourceCli: ["CLI list", "CLI 列表", "CLI の一覧", "CLI 목록"],
   seconds: [" s", " 秒", " 秒", "초"],
-  checkNotes: ["Check details", "检查详情", "確認の詳細", "점검 내용"]
+  checkNotes: ["Check details", "检查详情", "確認の詳細", "점검 내용"],
+  clipboardConflictTitle: ["Clipboard changed during analysis", "分析期间剪贴板已更改", "解析中にクリップボードが変更されました", "분석 중 클립보드가 변경되었습니다"],
+  openRelease: ["Open release page", "打开发布页面", "リリースページを開く", "릴리스 페이지 열기"],
+  kiroMode0Note: ["Kiro is available in Mode 0 (offline copy); Mode 2 lists only CLIs with safe image delivery.", "Kiro 可在 Mode 0（离线复制）中使用；Mode 2 仅列出支持安全图片传输的 CLI。", "Kiro は Mode 0（オフラインコピー）で利用できます。Mode 2 には安全な画像送信に対応する CLI のみ表示されます。", "Kiro는 Mode 0(오프라인 복사)에서 사용할 수 있으며, Mode 2에는 안전한 이미지 전달이 가능한 CLI만 표시합니다."],
+  agySandboxNote: ["Antigravity (agy) reads prompt.txt and input.png inside an empty --sandbox directory.", "Antigravity (agy) 会在空的 --sandbox 目录中读取 prompt.txt 和 input.png。", "Antigravity (agy) は空の --sandbox フォルダ内で prompt.txt と input.png を読み込みます。", "Antigravity(agy)는 빈 --sandbox 폴더 안의 prompt.txt와 input.png를 읽습니다."]
 } satisfies Record<string, [string, string, string, string]>;
 
 const tips = {
@@ -207,7 +211,8 @@ const tips = {
   cancelDoctor: ["Close the approval without making a test call.", "取消批准，不发起测试调用。", "テストを実行せずに確認を閉じます。", "테스트 호출 없이 승인 창을 닫습니다."],
   preview: ["Inspect the masked crop and prompt locally before sending.", "发送前在本地检查遮盖后的裁剪图与提示词。", "送信前に塗りつぶし済みの画像とプロンプトを手元で確認します。", "보내기 전에 가리기를 적용한 크롭 이미지와 프롬프트를 로컬에서 검토하세요."],
   consent: ["Allow future transfers to this model. This button sends nothing.", "允许以后向此模型传输。点击此处不会发送。", "このモデルへの今後の送信を許可します。ここでは送信しません。", "이 모델로의 향후 전송에 동의합니다. 지금 전송하지는 않습니다."],
-  revoke: ["Withdraw transfer permission and disable this destination for Enter.", "撤回传输授权，停用此 Enter 目标。", "送信への同意を取り消し、Enter の送信先から外します。", "전송 동의를 철회하고 이 대상을 기본 Enter에서 해제합니다."]
+  revoke: ["Withdraw transfer permission and disable this destination for Enter.", "撤回传输授权，停用此 Enter 目标。", "送信への同意を取り消し、Enter の送信先から外します。", "전송 동의를 철회하고 이 대상을 기본 Enter에서 해제합니다."],
+  openRelease: ["Open the official GitHub release page in your browser.", "在浏览器中打开 GitHub 官方发布页面。", "ブラウザーで公式 GitHub リリースページを開きます。", "브라우저에서 공식 GitHub 릴리스 페이지를 엽니다."]
 } satisfies Record<string, [string, string, string, string]>;
 
 function translate<T extends Record<string, string[]>>(table: T, index: number) {

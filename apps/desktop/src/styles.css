@@ -32,7 +32,7 @@ button, .button, .row, header, .statusbar, .statusbar span, .brand, h3, label:ha
   gap: 7px;
 }
 button, .button, select, summary, input[type=range], input[type=checkbox] { cursor: pointer; }
-button, .button { justify-content: center; white-space: nowrap; font-weight: 500; user-select: none; }
+button, .button { justify-content: center; white-space: nowrap; font-weight: 500; user-select: none; text-decoration: none; }
 button:not(:disabled):hover, .button:hover, select:hover { background: #303e49; border-color: #586775; }
 button:disabled, fieldset:disabled { opacity: .5; cursor: default; }
 button.primary, button.caution { background: var(--accent); color: #102723; border-color: transparent; font-weight: 650; }

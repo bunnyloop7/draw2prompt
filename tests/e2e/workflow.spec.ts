@@ -54,7 +54,8 @@ async function pngPixel(page: Page, field: string, x: number, y: number) {
   return page.evaluate(async ({ field, x, y }) => {
     const a = window.bridge.data;
     const data = field === "request" ? a.request.png_bytes : a.pngBytes;
-    const bmp = await createImageBitmap(new Blob([Uint8Array.from(data)], { type: "image/png" }));
+    const bytes = data instanceof Uint8Array ? data : Uint8Array.from(data);
+    const bmp = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
     const canvas = document.createElement("canvas");
     canvas.width = bmp.width;
     canvas.height = bmp.height;
@@ -295,6 +296,7 @@ test("Mode 1 · sequential approval, real canvas export, gate, conflict review a
   expect(await pngPixel(page,"request",290,120)).toEqual([640,360,11,15,25,255]);
   await page.evaluate(() => window.bridge.finish(true));
   await expect(page.getByRole("alert")).toContainText("CLIPBOARD_CONFLICT");
+  await expect(page.locator(".analysis h3")).toHaveText("Clipboard changed during analysis");
   await expect(page.locator("#statusPill")).toContainText("Review before copying");
   await expect(page.locator("#analysisPreview")).toContainText("Model interpretation");
   await page.keyboard.press("Enter");
@@ -407,13 +409,14 @@ test("Mode 1 · free check and consent allow manual only, doctor unlocks Enter, 
   await assertBlocked(page, "mode1");
 });
 
-test("Mode 2 · five Experimental adapters, optional live doctor and explicit manual analysis", async ({ page }, info) => {
+test("Mode 2 · four Experimental adapters, optional live doctor and explicit manual analysis", async ({ page }, info) => {
   await start(page, "&mode=fullscreen");
   await button(page,"Open Clipboard").click();
   await settingsPage(page,"Mode 2 · CLI");
   const cli = page.locator("[name=active_cli]");
-  await expect(cli.locator("option")).toHaveCount(5);
-  for (const id of ["codex","antigravity","opencode","kiro","claude_code"]) {
+  await expect(cli.locator("option")).toHaveCount(4);
+  await expect(cli.locator("option[value=kiro]")).toHaveCount(0);
+  for (const id of ["codex","antigravity","opencode","claude_code"]) {
     await cli.selectOption(id);
     await expect(page.locator(".gates")).toContainText("Experimental");
     await expect(page.locator(".settings")).not.toContainText(/Unsupported|manual only/i);
@@ -442,7 +445,7 @@ test("Mode 2 · five Experimental adapters, optional live doctor and explicit ma
 });
 
 for (const [host, name] of Object.entries({
-  codex: "Codex", claude_code: "Claude Code", antigravity: "Antigravity", opencode: "OpenCode", kiro: "Kiro"
+  codex: "Codex", claude_code: "Claude Code", antigravity: "Antigravity", opencode: "OpenCode"
 })) {
   test("Mode 2 · " + name + " key, free preflight, consent, default Enter and invalidation", async ({page}, info) => {
     await start(page, "&mode=fullscreen");
@@ -450,7 +453,7 @@ for (const [host, name] of Object.entries({
     await settingsPage(page, "Mode 2 · CLI");
     const cli = page.locator("[name=active_cli]"), picker = page.locator("[name=model]");
     const choose = page.locator("[name=default_enter_backend]");
-    const alternate = host === "kiro" ? "codex" : "kiro";
+    const alternate = host === "antigravity" ? "codex" : "antigravity";
     await cli.selectOption(host);
     await expect(cli.locator("option:checked")).toContainText(name);
     await saveKey(page);
@@ -520,7 +523,7 @@ test("Mode 2 · CLI login, empty catalog, default model and consent withdrawal",
   await start(page, "&mode=fullscreen&empty");
   await button(page, "Open Clipboard").click();
   await settingsPage(page, "Mode 2 · CLI");
-  await page.locator("[name=active_cli]").selectOption("kiro");
+  await page.locator("[name=active_cli]").selectOption("antigravity");
   await button(page, "Load models").click();
   await expect(page.locator(".picker")).toContainText("No models found");
   await expect(page.locator("[name=model_id]")).toHaveValue("");
@@ -758,6 +761,9 @@ test("invalid stored default, 4-language errors, shortcuts and OS actions", asyn
   await page.getByLabel("Launch at login").check();
   await button(page,"Check for updates").click();
   await expect(page.getByRole("status")).toContainText("1.1.0");
+  await expect(page.getByRole("link", { name: /Open release page/ })).toHaveAttribute(
+    "href", "https://github.com/bunnyloop7/draw2prompt/releases/tag/v1.1.0"
+  );
   await page.getByLabel("Execution policy").selectOption("fast_proceed");
   await button(page,"Editor").click();
   await button(page,"Screen Capture").click();
@@ -839,8 +845,11 @@ test("Mode 2 · switching CLI drops the model and opencode needs provider/model"
   expect(await page.evaluate(() => window.bridge.settings.mode2)).toMatchObject({ active_cli: "opencode", model_id: "opencode/big-pickle" });
   // The IPC itself drops a model carried over from the previous CLI.
   const saved = await page.evaluate(() => (window as any).__TAURI_INTERNALS__.invoke("update_mode2_config",
-    { config: { active_cli: "kiro", model_id: "opencode/big-pickle", timeout_ms: 30000 } }));
-  expect(saved.mode2).toMatchObject({ active_cli: "kiro", model_id: "" });
+    { config: { active_cli: "antigravity", model_id: "opencode/big-pickle", timeout_ms: 30000 } }));
+  expect(saved.mode2).toMatchObject({ active_cli: "antigravity", model_id: "" });
+  // Kiro stays available in Mode 0 host selector.
+  await button(page, "Settings").click();
+  await expect(page.locator("#hostSelect option[value=kiro]")).toHaveCount(1);
 });
 
 test("Mode 1 · an unreachable OpenCode catalog warns in diagnosis and preview without blocking", async ({ page }) => {

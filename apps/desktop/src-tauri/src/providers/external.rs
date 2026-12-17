@@ -27,7 +27,7 @@ pub fn interpretation_header(lang: OutputLanguage) -> &'static str {
 }
 
 fn is_token_boundary(c: char) -> bool {
-    c.is_whitespace() || matches!(c, '(' | '"' | '\'' | '`' | '[' | '<' | '=' | ',' | '{' | ';')
+    c.is_whitespace() || matches!(c, '(' | '"' | '\'' | '`' | '[' | '<' | '=' | ',' | '{' | ';' | ':')
 }
 
 fn is_token_end(c: char) -> bool {
@@ -42,9 +42,10 @@ fn starts_with_local_path(s: &str) -> bool {
     if s.starts_with("\\\\") || s.starts_with("file:") || s.starts_with("~/") || s.starts_with("~\\") {
         return true;
     }
-    const UNIX_ROOTS: [&str; 12] = [
+    const UNIX_ROOTS: [&str; 17] = [
         "/Users/", "/home/", "/tmp/", "/private/", "/var/", "/mnt/", "/Volumes/", "/root/",
-        "/opt/", "/etc/", "/usr/", "/run/",
+        "/opt/", "/etc/", "/usr/", "/run/", "/srv/", "/data/", "/Applications/", "/Library/",
+        "/System/",
     ];
     UNIX_ROOTS.iter().any(|p| s.starts_with(p))
 }
@@ -97,10 +98,11 @@ pub fn sanitize_external_text(text: &str) -> SanitizedText {
         }
         let (clean, n) = redact_local_paths(line);
         redacted_paths += n;
-        kept.push(clean);
+        kept.push(crate::errors::mask_secrets(&clean));
     }
+    let masked = crate::errors::mask_secrets(&kept.join("\n"));
     SanitizedText {
-        text: kept.join("\n"),
+        text: masked,
         removed_lines,
         redacted_paths,
     }
@@ -328,6 +330,23 @@ mod tests {
         assert!(!red.contains("tmp/a.png") && !red.contains("server") && !red.contains("/mnt/c"));
         assert!(assert_external_text_clean("leak /var/folders/x").is_err());
         assert!(assert_external_text_clean(&format!("x {TEMP_PNG_PATH_PLACEHOLDER}")).is_err());
+
+        // Punctuation-adjacent paths, expanded Unix roots, and secrets inside memos.
+        let win_path = format!("path:C:\\{}\\alice\\a.png", "Users");
+        let sample = format!(
+            "{win_path} ref:/srv/app/cfg.toml /data/db.sqlite /Applications/Foo.app /Library/Keychains/login.keychain /System/Library/x url:https://example.com/home/ok"
+        );
+        let (red2, n2) = redact_local_paths(&sample);
+        assert_eq!(n2, 6, "{red2}");
+        assert!(!red2.contains("a.png") && !red2.contains("/srv/") && !red2.contains("/data/") && !red2.contains("/Library/"), "{red2}");
+        assert!(red2.contains("https://example.com/home/ok"), "URL must stay intact: {red2}");
+
+        let fake_key = format!("sk-proj-{}", "z".repeat(28));
+        let memo_with_secret = format!("[Global Memo] keep  spaces  key={fake_key} Bearer tok1234567890");
+        let sanitized_secret = sanitize_external_text(&memo_with_secret);
+        assert!(!sanitized_secret.text.contains(&"z".repeat(28)));
+        assert!(!sanitized_secret.text.contains("tok1234567890"));
+        assert!(sanitized_secret.text.contains("keep  spaces"), "spacing preserved: {}", sanitized_secret.text);
     }
 
     #[test]

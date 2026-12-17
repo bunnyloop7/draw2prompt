@@ -15,8 +15,4 @@ mode0_text: string,
  * `formatMode0Output(..., { purpose: "external" })`; derived from `mode0_text` when absent.
  * Sanitized again in Rust either way.
  */
-external_text: string | null, geometry_json: string, 
-/**
- * Annotated PNG at crop size.
- */
-png_bytes: Array<number>, };
+external_text: string | null, geometry_json: string, };

@@ -42,7 +42,7 @@ function Review({ d }: { d: Desktop }) {
   if (!d.review && !d.error) return null;
   return <section className="analysis">
     {d.review && <>
-      <h3>{d.review.conflict ? "CLIPBOARD_CONFLICT" : t.ready}</h3>
+      <h3>{d.review.conflict ? t.clipboardConflictTitle : t.ready}</h3>
       <pre id="analysisPreview">{safeText(d.review.text)}</pre>
       <button className="primary" data-tip={t.tip.result} onClick={() => d.act(async () => {
         await api.copyAnalysisResult();
@@ -107,7 +107,7 @@ export function App() {
     <button data-tip={t.tip.clipboard} onClick={() => act(() => d.capture(api.openClipboardImage))}><Icon name="paste"/>{t.openClipboard}</button>
     <FileButton label={t.openFile} tip={t.tip.file} open={file => act(() => d.capture(async () => {
       if (file.size > 50 * 1024 * 1024) throw { code: "IMAGE_INVALID_OR_TOO_LARGE" };
-      return api.openStillImageBytes(Array.from(new Uint8Array(await file.arrayBuffer())));
+      return api.openStillImageBytes(new Uint8Array(await file.arrayBuffer()));
     }))}/>
   </div>;
   return <div className="app desktop">
