@@ -1,11 +1,11 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
-  cycleShapeKind, deleteSelectedItem, exportSessionGeometry, redoSession, releaseEdgeSnap,
-  resolveInternalShortcuts, resolveShortcutCommand, SEMANTIC_COLORS, setGlobalMemo, setManualShapeLinks,
-  setShapeKind, snapLassoShape, undoSession, updateShapeMemo, updateShapeSemantic, type CanvasSessionState,
+  cycleShapeKind, deleteSelectedItem, exportSessionGeometry, GLOBAL_MEMO_MAX_LENGTH, redoSession, releaseEdgeSnap,
+  resolveInternalShortcuts, resolveShortcutCommand, SEMANTIC_COLORS, setGlobalMemoDraft, commitGlobalMemo, setManualShapeLinks,
+  setShapeKind, SHAPE_MEMO_MAX_LENGTH, snapLassoShape, undoSession, updateShapeMemo, updateShapeSemantic, type CanvasSessionState,
   type SemanticRole, type ShapeKind
 } from "@draw2prompt/core";
-import { actionLabel, Icon, keyLabel, OutputOptions } from "./Controls";
+import { actionLabel, Icon, keyLabel, OutputOptions, shortcutLabel } from "./Controls";
 import { crop, formatted, safeText, snapSource, type ChangePrefs, type Frame, type Preferences } from "./model";
 import { Stage } from "./Stage";
 import { messages } from "./messages";
@@ -44,8 +44,7 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
   const shortcuts = resolveInternalShortcuts(p.internal_shortcuts);
   const dimensions = s.frame.crop_px.slice(2).join(" × ");
   const bind = (id: keyof typeof shortcuts) => keyLabel(p, id);
-  const keys = (id: keyof typeof shortcuts) => shortcuts[id].map(code =>
-    code.replace(/Key(?=[A-Z])|Digit(?=\d)/g, "").replace("Mod+", "Ctrl/Cmd+")).join(" / ");
+  const keys = (id: keyof typeof shortcuts) => shortcuts[id].map(shortcutLabel).join(" / ");
   const session = (next: CanvasSessionState) => {
     setLink(null);
     update({ ...f, session: next });
@@ -191,15 +190,26 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
         <input ref={globalInput} id="globalMemoInput" placeholder={t.globalMemoPlaceholder}
           aria-label={t.globalMemoPlaceholder} data-tip={t.globalMemoPlaceholder + " · " + t.tip.editMemo}
           data-keys={!selected ? keys("edit_selected_memo") : undefined} value={s.globalMemo ?? ""}
+          maxLength={GLOBAL_MEMO_MAX_LENGTH}
           onFocus={e => { e.target.dataset.original = e.target.value; }}
-          onChange={e => session(setGlobalMemo(s, e.target.value))}
+          onChange={e => session(setGlobalMemoDraft(s, e.target.value))}
+          onBlur={e => {
+            // Leaving the field confirms the edit: one undo entry for the whole edit.
+            const original = e.currentTarget.dataset.original;
+            delete e.currentTarget.dataset.original;
+            if (original !== undefined) session(commitGlobalMemo(s, original));
+          }}
           onKeyDown={e => {
             const cmd = resolveShortcutCommand(e.nativeEvent, "text_edit");
             if (!cmd) return;
             e.preventDefault();
-            if (cmd === "cancel_text_edit") session(setGlobalMemo(s, e.currentTarget.dataset.original ?? ""));
-            e.currentTarget.blur();
-            if (cmd === "confirm_copy_primary") submit(f, false);
+            const input = e.currentTarget, original = input.dataset.original ?? "";
+            delete input.dataset.original;
+            // Esc restores the value the edit started from without an undo entry.
+            const next = cmd === "cancel_text_edit" ? setGlobalMemoDraft(s, original) : commitGlobalMemo(s, original);
+            session(next);
+            input.blur();
+            if (cmd === "confirm_copy_primary") submit({ ...f, session: next }, false);
           }}/>
         {download && <button onClick={download} id="downloadPngBtn" data-tip={t.tip.download}>{t.savePngBtn}</button>}
         <button id="copySecondaryBtn" data-keys={keys("confirm_copy_secondary")}
@@ -245,7 +255,7 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
     </aside>}
     {editing && <div className="scrim"><div role="dialog" aria-label={t.memo} className="dialog">
       <h3><Icon name="memo"/>{t.memo} #{selected?.n}</h3>
-      <input autoFocus id="shapeMemo" data-tip={t.memo + " · " + t.tip.editMemo} value={draft} placeholder={t.shapeMemoPlaceholder(selected?.n ?? 0)}
+      <input autoFocus id="shapeMemo" data-tip={t.memo + " · " + t.tip.editMemo} value={draft} maxLength={SHAPE_MEMO_MAX_LENGTH} placeholder={t.shapeMemoPlaceholder(selected?.n ?? 0)}
         onChange={e => setDraft(e.target.value)} onKeyDown={e => {
           const cmd = resolveShortcutCommand(e.nativeEvent, "text_edit");
           if (!cmd) return;

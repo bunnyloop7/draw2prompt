@@ -22,6 +22,16 @@ export function Tooltip() {
       box.hidden = true;
     }
 
+    // A long tip in a short window would be cut by max-height: widen it to the window first,
+    // then step the font down, so the whole text stays readable.
+    function fit() {
+      box.style.maxWidth = box.style.fontSize = "";
+      const limit = innerHeight - 16;
+      if (box.scrollHeight <= limit) return;
+      box.style.maxWidth = innerWidth - 16 + "px";
+      for (let size = 12; box.scrollHeight > limit && size >= 10; size--) box.style.fontSize = size + "px";
+    }
+
     function place(el: HTMLElement) {
       const rect = el.getBoundingClientRect();
       if (!rect.width || !rect.height || rect.bottom <= 0 || rect.top >= innerHeight) return hide();
@@ -42,6 +52,7 @@ export function Tooltip() {
       el.setAttribute("aria-describedby", box.id);
       changes.observe(document.body, { childList: true, subtree: true,
         attributeFilter: ["data-tip", "data-keys", "inert", "lang"] });
+      fit();
       place(el);
     }
 

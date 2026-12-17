@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   addRedactionBox,
   addStrokeShape,
+  commitGlobalMemo,
   createCanvasSession,
   cycleShapeKind,
   DEFAULT_LANGUAGE,
@@ -16,6 +17,7 @@ import {
   redoSession,
   resolveShortcutCommand,
   setGlobalMemo,
+  setGlobalMemoDraft,
   setManualShapeLinks,
   SUPPORTED_LANGUAGES,
   toWslPath,
@@ -131,6 +133,37 @@ describe("session state, immutable numbering, target linking, undo/redo, IME", (
     expect(exportSessionGeometry(s).global_memo).toBe("Move fox  right");
     expect(exportSessionGeometry(setGlobalMemo(s, "   ")).global_memo).toBeNull();
     expect(setGlobalMemo(s, "").globalMemo).toBeNull();
+  });
+
+  it("records one undo entry per global memo edit and restores the start on Esc", () => {
+    const start = setGlobalMemo(createCanvasSession("cap_memo_undo", baseFrame), "keep");
+    expect(start.undoStack).toHaveLength(1);
+    let s = start;
+    for (const key of " fox  left ") s = setGlobalMemoDraft(s, (s.globalMemo ?? "") + key);
+    expect(s.globalMemo).toBe("keep fox  left ");
+    expect(s.undoStack).toHaveLength(1);
+
+    // Confirm (Enter / blur): exactly one entry for the whole edit; spaces kept.
+    s = commitGlobalMemo(s, "keep");
+    expect(s.undoStack).toHaveLength(2);
+    expect(s.globalMemo).toBe("keep fox  left ");
+    expect(undoSession(s).globalMemo).toBe("keep");
+    expect(redoSession(undoSession(s)).globalMemo).toBe("keep fox  left ");
+    // Unchanged edit: no entry.
+    expect(commitGlobalMemo(s, "keep fox  left ")).toBe(s);
+
+    // Esc: back to the value the edit started from, no entry, redo kept.
+    const undone = undoSession(s);
+    let typing = undone;
+    for (const key of "xyz") typing = setGlobalMemoDraft(typing, (typing.globalMemo ?? "") + key);
+    const cancelled = setGlobalMemoDraft(typing, "keep");
+    expect(cancelled.globalMemo).toBe("keep");
+    expect(cancelled.undoStack).toEqual(undone.undoStack);
+    expect(cancelled.redoStack).toHaveLength(1);
+    // Clearing the memo is one entry, and an empty draft is null.
+    const cleared = commitGlobalMemo(setGlobalMemoDraft(start, ""), "keep");
+    expect(cleared.globalMemo).toBeNull();
+    expect(undoSession(cleared).globalMemo).toBe("keep");
   });
 
   it("guards Korean IME Enter and maps Korean layout keys via event.code", () => {

@@ -5,6 +5,7 @@ import { TAURI_EVENTS as events, type BackendGateStatus, type Mode1ConfigInput,
   type Mode1ProviderPreset, type ModelListEntry, type ModelListResult } from "../src/tauriApi";
 
 const params = new URLSearchParams(location.search);
+const catalogWarning = "OpenCode model catalog unavailable (fixture): image support of 'minimax-m4' is unconfirmed; the request falls back to chat completions";
 const overlay = params.has("overlay");
 const meta = {
   session_id: "sess_demo", capture_id: "cap_1234567890", frame_token: "frame0", generation: 1, source: "screen",
@@ -207,8 +208,14 @@ mockIPC(async (cmd, args) => {
         || a.config.is_local_server !== settings.mode1.is_local_server) reset(gate());
       Object.assign(settings.mode1, a.config);
       return structuredClone(settings);
-    case "update_mode2_config":
+    case "update_mode2_config": {
       gate(a.config.active_cli);
+      // Like Rust: a CLI switch drops the previous CLI's model; opencode needs provider/model.
+      const trimmed = a.config.model_id.trim();
+      const model = a.config.active_cli !== settings.mode2.active_cli && trimmed === settings.mode2.model_id.trim() ? "" : trimmed;
+      if (a.config.active_cli === "opencode" && model && (!model.includes("/") || model.split("/").some((p: string) => !p)))
+        throw { code: "CLI_UNSUPPORTED" };
+      a.config = { ...a.config, model_id: model };
       if (settings.mode2.model_id !== a.config.model_id) {
         for (const g of gates.filter(item => item.host)) {
           g.consent_valid = g.fingerprint_valid = false;
@@ -219,6 +226,7 @@ mockIPC(async (cmd, args) => {
         settings.mode2.model_id !== a.config.model_id)) settings.default_enter_backend = "mode0";
       Object.assign(settings.mode2, a.config);
       return structuredClone(settings);
+    }
     case "diagnose_mode1_fast":
     case "diagnose_cli_fast": {
       const g = gate(a?.host);
@@ -232,7 +240,9 @@ mockIPC(async (cmd, args) => {
         g.connection_status = "failed";
       } else if (!g.fingerprint_valid) g.connection_status = "binary_found";
       evaluate(g);
-      return { ...g, notes: g.connection_status === "failed" ? ["API key missing"] : [] };
+      const notes = g.connection_status === "failed" ? ["API key missing"] : [];
+      if (!g.host && params.has("catalogDown") && settings.mode1.provider_kind.startsWith("opencode")) notes.push(catalogWarning);
+      return { ...g, notes };
     }
     case "request_doctor_approval":
       approval = { host: a.target.host, nonce: "single-use-" + calls.length };
@@ -243,10 +253,20 @@ mockIPC(async (cmd, args) => {
       const g = gate(a.target.host);
       if (!approval || a.nonce !== approval.nonce || approval.host !== g.host) throw { code: "APPROVAL_REQUIRED" };
       approval = undefined;
+      if (params.has("doctorMismatch")) {
+        g.connection_status = "failed";
+        g.fingerprint_valid = false;
+        evaluate(g);
+        return { ok: false, target: a.target, connection_status: "failed",
+          evidence: ["image reading not confirmed: the answer does not name the red square of the synthetic image",
+            "answer: I cannot see any image"],
+          error: { code: "PROVIDER_FAILED", detail: "the answer does not name the red square; image delivery not verified" } };
+      }
       g.connection_status = "verified";
       g.fingerprint_valid = true;
       evaluate(g);
-      return { ok: true };
+      return { ok: true, target: a.target, connection_status: "verified", error: null,
+        evidence: ["synthetic red square delivered and named in the answer", "answer: Red"] };
     }
     case "record_provider_consent": {
       const g = gate(a.target.host);
@@ -257,7 +277,9 @@ mockIPC(async (cmd, args) => {
     }
     case "preview_external_payload":
       bridge.data = a;
-      return { png_width: 640, png_height: 360, prompt: a.externalText };
+      return { png_width: 640, png_height: 360, prompt: a.externalText,
+        warnings: a.backend === "mode1" && params.has("catalogDown") && settings.mode1.provider_kind.startsWith("opencode")
+          ? [catalogWarning] : [] };
     case "preview_external_png": return Uint8Array.from(a.pngBytes).buffer;
     case "start_background_analysis": {
       const g = gate(a.request.host);

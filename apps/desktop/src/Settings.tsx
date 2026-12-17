@@ -4,7 +4,7 @@ import { CANVAS_COMMAND_IDS, DEFAULT_INTERNAL_SHORTCUTS, resolveInternalShortcut
 import { keyLabel, OutputOptions } from "./editor/Controls";
 import { messages } from "./editor/messages";
 import { gateFor, gateLock, hosts, payload, permitted, safeText, type Backend } from "./editor/model";
-import { tauriApi as api, type AgentHostId, type DefaultEnterBackend, type DoctorApprovalTicket,
+import { tauriApi as api, type AdapterSupportTier, type AgentHostId, type DefaultEnterBackend, type DoctorApprovalTicket,
   type Mode1ConfigInput, type Mode1ProviderPreset, type Mode2ConfigInput, type ModelListEntry, type ModelListResult,
   type ProviderTarget, type SettingsV1Dto } from "./tauriApi";
 import type { Desktop } from "./useDesktop";
@@ -55,7 +55,8 @@ function Shortcuts({ d }: { d: Desktop }) {
 const cliNames: Record<Exclude<AgentHostId, "generic">, string> = {
   codex: "codex", claude_code: "claude", antigravity: "agy", opencode: "opencode", kiro: "kiro-cli"
 };
-const tiers = { supported: "Supported", experimental: "Experimental", unsupported: "—" };
+const tierLabel = (t: ReturnType<typeof messages>, tier: AdapterSupportTier) =>
+  tier === "supported" ? t.tierSupported : tier === "experimental" ? t.tierExperimental : "—";
 const modelPattern = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 
 function mode1Input({ mode1: m }: SettingsV1Dto): Mode1ConfigInput {
@@ -109,7 +110,7 @@ function ModelPicker({ d, config, change }: {
       </select>
     </div>
     {list && <small aria-live="polite">
-      {list.source === "fallback" ? t.aliases : list.source.toUpperCase() + " · " + models.length}
+      {list.source === "fallback" ? t.aliases : (list.source === "api" ? t.sourceApi : t.sourceCli) + " · " + models.length}
       {!models.length && " · " + t.noModels}
       {selected && <span className={selected.supports_image === false ? "warning" : ""}> · {describe(selected)}</span>}
     </small>}
@@ -185,7 +186,8 @@ function Provider({ d, b }: { d: Desktop; b: Backend }) {
   const [presets, setPresets] = useState<Mode1ProviderPreset[]>([]);
   const [revision, resetList] = useState(0);
   const [ticket, setTicket] = useState<DoctorApprovalTicket>();
-  const [preview, setPreview] = useState<{ url: string; prompt: string; size: string }>();
+  const [preview, setPreview] = useState<{ url: string; prompt: string; size: string; warnings: string[] }>();
+  const [notes, setNotes] = useState<{ failed: boolean; lines: string[] }>();
   const first = b === "mode1";
   const config = first ? one : two;
   const dirty = JSON.stringify(config) !== JSON.stringify(first ? mode1Input(p) : mode2Input(p));
@@ -205,7 +207,10 @@ function Provider({ d, b }: { d: Desktop; b: Backend }) {
   const prefix = first ? presets.find(m => m.provider_kind === one.provider_kind)?.model_prefix : undefined;
   const invalid = ((first || !!config.model_id) && !modelPattern.test(config.model_id)) ||
     !!(prefix && config.model_id.includes("/") && (!config.model_id.startsWith(prefix)
-      || config.model_id === prefix || config.model_id.slice(prefix.length).includes("/")));
+      || config.model_id === prefix || config.model_id.slice(prefix.length).includes("/"))) ||
+    // opencode run takes provider/model (e.g. opencode/big-pickle).
+    (!first && two.active_cli === "opencode" && !!two.model_id && (!two.model_id.includes("/")
+      || two.model_id.split("/").some(part => !part)));
   const scope = host ?? JSON.stringify([one.provider_kind, one.endpoint_url, one.is_local_server]);
   const lock = gateLock(gate, true);
   function changeModel(model_id: string) {
@@ -230,12 +235,15 @@ function Provider({ d, b }: { d: Desktop; b: Backend }) {
   useEffect(() => {
     setTicket(undefined);
     setPreview(undefined);
+    setNotes(undefined);
   }, [config, p.output_language, p.active_profile, frame]);
 
   async function diagnose() {
     setTicket(undefined);
+    setNotes(undefined);
     const report = host ? await api.diagnoseCliFast(host) : await api.diagnoseMode1Fast();
     await d.refresh();
+    setNotes({ failed: report.connection_status === "failed", lines: report.notes.map(safeText) });
     if (report.connection_status === "failed") {
       if (host && (report.binary_path || report.adapter_support === "unsupported")) {
         d.notify(t.cliCheckFailed);
@@ -250,14 +258,15 @@ function Provider({ d, b }: { d: Desktop; b: Backend }) {
   async function showPreview() {
     if (!frame || frame.selecting) return;
     const data = await payload(frame, p);
-    const info = await api.previewExternalPayload(data);
+    const info = await api.previewExternalPayload({ ...data, backend: b });
     const png = await api.previewExternalPng({ geometryJson: data.geometryJson, pngBytes: data.pngBytes });
     const url = URL.createObjectURL(new Blob([png], { type: "image/png" }));
-    setPreview({ url, size: info.png_width + " × " + info.png_height + " px", prompt: safeText(info.prompt) });
+    setPreview({ url, size: info.png_width + " × " + info.png_height + " px", prompt: safeText(info.prompt),
+      warnings: (info.warnings ?? []).map(safeText) });
   }
 
   return <>
-    <h2>{first ? "Mode 1 · BYOK / Ollama" : "Mode 2 · CLI"}</h2>
+    <h2>{first ? t.mode1Title : t.mode2Title}</h2>
     <p>{first ? t.byok : t.cli}</p>
     <div className="config">
       {first ? <label>{t.provider}<select name="preset" data-tip={t.tip.preset} value={preset?.id ?? ""}
@@ -269,14 +278,14 @@ function Provider({ d, b }: { d: Desktop; b: Backend }) {
         }}>
         {!preset && <option disabled value="">{t.custom} · {one.provider_kind}</option>}
         {presets.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
-      </select></label> : <label>CLI<select name="active_cli" data-tip={t.tip.cli} value={two.active_cli}
+      </select></label> : <label>{t.cliLabel}<select name="active_cli" data-tip={t.tip.cli} value={two.active_cli}
         onChange={e => {
           const active_cli = e.target.value as AgentHostId;
           setTwo({ ...two, active_cli, model_id: active_cli === p.mode2.active_cli ? p.mode2.model_id : "" });
         }}>
         {Object.entries(cliNames).map(([id, name]) => {
           const g = d.gates.find(item => item.backend === "mode2" && item.host === id);
-          return <option key={id} value={id}>{hosts[id as AgentHostId]} ({name}) · {g ? tiers[g.adapter_support] : "—"}</option>;
+          return <option key={id} value={id}>{hosts[id as AgentHostId]} ({name}) · {g ? tierLabel(t, g.adapter_support) : "—"}</option>;
         })}
       </select></label>}
       <label>{t.timeout}<input data-tip={t.tip.timeout} type="number" min={5} max={300}
@@ -287,7 +296,7 @@ function Provider({ d, b }: { d: Desktop; b: Backend }) {
         }}/></label>
     </div>
     {first && <div className="endpoint">
-      <label>URL<input name="endpoint_url" data-tip={t.keyHelp} type="url" autoComplete="off" value={one.endpoint_url}
+      <label>{t.url}<input name="endpoint_url" data-tip={t.keyHelp} type="url" autoComplete="off" value={one.endpoint_url}
         onChange={e => setOne({ ...one, endpoint_url: e.target.value.trim() })}/></label>
       <label><input type="checkbox" data-tip={t.tip.local} checked={one.is_local_server}
         onChange={e => setOne({ ...one, is_local_server: e.target.checked })}/>{t.local}</label>
@@ -297,6 +306,7 @@ function Provider({ d, b }: { d: Desktop; b: Backend }) {
       invalidate={() => {
         setTicket(undefined);
         setPreview(undefined);
+        setNotes(undefined);
         resetList(n => n + 1);
       }}/>
     <section>
@@ -319,9 +329,9 @@ function Provider({ d, b }: { d: Desktop; b: Backend }) {
     </section>
     <section>
       <div className="gates">
-        <div>{t.adapter}<b>{gate && tiers[gate.adapter_support]}</b></div>
+        <div>{t.adapter}<b>{gate && tierLabel(t, gate.adapter_support)}</b></div>
         <div>{t.connection}<b>{dirty || !gate || (gate.connection_status === "verified" && !verified) ? t.unchecked : t[gate.connection_status]}</b></div>
-        <div>{t.consent}<b>{!dirty && gate?.consent_valid ? "ON" : "OFF"}</b></div>
+        <div>{t.consent}<b>{!dirty && gate?.consent_valid ? t.consentOn : t.consentOff}</b></div>
       </div>
       <small className="gate-lock">{t.defaultEnterBackendLabel} {dirty ? t.saveFirst : lock ? t[lock] : t.eligible}</small>
       {host && gate?.adapter_support === "experimental" && <p className="warning">{t.experimental}</p>}
@@ -332,15 +342,18 @@ function Provider({ d, b }: { d: Desktop; b: Backend }) {
           setTicket(await api.requestDoctorApproval(target));
         })}>{t.reviewDoctor}</button>
       </div>
+      {notes && !dirty && notes.lines.length > 0 && <ul className={"notes" + (notes.failed ? " warning" : "")}
+        aria-label={t.checkNotes} aria-live="polite">{notes.lines.map((line, i) => <li key={i}>{line}</li>)}</ul>}
       <small>{t.cost}</small>
       {ticket && !dirty && <div className="approval" role="group" aria-label={t.reviewDoctor}>
-        <b>{safeText(ticket.target_identity)} · {safeText(ticket.model_id || t.defaultModel)} · {ticket.expires_in_sec} s</b>
+        <b>{safeText(ticket.target_identity)} · {safeText(ticket.model_id || t.defaultModel)} · {ticket.expires_in_sec}{t.seconds}</b>
         <p>{t.cost}</p>
         <div className="row">
           <button data-tip={t.tip.approve} className="caution" disabled={!reachable || unsupported} onClick={() => d.act(async () => {
             setTicket(undefined);
             const report = await api.runDoctorLive(ticket.target, ticket.nonce);
             await d.refresh();
+            setNotes({ failed: !report.ok, lines: (report.evidence ?? []).map(safeText) });
             if (!report.ok) throw report.error;
             d.notify(t.verified);
           })}>{t.runDoctor}</button>
@@ -365,6 +378,7 @@ function Provider({ d, b }: { d: Desktop; b: Backend }) {
       {preview && !dirty && <div className="preview">
         <img src={preview.url} alt={t.preview}/>
         <small>{preview.size} · {t.redact} × {frame?.session.redactions.length}</small>
+        {preview.warnings.map((warning, i) => <p key={i} className="warning">{warning}</p>)}
         <pre>{preview.prompt}</pre>
         {!gate?.consent_valid && <button data-tip={t.tip.consent} disabled={unsupported || !reachable} onClick={() => d.act(async () => {
           await api.recordProviderConsent(target, true);
@@ -380,7 +394,7 @@ function Provider({ d, b }: { d: Desktop; b: Backend }) {
 export function Settings({ d }: { d: Desktop }) {
   const p = d.settings!, t = messages(p.output_language);
   const [section, show] = useState<"general" | "keys" | Backend>("general");
-  const items = { general: t.settings, keys: t.shortcuts, mode1: "Mode 1 · API", mode2: "Mode 2 · CLI" };
+  const items = { general: t.settings, keys: t.shortcuts, mode1: t.navMode1, mode2: t.navMode2 };
   return <main className="settings">
     <nav>{(Object.keys(items) as (keyof typeof items)[]).map(id =>
       <button key={id} data-tip={t.tip[id]} disabled={d.busy} aria-pressed={id === section} onClick={e => {

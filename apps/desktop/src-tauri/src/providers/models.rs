@@ -180,6 +180,27 @@ pub fn opencode_model_route(v: &Value, bare_id: &str) -> Result<OpencodeWire, St
     })
 }
 
+/// Preview / diagnosis note on an OpenCode model's image support. `Err` when the catalog rules the
+/// model out (the run would fail the same way); `Ok(Some(warning))` when image support cannot be
+/// confirmed because the catalog is unavailable (the run still falls back to chat completions) or
+/// silent about input modalities; `Ok(None)` when the catalog lists image input.
+pub fn opencode_image_note(catalog: Result<&Value, &str>, bare_id: &str) -> Result<Option<String>, String> {
+    let v = match catalog {
+        Ok(v) => v,
+        Err(why) => {
+            return Ok(Some(format!(
+                "OpenCode model catalog unavailable ({why}): image support of '{bare_id}' is unconfirmed; the request falls back to chat completions"
+            )))
+        }
+    };
+    opencode_model_route(v, bare_id)?;
+    let listed = array(v, "data").iter().find(|m| m.get("id").and_then(Value::as_str) == Some(bare_id));
+    Ok(match listed.and_then(opencode_catalog_image) {
+        Some(true) => None,
+        _ => Some(format!("the OpenCode catalog does not say whether '{bare_id}' accepts images: image support is unconfirmed")),
+    })
+}
+
 /// `opencode models <provider> --verbose`: `provider/model` header lines, each followed by a JSON
 /// object (`name`, `cost`, `capabilities.input.image`).
 pub fn parse_opencode_cli_models(text: &str, tier: &str) -> Vec<ModelListEntry> {
@@ -341,6 +362,21 @@ mod tests {
         assert!(opencode_model_route(&v, "gpt-6-luna").unwrap_err().contains("responses"));
         assert!(opencode_model_route(&v, "big-pickle").unwrap_err().contains("image"));
         assert!(opencode_model_route(&v, "nope").unwrap_err().contains("catalog"));
+    }
+
+    #[test]
+    fn opencode_image_support_is_a_warning_when_unconfirmed_and_an_error_when_ruled_out() {
+        let mut v = opencode_catalog();
+        assert_eq!(opencode_image_note(Ok(&v), "claude-haiku-5-5"), Ok(None));
+        // Catalog unavailable: warn, never block (the run falls back to chat completions).
+        let w = opencode_image_note(Err("OpenCode models request timed out"), "minimax-m4").unwrap().unwrap();
+        assert!(w.contains("unavailable") && w.contains("unconfirmed") && w.contains("minimax-m4") && w.contains("timed out"));
+        // Listed without input modalities: warn.
+        v["data"][2].as_object_mut().unwrap().remove("modalities");
+        assert!(opencode_image_note(Ok(&v), "minimax-m4").unwrap().unwrap().contains("does not say"));
+        // Ruled out by the catalog: the same error the run would give.
+        assert!(opencode_image_note(Ok(&v), "big-pickle").unwrap_err().contains("image"));
+        assert!(opencode_image_note(Ok(&v), "nope").unwrap_err().contains("catalog"));
     }
 
     #[test]

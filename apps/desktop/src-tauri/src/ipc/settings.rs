@@ -104,6 +104,13 @@ pub fn mode1_fingerprint(cfg: &Mode1Config) -> String {
     })
 }
 
+/// Credential source of a Mode 2 CLI as recorded by the key commands and the free diagnosis:
+/// its own login or the keychain key, plus the key generation (any save or deletion).
+pub fn mode2_auth_kind(st: &ProviderVerificationState) -> String {
+    let source = if st.api_key_stored { "keychain_key" } else { "cli_own_login" };
+    format!("{source}#{}", st.api_key_generation)
+}
+
 pub fn mode2_fingerprint(host: AgentHostId, st: &ProviderVerificationState, model_id: &str) -> String {
     let Some(binary) = st.detected_binary_path.as_deref() else { return String::new() };
     let support = cli::adapter_spec(host).map(|s| s.support).unwrap_or(AdapterSupportTier::Unsupported);
@@ -112,7 +119,7 @@ pub fn mode2_fingerprint(host: AgentHostId, st: &ProviderVerificationState, mode
         target: binary,
         version: st.detected_cli_version.as_deref().unwrap_or(""),
         model_id,
-        auth_kind: "cli_own_login",
+        auth_kind: &mode2_auth_kind(st),
         adapter_support: support,
     })
 }
@@ -203,11 +210,16 @@ pub fn save_settings(
         validate_mode1_input(&merged.mode1)?;
         reset_verification(&mut merged.mode1.verification);
     }
-    if merged.mode2.model_id != current.mode2.model_id && !merged.mode2.model_id.is_empty() {
-        gate::validate_model_id(&merged.mode2.model_id)?;
-    }
     if merged.mode2.active_cli == AgentHostId::Generic {
         return Err(AppError::new(ErrorCode::CliUnsupported, "generic host has no Mode 2 adapter"));
+    }
+    if merged.mode2.active_cli != current.mode2.active_cli || merged.mode2.model_id != current.mode2.model_id {
+        merged.mode2.model_id = mode2_model_for(
+            current.mode2.active_cli,
+            &current.mode2.model_id,
+            merged.mode2.active_cli,
+            &merged.mode2.model_id,
+        )?;
     }
     validate_internal_shortcuts(&merged.internal_shortcuts)?;
     sanitize_settings(&mut merged);
@@ -266,6 +278,15 @@ pub fn update_mode1_config(
     Ok(inner.settings.clone())
 }
 
+/// Mode 2 model ids are CLI-specific: switching the CLI drops the previous CLI's model unless a
+/// different one is given, and the id must suit the CLI it is passed to (OpenCode: provider/model).
+pub fn mode2_model_for(prev_cli: AgentHostId, prev_model: &str, cli: AgentHostId, model: &str) -> Result<String, AppError> {
+    let model = model.trim();
+    let model = if cli != prev_cli && model == prev_model.trim() { "" } else { model };
+    cli::validate_cli_model(cli, model)?;
+    Ok(model.to_string())
+}
+
 #[tauri::command]
 pub fn update_mode2_config(
     window: WebviewWindow,
@@ -276,11 +297,9 @@ pub fn update_mode2_config(
     if config.active_cli == AgentHostId::Generic {
         return Err(AppError::new(ErrorCode::CliUnsupported, "generic host has no Mode 2 adapter"));
     }
-    let model = config.model_id.trim().to_string();
-    if !model.is_empty() {
-        gate::validate_model_id(&model)?;
-    }
     let mut inner = state.lock()?;
+    let current = &inner.settings.mode2;
+    let model = mode2_model_for(current.active_cli, &current.model_id, config.active_cli, &config.model_id)?;
     let changed = inner.settings.mode2.active_cli != config.active_cli || inner.settings.mode2.model_id != model;
     inner.settings.mode2.active_cli = config.active_cli;
     inner.settings.mode2.model_id = model;
@@ -389,14 +408,46 @@ pub fn validate_cli_api_key(key: &str) -> Result<&str, AppError> {
     Ok(key)
 }
 
-/// Adding or removing a key switches the CLI between its own login and the key: diagnosis and
-/// consent start over, and a Mode 2 default Enter on that CLI falls back to Mode 0.
-pub fn invalidate_mode2_auth(settings: &mut SettingsV1, host: AgentHostId) {
-    if let Some(st) = settings.mode2.cli_states.get_mut(&host_key(host)) {
-        reset_verification(st);
-    }
+/// Saving or deleting a key switches the CLI between its own login and the key: the new key
+/// state and generation enter the fingerprint, diagnosis and consent start over, and a Mode 2
+/// default Enter on that CLI falls back to Mode 0.
+pub fn invalidate_mode2_auth(settings: &mut SettingsV1, host: AgentHostId, key_stored: bool) {
+    let base = cli_state(settings, host);
+    let st = settings.mode2.cli_states.entry(host_key(host)).or_insert(base);
+    st.api_key_stored = key_stored;
+    st.api_key_generation = st.api_key_generation.wrapping_add(1);
+    reset_verification(st);
     if settings.default_enter_backend == DefaultEnterBackend::Mode2 && settings.mode2.active_cli == host {
         settings.default_enter_backend = DefaultEnterBackend::Mode0;
+    }
+}
+
+/// The free diagnosis records whether a key is actually in the keychain; a key added or removed
+/// outside draw2prompt counts as a key change. Returns whether the recorded state changed.
+pub fn sync_key_presence(st: &mut ProviderVerificationState, key_stored: bool) -> bool {
+    if st.api_key_stored == key_stored {
+        return false;
+    }
+    st.api_key_stored = key_stored;
+    st.api_key_generation = st.api_key_generation.wrapping_add(1);
+    reset_verification(st);
+    true
+}
+
+/// Records the key change first (fail closed: if it cannot be persisted the keychain is left
+/// untouched), then writes or deletes the key.
+fn change_mode2_key(state: &AppState, host: AgentHostId, key: Option<&str>) -> Result<(), AppError> {
+    let mut inner = state.lock()?;
+    let mut next = inner.settings.clone();
+    invalidate_mode2_auth(&mut next, host, key.is_some());
+    if let Some(blocked) = &inner.settings_persist_blocked {
+        return Err(blocked.clone());
+    }
+    save_settings_atomic(&inner.settings_path, &next)?;
+    inner.settings = next;
+    match key {
+        Some(k) => save_secret_to_keyring(&cli::key_account(host), k),
+        None => delete_secret_from_keyring(&cli::key_account(host)),
     }
 }
 
@@ -410,20 +461,14 @@ pub fn save_mode2_api_key(
     guard(&window, MAIN_ONLY)?;
     mode2_host(host)?;
     let key = validate_cli_api_key(&api_key)?;
-    let mut inner = state.lock()?;
-    save_secret_to_keyring(&cli::key_account(host), key)?;
-    invalidate_mode2_auth(&mut inner.settings, host);
-    persist(&inner)
+    change_mode2_key(&state, host, Some(key))
 }
 
 #[tauri::command]
 pub fn clear_mode2_api_key(window: WebviewWindow, state: State<'_, AppState>, host: AgentHostId) -> Result<(), AppError> {
     guard(&window, MAIN_ONLY)?;
     mode2_host(host)?;
-    let mut inner = state.lock()?;
-    delete_secret_from_keyring(&cli::key_account(host))?;
-    invalidate_mode2_auth(&mut inner.settings, host);
-    persist(&inner)
+    change_mode2_key(&state, host, None)
 }
 
 #[tauri::command]
@@ -509,14 +554,28 @@ pub async fn diagnose_cli_fast(
     host: AgentHostId,
 ) -> Result<FastDiagnoseReport, AppError> {
     guard(&window, MAIN_ONLY)?;
-    let report = tauri::async_runtime::spawn_blocking(move || cli::diagnose_cli_fast(host))
-        .await
-        .map_err(|e| AppError::internal(format!("diagnose task: {e}")))?;
+    mode2_host(host)?;
+    let (mut report, key) = tauri::async_runtime::spawn_blocking(move || {
+        (cli::diagnose_cli_fast(host), load_secret_from_keyring(&cli::key_account(host)))
+    })
+    .await
+    .map_err(|e| AppError::internal(format!("diagnose task: {e}")))?;
     let mut inner = state.lock()?;
     let model = inner.settings.mode2.model_id.clone();
     let mut st = cli_state(&inner.settings, host);
     if st.detected_binary_path != report.binary_path || st.detected_cli_version != report.cli_version {
         reset_verification(&mut st);
+    }
+    match key {
+        Ok(key) => {
+            if sync_key_presence(&mut st, key.is_some()) {
+                report.notes.push("the CLI API key was added or removed outside draw2prompt: verification starts over".into());
+            }
+        }
+        Err(e) => {
+            report.notes.push(format!("OS keychain unreadable, credential source unknown: {}", e.detail));
+            report.connection_status = ConnectionStatus::Failed;
+        }
     }
     st.detected_binary_path = report.binary_path.clone();
     st.detected_cli_version = report.cli_version.clone();
@@ -608,6 +667,36 @@ pub fn consume_approval(inner: &mut AppStateInner, nonce: &str, target: &Provide
     Ok(())
 }
 
+/// `Verified` only when the answer names the colour of the square that was drawn; any other
+/// answer marks the target `Failed` with the reason and the start of the answer.
+pub fn doctor_verdict(
+    st: &mut ProviderVerificationState,
+    target: ProviderTarget,
+    fingerprint: String,
+    color: cli::DoctorColor,
+    answer: &str,
+    mut evidence: Vec<String>,
+) -> DoctorReport {
+    let excerpt: String = answer.trim().chars().take(120).collect();
+    match cli::check_doctor_answer(color, answer) {
+        Ok(()) => {
+            evidence.insert(0, format!("synthetic {} square delivered and named in the answer", color.name()));
+            evidence.insert(1, format!("answer: {excerpt}"));
+            st.connection_status = ConnectionStatus::Verified;
+            st.verification_fingerprint = fingerprint;
+            DoctorReport { ok: true, target, connection_status: st.connection_status, evidence, error: None }
+        }
+        Err(reason) => {
+            evidence.insert(0, format!("image reading not confirmed: {reason}"));
+            evidence.insert(1, format!("answer: {excerpt}"));
+            st.connection_status = ConnectionStatus::Failed;
+            st.verification_fingerprint.clear();
+            let error = AppError::new(ErrorCode::ProviderFailed, format!("{reason}; image delivery not verified"));
+            DoctorReport { ok: false, target, connection_status: st.connection_status, evidence, error: Some(error) }
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn run_doctor_live(
     window: WebviewWindow,
@@ -622,7 +711,8 @@ pub async fn run_doctor_live(
         consume_approval(&mut inner, &nonce, &target, &fp)?;
         (inner.settings.clone(), fp)
     };
-    let png = cli::synthetic_doctor_png();
+    let color = cli::DoctorColor::random();
+    let png = cli::synthetic_doctor_png(color);
     let mut evidence = Vec::new();
     let result: Result<String, AppError> = match target.backend {
         crate::state::AnalysisBackend::Mode1 => {
@@ -637,6 +727,7 @@ pub async fn run_doctor_live(
             let answer = tauri::async_runtime::spawn_blocking(move || {
                 cli::check_installation(host, expected.as_ref())?;
                 let key = load_secret_from_keyring(&cli::key_account(host))?;
+                cli::check_key_presence(expected.as_ref(), key.is_some())?;
                 cli::run_cli(
                     &CliRun { host, model_id: &model, timeout, png: &png, prompt: cli::DOCTOR_PROMPT, api_key: key.as_deref() },
                     &AtomicBool::new(false),
@@ -662,13 +753,7 @@ pub async fn run_doctor_live(
         }
     };
     let report = match result {
-        Ok(answer) if unchanged => {
-            evidence.insert(0, "synthetic image delivered and answered".to_string());
-            evidence.insert(1, format!("answer: {}", answer.chars().take(60).collect::<String>()));
-            st.connection_status = ConnectionStatus::Verified;
-            st.verification_fingerprint = fingerprint;
-            DoctorReport { ok: true, target, connection_status: st.connection_status, evidence, error: None }
-        }
+        Ok(answer) if unchanged => doctor_verdict(st, target, fingerprint, color, &answer, evidence),
         Ok(_) => DoctorReport {
             ok: false,
             target,
@@ -929,10 +1014,10 @@ mod tests {
         diagnosed_and_consented(&mut s, AgentHostId::Opencode);
         diagnosed_and_consented(&mut s, AgentHostId::Kiro);
         s.default_enter_backend = DefaultEnterBackend::Mode2;
-        invalidate_mode2_auth(&mut s, AgentHostId::Kiro);
+        invalidate_mode2_auth(&mut s, AgentHostId::Kiro, true);
         assert_eq!(s.default_enter_backend, DefaultEnterBackend::Mode2, "another CLI's key does not touch the active one");
         assert!(!mode2_gate(&s, AgentHostId::Kiro).can_run_manually);
-        invalidate_mode2_auth(&mut s, AgentHostId::Opencode);
+        invalidate_mode2_auth(&mut s, AgentHostId::Opencode, true);
         assert_eq!(s.default_enter_backend, DefaultEnterBackend::Mode0);
         let g = mode2_gate(&s, AgentHostId::Opencode);
         assert!(!g.consent_valid && !g.can_run_manually);
@@ -941,5 +1026,113 @@ mod tests {
         for bad in ["", "   ", "two words", "line\nbreak", &"x".repeat(4097)] {
             assert_eq!(validate_cli_api_key(bad).unwrap_err().code, ErrorCode::MissingCredential);
         }
+    }
+
+    #[test]
+    fn a_key_change_changes_the_fingerprint_and_drops_verified() {
+        let host = AgentHostId::Codex;
+        let mut s = SettingsV1::default();
+        s.mode2.active_cli = host;
+        diagnosed_and_consented(&mut s, host);
+        let verify = |s: &mut SettingsV1| {
+            let st = cli_state(s, host);
+            let fp = mode2_fingerprint(host, &st, &s.mode2.model_id);
+            let entry = s.mode2.cli_states.get_mut(&host_key(host)).unwrap();
+            entry.connection_status = ConnectionStatus::Verified;
+            entry.verification_fingerprint = fp.clone();
+            fp
+        };
+        let fp_login = verify(&mut s);
+        assert!(mode2_gate(&s, host).can_run_manually);
+
+        // Saving a key: new credential source and generation, so the old proof no longer counts.
+        invalidate_mode2_auth(&mut s, host, true);
+        let st = cli_state(&s, host);
+        assert!(st.api_key_stored && st.api_key_generation == 1);
+        assert_ne!(mode2_fingerprint(host, &st, &s.mode2.model_id), fp_login);
+        assert_eq!(st.connection_status, ConnectionStatus::Unchecked);
+        assert!(!mode2_gate(&s, host).can_run_manually);
+
+        // Replacing the key with another one is a new generation even though a key stays stored.
+        diagnosed_and_consented_keep_key(&mut s, host);
+        let fp_key1 = verify(&mut s);
+        invalidate_mode2_auth(&mut s, host, true);
+        let st = cli_state(&s, host);
+        assert_eq!(st.api_key_generation, 2);
+        assert_ne!(mode2_fingerprint(host, &st, &s.mode2.model_id), fp_key1);
+
+        // A stale verified record whose fingerprint predates the key change fails the gate.
+        let entry = s.mode2.cli_states.get_mut(&host_key(host)).unwrap();
+        entry.connection_status = ConnectionStatus::Verified;
+        entry.verification_fingerprint = fp_key1;
+        assert!(!mode2_gate(&s, host).can_run_manually);
+    }
+
+    fn diagnosed_and_consented_keep_key(s: &mut SettingsV1, host: AgentHostId) {
+        let keep = cli_state(s, host);
+        diagnosed_and_consented(s, host);
+        let st = s.mode2.cli_states.get_mut(&host_key(host)).unwrap();
+        st.api_key_stored = keep.api_key_stored;
+        st.api_key_generation = keep.api_key_generation;
+    }
+
+    #[test]
+    fn diagnosis_syncs_a_key_changed_outside_the_app() {
+        let mut st = ProviderVerificationState {
+            connection_status: ConnectionStatus::Verified,
+            verification_fingerprint: "fp".into(),
+            ..Default::default()
+        };
+        assert!(!sync_key_presence(&mut st, false), "no key before, none now");
+        assert_eq!(st.connection_status, ConnectionStatus::Verified);
+        assert!(sync_key_presence(&mut st, true));
+        assert!(st.api_key_stored && st.api_key_generation == 1);
+        assert_eq!(st.connection_status, ConnectionStatus::Unchecked);
+        assert!(st.verification_fingerprint.is_empty() && !st.user_consent.accepted);
+        assert!(!sync_key_presence(&mut st, true));
+        assert!(sync_key_presence(&mut st, false));
+        assert_eq!(st.api_key_generation, 2);
+    }
+
+    #[test]
+    fn mode2_model_is_dropped_on_a_cli_switch_and_checked_per_cli() {
+        use AgentHostId::*;
+        // Switching CLI without picking a new model clears the old CLI's model.
+        assert_eq!(mode2_model_for(Codex, "gpt-5.5", Opencode, "gpt-5.5").unwrap(), "");
+        assert_eq!(mode2_model_for(Codex, " gpt-5.5 ", Kiro, "gpt-5.5").unwrap(), "");
+        // A model chosen together with the switch is kept and checked for the new CLI.
+        assert_eq!(mode2_model_for(Codex, "gpt-5.5", Opencode, "anthropic/claude-sonnet-5-5").unwrap(), "anthropic/claude-sonnet-5-5");
+        assert_eq!(mode2_model_for(Codex, "gpt-5.5", Opencode, "claude-sonnet").unwrap_err().code, ErrorCode::CliUnsupported);
+        assert_eq!(mode2_model_for(Opencode, "", Opencode, "/model").unwrap_err().code, ErrorCode::CliUnsupported);
+        assert_eq!(mode2_model_for(Opencode, "", Opencode, "provider/").unwrap_err().code, ErrorCode::CliUnsupported);
+        // Same CLI: the model is trimmed and validated; empty means the CLI's default.
+        assert_eq!(mode2_model_for(Kiro, "", Kiro, "  claude-sonnet-4  ").unwrap(), "claude-sonnet-4");
+        assert_eq!(mode2_model_for(Opencode, "a/b", Opencode, "").unwrap(), "");
+        assert!(mode2_model_for(Codex, "", Codex, "--dangerous").is_err());
+    }
+
+    #[test]
+    fn doctor_verifies_only_when_the_drawn_colour_is_named() {
+        let target = ProviderTarget { backend: crate::state::AnalysisBackend::Mode1, host: None };
+        let mut st = ProviderVerificationState::default();
+        let r = doctor_verdict(&mut st, target, "fp".into(), cli::DoctorColor::Green, "Green.", vec![]);
+        assert!(r.ok && r.error.is_none());
+        assert_eq!((st.connection_status, st.verification_fingerprint.as_str()), (ConnectionStatus::Verified, "fp"));
+        assert!(r.evidence[0].contains("green") && r.evidence[1] == "answer: Green.");
+
+        let long = format!("I cannot see any image here. {}", "x".repeat(300));
+        let r = doctor_verdict(&mut st, target, "fp".into(), cli::DoctorColor::Green, &long, vec!["cli note".into()]);
+        assert!(!r.ok);
+        assert_eq!(r.connection_status, ConnectionStatus::Failed);
+        assert!(st.verification_fingerprint.is_empty());
+        let err = r.error.unwrap();
+        assert_eq!(err.code, ErrorCode::ProviderFailed);
+        assert!(err.detail.contains("green") && err.detail.contains("not verified"), "{}", err.detail);
+        assert!(r.evidence[0].starts_with("image reading not confirmed"));
+        assert!(r.evidence[1].starts_with("answer: I cannot see") && r.evidence[1].chars().count() <= 128);
+        assert_eq!(r.evidence[2], "cli note");
+
+        let r = doctor_verdict(&mut st, target, "fp".into(), cli::DoctorColor::Red, "red, green or blue", vec![]);
+        assert!(!r.ok && r.error.unwrap().detail.contains("also names"));
     }
 }

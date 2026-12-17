@@ -436,6 +436,33 @@ export function setGlobalMemo(
   };
 }
 
+/**
+ * Live edit of the global memo (every keystroke): no undo entry, spaces kept as typed.
+ * End the edit with `commitGlobalMemo` (confirm / blur) or revert with the value it started from.
+ */
+export function setGlobalMemoDraft(
+  state: CanvasSessionState,
+  memo: string | null
+): CanvasSessionState {
+  const normalized = memo || null;
+  if (state.globalMemo === normalized) return state;
+  return { ...state, globalMemo: normalized };
+}
+
+/**
+ * Ends a global memo edit that started from `before`: one undo entry restoring `before` when
+ * the memo changed, none otherwise.
+ */
+export function commitGlobalMemo(
+  state: CanvasSessionState,
+  before: string | null
+): CanvasSessionState {
+  const previous = before || null;
+  if (state.globalMemo === previous) return state;
+  const { undoStack, redoStack } = pushUndo({ ...state, globalMemo: previous });
+  return { ...state, undoStack, redoStack };
+}
+
 export function undoSession(state: CanvasSessionState): CanvasSessionState {
   if (state.undoStack.length === 0) return state;
   const prev = state.undoStack[state.undoStack.length - 1]!;

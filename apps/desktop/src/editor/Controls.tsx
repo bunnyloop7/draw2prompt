@@ -73,8 +73,16 @@ export function CaptureMode({ prefs: p, select, browser }: {
   </select>;
 }
 
+const apple = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+
+/** Display form of a binding: `Mod+KeyZ` -> `Ctrl+Z` (`Cmd+Z` on Apple platforms), `Digit1` -> `1`. */
+export function shortcutLabel(binding: string) {
+  return binding.replace(/Key(?=[A-Z])|Digit(?=\d)/g, "").replace("Mod+", apple ? "Cmd+" : "Ctrl+");
+}
+
 export function keyLabel(p: Preferences, id: keyof ReturnType<typeof resolveInternalShortcuts>) {
-  return resolveInternalShortcuts(p.internal_shortcuts)[id][0]?.replace(/Key(?=[A-Z])|Digit(?=\d)/g, "") ?? "";
+  const binding = resolveInternalShortcuts(p.internal_shortcuts)[id][0];
+  return binding ? shortcutLabel(binding) : "";
 }
 
 export function actionLabel(p: Preferences, backend: DefaultEnterBackend, secondary = false) {
@@ -104,7 +112,7 @@ export function StatusBar({ prefs: p, backend, destination, change, selecting, h
     <Profile prefs={p} change={change}/>
     <span><kbd aria-disabled={!!hold}>{key}</kbd>{hold ?? (selecting ? t.captureModeFullscreen : actionLabel(p, backend))}</span>
     <span className={destination ? "outgoing" : "offline"} title={destination}>
-      <Icon name={destination ? "send" : "lock"}/>{t.external} <b>{destination || "OFF"}</b>
+      <Icon name={destination ? "send" : "lock"}/>{t.external} <b>{destination || t.externalOff}</b>
     </span>
   </div>;
 }

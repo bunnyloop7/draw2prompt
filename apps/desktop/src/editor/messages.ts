@@ -3,6 +3,7 @@ import { getUiMessages, type OutputLanguage } from "@draw2prompt/core";
 // Keep the four translations adjacent so new controls cannot silently fall back to English.
 const labels = {
   external: ["External transfer", "外部传输", "外部送信", "외부 전송"],
+  externalOff: ["OFF", "关闭", "オフ", "꺼짐"],
   copyText: ["Copy text", "复制文本", "テキストをコピー", "텍스트 복사"],
   copyResult: ["Copy Result", "复制结果", "結果をコピー", "결과 복사"],
   copyImage: ["Copy image", "复制图片", "画像をコピー", "이미지 복사"],
@@ -107,7 +108,21 @@ const labels = {
   connection: ["Connection", "连接", "接続", "연결"],
   adapter: ["Adapter", "适配器", "アダプター", "어댑터"],
   defaultModel: ["CLI default", "CLI 默认", "CLI 既定", "CLI 기본 모델"],
-  disabled: ["Unavailable", "不可用", "利用不可", "사용 불가"]
+  disabled: ["Unavailable", "不可用", "利用不可", "사용 불가"],
+  tierSupported: ["Supported", "已支持 (Supported)", "サポート (Supported)", "지원 (Supported)"],
+  tierExperimental: ["Experimental", "实验性 (Experimental)", "試験運用 (Experimental)", "실험적 (Experimental)"],
+  mode1Title: ["Mode 1 · BYOK / Ollama", "Mode 1 · 自带密钥 / Ollama", "Mode 1 · 自分のキー / Ollama", "Mode 1 · 내 API 키 / Ollama"],
+  mode2Title: ["Mode 2 · CLI", "Mode 2 · 命令行工具", "Mode 2 · コマンドラインツール", "Mode 2 · 명령줄 도구"],
+  navMode1: ["Mode 1 · API", "Mode 1 · API 连接", "Mode 1 · API 接続", "Mode 1 · API 연결"],
+  navMode2: ["Mode 2 · CLI", "Mode 2 · CLI 工具", "Mode 2 · CLI ツール", "Mode 2 · CLI 도구"],
+  cliLabel: ["CLI", "CLI 工具", "CLI ツール", "CLI 도구"],
+  url: ["URL", "请求 URL", "リクエスト URL", "요청 URL"],
+  consentOn: ["ON", "已同意", "同意済み", "동의함"],
+  consentOff: ["OFF", "未同意", "未同意", "동의 안 함"],
+  sourceApi: ["API list", "API 列表", "API の一覧", "API 목록"],
+  sourceCli: ["CLI list", "CLI 列表", "CLI の一覧", "CLI 목록"],
+  seconds: [" s", " 秒", " 秒", "초"],
+  checkNotes: ["Check details", "检查详情", "確認の詳細", "점검 내용"]
 } satisfies Record<string, [string, string, string, string]>;
 
 const tips = {

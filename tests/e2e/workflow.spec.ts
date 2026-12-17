@@ -218,6 +218,7 @@ async function doctor(page: Page, host: boolean) {
   expect(await calls(page)).not.toContain("run_doctor_live");
   await button(page,"Approve one live call").click();
   await expect(page.locator(".gates")).toContainText("Verified");
+  await expect(page.getByRole("list", { name: "Check details" })).toContainText("red square delivered and named");
   const c = await calls(page);
   expect(c.filter(x => x === "run_doctor_live")).toHaveLength(1);
   expect(c.indexOf("request_doctor_approval")).toBeGreaterThan(c.indexOf(host ? "diagnose_cli_fast" : "diagnose_mode1_fast"));
@@ -542,6 +543,9 @@ test("Mode 2 · failed isolation check leaves the installed CLI locked", async (
   await button(page, "Free diagnosis").click();
   await expect(page.locator(".gates")).toContainText("Failed");
   await expect(page.getByRole("status")).toContainText("isolation flags");
+  const notes = page.getByRole("list", { name: "Check details" });
+  await expect(notes).toContainText("missing isolation flag");
+  await expect(notes).toHaveClass(/warning/);
   await expect(page.locator("#statusPill")).toContainText("OFF");
   await expect(button(page, "Review live doctor")).toBeDisabled();
   await button(page, "Settings").click();
@@ -596,7 +600,9 @@ test("help · localized hover, keyboard focus, disabled tools and viewport edges
   await tip(page, button(page, "Screen Capture"), "monitor", "Control+Shift+Alt+D");
   await button(page, "Screen Capture").click();
   await coverage(page);
-  await tip(page, page.locator("#undoBtn"), "Undo the last edit", "Ctrl/Cmd+Z");
+  const mod = await page.evaluate(() => /Mac|iPhone|iPad/.test(navigator.platform) ? "Cmd" : "Ctrl");
+  await tip(page, page.locator("#undoBtn"), "Undo the last edit", mod + "+Z");
+  await expect(page.locator("#undoBtn")).not.toHaveAttribute("data-keys", /Mod\+|Ctrl\/Cmd/);
   await tip(page, page.locator("[data-semantic=unspecified]"), "next shape", "0");
   await tip(page, page.locator("#copySecondaryBtn"), "without sending", "Shift+Enter", true);
   await page.setViewportSize({ width: 720, height: 620 });
@@ -724,14 +730,14 @@ test("invalid stored default, 4-language errors, shortcuts and OS actions", asyn
   expect(await calls(page)).not.toContain("start_background_analysis");
   const seen = new Set();
   await page.setViewportSize({ width: 880, height: 660 });
-  for (const lang of ["zh","ja","ko","en"]) {
+  for (const [lang, off] of [["zh","关闭"], ["ja","オフ"], ["ko","꺼짐"], ["en","OFF"]]) {
     await page.locator("#topbarLangSelect").selectOption(lang);
     await expect(page.locator("html")).toHaveAttribute("lang",lang);
     await page.evaluate(() => window.bridge.error("HOTKEY_CONFLICT"));
     const alert = page.getByRole("alert");
     await expect(alert).toContainText("HOTKEY_CONFLICT");
     await expect(alert).not.toContainText("sensitive detail");
-    await expect(page.locator("#statusPill")).toContainText("OFF");
+    await expect(page.locator("#statusPill")).toContainText(off);
     for (const node of await page.locator("#statusPill > *").all()) {
       await expect(node).toBeInViewport({ ratio: 1 });
     }
@@ -761,6 +767,146 @@ test("invalid stored default, 4-language errors, shortcuts and OS actions", asyn
   await expect(page.locator("#promptPreview")).toContainText("한글 메모");
   expect(await page.evaluate(() => window.bridge.settings.execution_policy)).toBe("fast_proceed");
   expect(await calls(page)).toContain("set_launch_on_startup");
+});
+
+test("editor · one undo step per global memo edit, Esc restores it, memo inputs follow the schema limits", async ({ page }) => {
+  await start(page, "&mode=fullscreen");
+  await button(page, "Screen Capture").click();
+  await expect(stage(page)).toBeVisible();
+  const input = page.locator("#globalMemoInput");
+  await expect(input).toHaveAttribute("maxlength", "1000");
+  await input.click();
+  await input.pressSequentially("fox  left ");
+  await input.press("Enter");
+  await expect(input).not.toBeFocused();
+  await expect(input).toHaveValue("fox  left ");
+  expect((await geometry(page)).global_memo).toBe("fox  left");
+  // Ten keystrokes, one undo step.
+  await page.keyboard.press("Control+z");
+  await expect(input).toHaveValue("");
+  await page.keyboard.press("Control+y");
+  await expect(input).toHaveValue("fox  left ");
+  // Esc restores the value the edit started from and records nothing.
+  await input.click();
+  await input.pressSequentially("xyz");
+  await input.press("Escape");
+  await expect(input).toHaveValue("fox  left ");
+  await expect(stage(page)).toBeVisible();
+  await page.keyboard.press("Control+z");
+  await expect(input).toHaveValue("");
+  // Leaving the field also confirms the edit as one step.
+  await input.click();
+  await input.pressSequentially("ab");
+  await input.blur();
+  await page.keyboard.press("Control+z");
+  await expect(input).toHaveValue("");
+  await draw(page, [60,130],[210,100]);
+  await page.keyboard.press("m");
+  await expect(page.locator("#shapeMemo")).toHaveAttribute("maxlength", "500");
+  await page.locator("#shapeMemo").press("Escape");
+});
+
+test("Mode 2 · a live doctor answer that does not name the drawn colour fails with its reason", async ({ page }) => {
+  await start(page, "&mode=fullscreen&doctorMismatch");
+  await settingsPage(page, "Mode 2 · CLI");
+  await button(page, "Free diagnosis").click();
+  await button(page, "Review live doctor").click();
+  await button(page, "Approve one live call").click();
+  await expect(page.getByRole("alert")).toContainText("PROVIDER_FAILED");
+  await expect(page.locator(".gates")).toContainText("Failed");
+  const notes = page.getByRole("list", { name: "Check details" });
+  await expect(notes).toContainText("does not name the red square");
+  await expect(notes).toContainText("answer: I cannot see any image");
+  await expect(notes).toHaveClass(/warning/);
+  await button(page, "Settings").click();
+  await assertBlocked(page, "mode2");
+});
+
+test("Mode 2 · switching CLI drops the model and opencode needs provider/model", async ({ page }) => {
+  await start(page, "&mode=fullscreen");
+  await settingsPage(page, "Mode 2 · CLI");
+  const cli = page.locator("[name=active_cli]"), model = page.locator("[name=model_id]");
+  await model.fill("demo-2");
+  await button(page, "Save").click();
+  await cli.selectOption("opencode");
+  await expect(model).toHaveValue("");
+  for (const bad of ["big-pickle", "opencode/", "/big-pickle"]) {
+    await model.fill(bad);
+    await expect(button(page, "Save")).toBeDisabled();
+  }
+  await model.fill("opencode/big-pickle");
+  await button(page, "Save").click();
+  expect(await page.evaluate(() => window.bridge.settings.mode2)).toMatchObject({ active_cli: "opencode", model_id: "opencode/big-pickle" });
+  // The IPC itself drops a model carried over from the previous CLI.
+  const saved = await page.evaluate(() => (window as any).__TAURI_INTERNALS__.invoke("update_mode2_config",
+    { config: { active_cli: "kiro", model_id: "opencode/big-pickle", timeout_ms: 30000 } }));
+  expect(saved.mode2).toMatchObject({ active_cli: "kiro", model_id: "" });
+});
+
+test("Mode 1 · an unreachable OpenCode catalog warns in diagnosis and preview without blocking", async ({ page }) => {
+  await start(page, "&mode=fullscreen&catalogDown");
+  await button(page, "Screen Capture").click();
+  await settingsPage(page, "Mode 1 · API");
+  await page.locator("[name=preset]").selectOption("opencode");
+  await saveKey(page);
+  await button(page, "Load models").click();
+  await page.locator("[name=model]").selectOption("opencode/vision");
+  await button(page, "Save").click();
+  await button(page, "Free diagnosis").click();
+  await expect(page.locator(".gates")).toContainText("Preflight passed");
+  const notes = page.getByRole("list", { name: "Check details" });
+  await expect(notes).toContainText("image support of");
+  await expect(notes).toContainText("unconfirmed");
+  await expect(notes).not.toHaveClass(/warning/);
+  await button(page, "Preview transfer").click();
+  await expect(page.locator(".preview .warning")).toContainText("falls back to chat completions");
+  await expect(button(page, "Allow transfers to this model")).toBeEnabled();
+  expect((await calls(page)).filter(c => c === "preview_external_payload")).toHaveLength(1);
+  expect(await page.evaluate(() => window.bridge.data.backend)).toBe("mode1");
+});
+
+test("settings · provider pages show no leftover English in Chinese, Japanese and Korean", async ({ page }) => {
+  await start(page, "&mode=fullscreen");
+  await settingsPage(page, "Mode 2 · CLI");
+  const words = {
+    zh: { nav1: "Mode 1 · API 连接", nav2: "Mode 2 · CLI 工具", h1: "Mode 1 · 自带密钥 / Ollama", h2: "Mode 2 · 命令行工具",
+      tier: "实验性 (Experimental)", off: "未同意", url: "请求 URL", cli: "CLI 工具" },
+    ja: { nav1: "Mode 1 · API 接続", nav2: "Mode 2 · CLI ツール", h1: "Mode 1 · 自分のキー / Ollama", h2: "Mode 2 · コマンドラインツール",
+      tier: "試験運用 (Experimental)", off: "未同意", url: "リクエスト URL", cli: "CLI ツール" },
+    ko: { nav1: "Mode 1 · API 연결", nav2: "Mode 2 · CLI 도구", h1: "Mode 1 · 내 API 키 / Ollama", h2: "Mode 2 · 명령줄 도구",
+      tier: "실험적 (Experimental)", off: "동의 안 함", url: "요청 URL", cli: "CLI 도구" }
+  };
+  for (const [lang, w] of Object.entries(words)) {
+    await page.locator("#topbarLangSelect").selectOption(lang);
+    await expect(page.locator("html")).toHaveAttribute("lang", lang);
+    await expect(page.locator(".settings h2").first()).toHaveText(w.h2);
+    await expect(page.locator(".gates")).toContainText(w.tier);
+    await expect(page.locator(".gates")).toContainText(w.off);
+    await expect(page.locator(".gates")).not.toContainText(/\b(ON|OFF)\b/);
+    await expect(page.locator(".config label").first()).toContainText(w.cli);
+    await expect(page.locator("[name=active_cli] option").first()).toContainText(w.tier);
+    await coverage(page);
+    await button(page, w.nav1).click();
+    await expect(page.locator(".settings h2").first()).toHaveText(w.h1);
+    await expect(page.locator(".endpoint label").first()).toContainText(w.url);
+    await button(page, w.nav2).click();
+  }
+  await page.locator("#topbarLangSelect").selectOption("en");
+  await expect(button(page, "Mode 1 · API")).toBeVisible();
+  await expect(page.locator(".gates")).toContainText("OFF");
+});
+
+test("help · a long tip in a short window is widened instead of cut off", async ({ page }) => {
+  await start(page);
+  await page.setViewportSize({ width: 900, height: 60 });
+  const tooltip = page.getByRole("tooltip");
+  await tip(page, page.locator("#topbarLangSelect"), "Memos stay as written");
+  expect(await tooltip.evaluate(e => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(0);
+  await page.mouse.move(1, 59);
+  await page.setViewportSize({ width: 900, height: 600 });
+  await tip(page, page.locator("#topbarLangSelect"), "Memos stay as written");
+  await expect(tooltip).toHaveCSS("font-size", "13px");
+  await expect(tooltip).toHaveCSS("max-width", "330px");
 });
 
 test("overlay analysis intent closes the overlay and submits once via main", async ({ page }) => {

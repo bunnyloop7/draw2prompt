@@ -6,7 +6,7 @@
 ## 1. 현재 상태 요약
 - **원격 저장소**: `https://github.com/bunnyloop7/draw2prompt` (Public)
 - **현재 브랜치**: `feat/v1-implementation` (`origin/feat/v1-implementation` 추적)
-- **현재 단계**는 1단계 확장 계약 `02442cd`에 모델 선택·키체인·기본 Enter·4언어 툴팁을 연결한 2단계다. UI 변경을 포함한 브랜치 HEAD의 [GitHub Actions CI](https://github.com/bunnyloop7/draw2prompt/actions/workflows/ci.yml) 3개 잡이 모두 성공하면 실기기 검증에 인계한다. `main` 통합 및 릴리스는 별도 승인이 필요하다.
+- **현재 단계**는 1단계 확장 계약 `02442cd`에 모델 선택·키체인·기본 Enter·4언어 툴팁을 연결한 2단계에, 독립 정적 감사 결함(P0-1, P1-1·3·4·5·6·7, P2) 수정을 더한 상태다. UI 변경을 포함한 브랜치 HEAD의 [GitHub Actions CI](https://github.com/bunnyloop7/draw2prompt/actions/workflows/ci.yml) 3개 잡이 모두 성공하면 실기기 검증에 인계한다. `main` 통합 및 릴리스는 별도 승인이 필요하다.
 - **로컬 환경 (2026-12-16 확인)**:
   - `git`: 2.40.1.windows.1 (`bunnyloop7`), `gh`: 2.100.0 (로그인 완료)
   - `node`: v24.18.0 / `npm`: 11.16.0
@@ -81,12 +81,23 @@
 - `editor/Tooltip.tsx`와 `editor/messages.ts`로 홈·오버레이·에디터·설정·브라우저 하네스의 호버와 키보드 포커스 안내를 공유한다. 화면 경계와 스크롤에 맞춰 위치를 보정하며 단축키 재지정을 반영한다.
 - Playwright의 키체인·모델 목록·진단·전송은 테스트 전용 `mockIPC` 계약 검증이다. 실제 OS 자격 증명 저장소 조작과 제공사 실계정 호출은 포함하지 않는다. 실호출로 이미지 수신과 도구 미사용을 확인하는 7대 증거는 별도 승인 대상이다.
 
+### 독립 정적 감사 결함 수정 (2026-12-17)
+
+- **Kiro (P0)**: 빈 샌드박스의 `input.png`를 읽도록 `--trust-tools=fs_read`만 허용하고 `--workspace-trust=untrusted`는 유지한다. 설치본 도움말상 신뢰한 도구는 작업 폴더 밖에도 적용되므로 샌드박스 밖 파일 읽기 위험이 남는다([03 §2.2](03_PROVIDER_CLI_AND_TOS_POLICY.md)). Kiro·Antigravity 근거 문구는 "CLI가 읽었다" 대신 출력으로 확인할 수 없다고 적는다.
+- **실호출 진단**: 무작위 색(빨강·초록·파랑) 사각형을 보내 응답이 그 색을 말할 때만 `verified`, 아니면 `failed`와 사유·응답 앞부분을 남긴다. 설정 화면이 무료 진단 메모와 실호출 근거를 목록으로 보여 준다.
+- **Codex 파서**: 도구 item만 명시 차단하고 형식이 없는 item은 차단한다. 처음 보는 비도구 item은 무시하고 근거에 남긴다.
+- **Mode 2 설정·지문**: CLI를 바꾸면 이전 CLI 모델을 비우고 OpenCode는 `provider/model`만 받는다. 키 유무·세대를 지문에 넣어 키 교체만으로도 검증·동의가 무효가 된다. 키 명령은 설정을 먼저 저장한 뒤 키체인을 바꾸고, 무료 진단은 앱 밖에서 바뀐 키를 반영하며, 실행 직전 기록과 키체인이 다르면 실행하지 않는다.
+- **OpenCode 카탈로그**: 받지 못하면 무료 진단과 전송 미리보기에 이미지 지원 미확인 경고를 보이고 실행은 `chat/completions` 폴백을 유지한다.
+- **에디터**: 전역 메모는 입력 중 Undo를 쌓지 않고 Enter·포커스 이동 때 한 번 기록한다. Esc는 기록 없이 시작 값으로 되돌린다. 공백은 그대로 둔다. 입력 `maxLength`와 export 자르기를 스키마(`global_memo` 1000, 도형 `memo` 500, 코드 포인트 기준)에 맞췄다.
+- **UI**: 설정의 Mode 제목·탐색·등급·동의·URL·CLI·목록 출처·초 단위와 상태 표시줄의 외부 전송 OFF를 4언어로 옮겼다. 단축키 표시는 `Mod+`를 플랫폼별 `Ctrl+`/`Cmd+`로 바꾼다. 짧은 창에서는 툴팁을 창 너비까지 넓히고 글꼴을 줄여 잘리지 않게 한다.
+- **IPC 변경**: 제거 — 미사용 `run_mode1_background_analysis`, `run_mode2_background_analysis` / 변경 — `preview_external_payload(backend?)`, `ExternalPayloadPreview.warnings`, `ProviderVerificationState.api_key_stored`·`api_key_generation`(생성 타입 48개 유지)
+
 ## 3. 자동 검증 결과 요약 (2026-12-17, Windows 로컬)
 - `npm run typecheck`: **실행 통과** (3개 워크스페이스)
-- `npm test -- --maxWorkers=1` (Vitest): **실행 통과** (5개 파일, 79/79 통과)
+- `npm test -- --maxWorkers=1` (Vitest): **실행 통과** (5개 파일, 81/81 통과)
 - `npm run build`: **실행 통과** (`@draw2prompt/core`, `@draw2prompt/browser-harness`, `@draw2prompt/desktop`)
-- `npm run test:e2e` 실행 통과. Chromium 24건과 WebKit 24건, 총 48건을 headless 워커 1개로 실행했다. 320×180 크롭·마스크 기준 PNG 4종은 픽셀 차이 0으로 비교한다. `test-results/draw2prompt-e2e/` 아래의 합성 시나리오 캡처로 OpenCode Zen·Go 선택 UI와 기본 Enter, 오버레이·에디터·가리기·결과 검토·다국어 오류 및 호버·포커스 안내를 시각 검수했다.
-- `cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` 실행 통과. 테스트 러너 집계는 125건이다. 실제 클립보드 쓰기 본문은 로컬에서 실행하지 않고 CI에서만 실행한다.
+- `npm run test:e2e` 실행 통과. Chromium 30건과 WebKit 30건, 총 60건을 headless 워커 1개로 실행했다. 320×180 크롭·마스크 기준 PNG 4종은 픽셀 차이 0으로 비교한다. `test-results/draw2prompt-e2e/` 아래의 합성 시나리오 캡처로 OpenCode Zen·Go 선택 UI와 기본 Enter, 오버레이·에디터·가리기·결과 검토·다국어 오류 및 호버·포커스 안내를 시각 검수했다.
+- `cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` 실행 통과. 테스트 러너 집계는 134건이다. 실제 클립보드 쓰기 본문은 로컬에서 실행하지 않고 CI에서만 실행한다.
 - 빈 임시 디렉터리로 `TS_RS_EXPORT_DIR`를 지정해 `ts-rs`로 생성한 48개 파일과 `apps/desktop/src/types/generated/`의 차이가 없음을 확인했다. 생성 디렉터리의 추가·삭제도 비교 대상이다.
 - `cargo build --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` 실행 통과. Windows 개발 빌드에서 경고가 없었다.
 - `npm run ci:check`: **실행 통과**

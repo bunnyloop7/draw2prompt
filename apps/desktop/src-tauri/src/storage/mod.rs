@@ -120,7 +120,7 @@ impl Default for UserConsentRecord {
 }
 
 /// Rust-owned verification state. `save_settings` never accepts these fields from the
-/// WebView; they change only through diagnose / doctor / consent IPC commands.
+/// WebView; they change only through diagnose / doctor / consent / CLI key IPC commands.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default)]
 #[ts(export, export_to = "../../src/types/generated/")]
@@ -131,6 +131,10 @@ pub struct ProviderVerificationState {
     pub detected_binary_path: Option<String>,
     pub detected_cli_version: Option<String>,
     pub verification_fingerprint: String,
+    /// Mode 2: the CLI runs with its OS-keychain API key (otherwise with its own login).
+    pub api_key_stored: bool,
+    /// Mode 2: bumped on every key save or deletion; with `api_key_stored` part of the fingerprint.
+    pub api_key_generation: u32,
 }
 
 impl Default for ProviderVerificationState {
@@ -142,6 +146,8 @@ impl Default for ProviderVerificationState {
             detected_binary_path: None,
             detected_cli_version: None,
             verification_fingerprint: String::new(),
+            api_key_stored: false,
+            api_key_generation: 0,
         }
     }
 }

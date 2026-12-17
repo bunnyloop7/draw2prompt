@@ -161,6 +161,7 @@ mod tests {
             detected_binary_path: None,
             detected_cli_version: None,
             verification_fingerprint: fp.into(),
+            ..Default::default()
         }
     }
 

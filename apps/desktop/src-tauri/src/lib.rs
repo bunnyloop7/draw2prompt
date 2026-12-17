@@ -233,8 +233,6 @@ pub fn run() {
             ipc::settings::check_for_updates,
             ipc::settings::get_startup_report,
             ipc::analysis::start_background_analysis,
-            ipc::analysis::run_mode1_background_analysis,
-            ipc::analysis::run_mode2_background_analysis,
             ipc::analysis::cancel_analysis,
             ipc::analysis::copy_analysis_result,
             ipc::analysis::preview_external_payload,

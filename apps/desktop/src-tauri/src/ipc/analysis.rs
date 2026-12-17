@@ -3,7 +3,7 @@
 //! generation-checked results, cancellation (process tree kill), and clipboard-conflict hold.
 
 use super::settings::{mode1_gate, mode2_gate};
-use super::{guard, CommitResultPayload, ANY_UI};
+use super::{guard, ANY_UI};
 use crate::errors::{AppError, ErrorCode};
 use crate::lifecycle::EVT_ANALYSIS_PROGRESS;
 use crate::platform;
@@ -65,6 +65,9 @@ pub struct ExternalPayloadPreview {
     pub png_height: u32,
     #[ts(type = "number")]
     pub png_bytes: u64,
+    /// Things the preview cannot confirm about the target (e.g. an OpenCode model whose image
+    /// support the free catalog does not confirm); shown, never a block.
+    pub warnings: Vec<String>,
 }
 
 fn emit_progress(app: &AppHandle, p: &AnalysisProgress) {
@@ -89,13 +92,16 @@ pub fn build_external_prompt(mode0_text: &str, external_text: Option<&str>) -> R
     Ok((sanitized, prompt))
 }
 
+/// `backend`: the target the preview is for; Mode 1 OpenCode adds the free catalog's image check.
 #[tauri::command]
-pub fn preview_external_payload(
+pub async fn preview_external_payload(
     window: WebviewWindow,
+    state: State<'_, AppState>,
     mode0_text: String,
     external_text: Option<String>,
     geometry_json: String,
     png_bytes: Vec<u8>,
+    backend: Option<AnalysisBackend>,
 ) -> Result<ExternalPayloadPreview, AppError> {
     guard(&window, ANY_UI)?;
     let (sanitized, prompt) = build_external_prompt(&mode0_text, external_text.as_deref())?;
@@ -103,7 +109,17 @@ pub fn preview_external_payload(
     let dims = image::load_from_memory_with_format(&png, image::ImageFormat::Png)
         .map(|i| (i.width(), i.height()))
         .unwrap_or((0, 0));
+    let mut warnings = Vec::new();
+    if backend == Some(AnalysisBackend::Mode1) {
+        let cfg = state.lock()?.settings.mode1.clone();
+        match mode1::opencode_image_check(&cfg).await {
+            Ok(Some(w)) => warnings.push(w),
+            Ok(None) => {}
+            Err(e) => warnings.push(e.detail),
+        }
+    }
     Ok(ExternalPayloadPreview {
+        warnings,
         external_text: sanitized.text,
         prompt,
         removed_lines: sanitized.removed_lines as u32,
@@ -292,6 +308,7 @@ pub async fn run_analysis(app: &AppHandle, state: &AppState, req: AnalysisReques
             tauri::async_runtime::spawn_blocking(move || {
                 cli::check_installation(host, expected.as_ref())?;
                 let key = crate::storage::load_secret_from_keyring(&cli::key_account(host))?;
+                cli::check_key_presence(expected.as_ref(), key.is_some())?;
                 let run = CliRun { host, model_id: &model, timeout, png: &png, prompt: &prompt, api_key: key.as_deref() };
                 cli::run_cli(&run, &cancel).map(|r| r.text)
             })
@@ -419,63 +436,6 @@ pub async fn start_background_analysis(
 ) -> Result<AnalysisOutcome, AppError> {
     guard(&window, ANY_UI)?;
     run_analysis(&app, &state, request, default_enter.unwrap_or(false)).await
-}
-
-async fn legacy(
-    app: &AppHandle,
-    state: &AppState,
-    backend: AnalysisBackend,
-    capture_id: String,
-    mode0_text: String,
-    geometry_json: String,
-    png_bytes: Vec<u8>,
-) -> Result<CommitResultPayload, AppError> {
-    let outcome = run_analysis(
-        app,
-        state,
-        AnalysisRequest { capture_id, backend, host: None, mode0_text, external_text: None, geometry_json, png_bytes },
-        false,
-    )
-    .await?;
-    if let Some(e) = outcome.error {
-        return Err(e);
-    }
-    if outcome.discarded {
-        return Err(AppError::new(ErrorCode::ProviderCancelled, "analysis result discarded (newer session)"));
-    }
-    Ok(CommitResultPayload {
-        temp_png_path: outcome.temp_png_path,
-        clipboard_written: outcome.clipboard_written,
-        clipboard_conflict: outcome.clipboard_conflict,
-    })
-}
-
-#[tauri::command]
-pub async fn run_mode1_background_analysis(
-    window: WebviewWindow,
-    app: AppHandle,
-    state: State<'_, AppState>,
-    capture_id: String,
-    mode0_text: String,
-    geometry_json: String,
-    png_bytes: Vec<u8>,
-) -> Result<CommitResultPayload, AppError> {
-    guard(&window, ANY_UI)?;
-    legacy(&app, &state, AnalysisBackend::Mode1, capture_id, mode0_text, geometry_json, png_bytes).await
-}
-
-#[tauri::command]
-pub async fn run_mode2_background_analysis(
-    window: WebviewWindow,
-    app: AppHandle,
-    state: State<'_, AppState>,
-    capture_id: String,
-    mode0_text: String,
-    geometry_json: String,
-    png_bytes: Vec<u8>,
-) -> Result<CommitResultPayload, AppError> {
-    guard(&window, ANY_UI)?;
-    legacy(&app, &state, AnalysisBackend::Mode2, capture_id, mode0_text, geometry_json, png_bytes).await
 }
 
 /// Cancels only the background analysis (kills the CLI process tree / aborts the request).

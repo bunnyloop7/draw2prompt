@@ -95,7 +95,7 @@ pub const CLI_ADAPTERS: [CliAdapterSpec; 5] = [
         host: AgentHostId::Kiro,
         binary: "kiro-cli",
         support: AdapterSupportTier::Experimental,
-        note: "kiro-cli chat --no-interactive --trust-tools= --workspace-trust=untrusted with the prompt on stdin; no image flag, so the prompt references the sandbox input.png read by kiro's own file tool",
+        note: "kiro-cli chat --no-interactive --trust-tools=fs_read --workspace-trust=untrusted with the prompt on stdin; no image flag, so the prompt references the sandbox input.png and only kiro's read-only file tools are trusted (the installed help says a trusted tool works on any path, also outside the empty sandbox)",
         image: ImageDelivery::SandboxFileReference,
         help_args: &["chat", "--help"],
         key_env: &["KIRO_API_KEY"],
@@ -487,6 +487,19 @@ pub fn check_installation(host: AgentHostId, expected: Option<&crate::storage::P
     Ok(())
 }
 
+/// The CLI must run with the credential source its diagnosis and consent were recorded for: a key
+/// saved or deleted outside draw2prompt silently switches it between that key and its own login.
+pub fn check_key_presence(expected: Option<&crate::storage::ProviderVerificationState>, key_stored: bool) -> Result<(), AppError> {
+    match expected {
+        Some(st) if st.api_key_stored == key_stored => Ok(()),
+        Some(_) => Err(AppError::new(
+            ErrorCode::CliUnverified,
+            "the CLI API key was added or removed outside draw2prompt; run the free diagnosis again",
+        )),
+        None => Err(AppError::new(ErrorCode::CliUnverified, "diagnosis required")),
+    }
+}
+
 /// Claude Code argv: print mode, stream-json in/out, zero built-in tools, no MCP servers,
 /// safe mode (no CLAUDE.md/skills/plugins/hooks), no slash commands. Prompt and image go via stdin.
 pub fn build_claude_args(model_id: &str) -> Result<Vec<String>, AppError> {
@@ -549,25 +562,39 @@ pub fn build_codex_args(model_id: &str) -> Result<Vec<String>, AppError> {
     Ok(args)
 }
 
-/// `opencode run` without external plugins, JSON events, the image attached with `--file`;
-/// the message comes from stdin (appended by `opencode run` when stdin is not a TTY).
-pub fn build_opencode_args(model_id: &str) -> Result<Vec<String>, AppError> {
-    if !model_id.is_empty() && !model_id.contains('/') {
+/// Model id check shared by Mode 2 configuration updates and argv building (empty = the CLI's
+/// own default). OpenCode ids are `provider/model` (e.g. `opencode/big-pickle`) without an empty
+/// segment.
+pub fn validate_cli_model(host: AgentHostId, model_id: &str) -> Result<(), AppError> {
+    if model_id.is_empty() {
+        return Ok(());
+    }
+    validate_model_id(model_id)?;
+    if host == AgentHostId::Opencode && (!model_id.contains('/') || model_id.split('/').any(str::is_empty)) {
         return Err(AppError::new(
             ErrorCode::CliUnsupported,
             "opencode model ids are provider/model (e.g. opencode/big-pickle or opencode-go/kimi-k3)",
         ));
     }
+    Ok(())
+}
+
+/// `opencode run` without external plugins, JSON events, the image attached with `--file`;
+/// the message comes from stdin (appended by `opencode run` when stdin is not a TTY).
+pub fn build_opencode_args(model_id: &str) -> Result<Vec<String>, AppError> {
+    validate_cli_model(AgentHostId::Opencode, model_id)?;
     let mut args = strings(&["run", "--pure", "--format", "json"]);
     push_model(&mut args, model_id)?;
     args.push(format!("--file={SANDBOX_IMAGE}"));
     Ok(args)
 }
 
-/// `kiro-cli chat` headless: no tool trusted, workspace config (hooks, agents, MCP) not loaded.
+/// `kiro-cli chat` headless with workspace config (hooks, agents, MCP) not loaded. kiro has no
+/// image flag, so only its read-only file tools (`fs_read`) are trusted to open the sandbox
+/// `input.png` without a confirmation prompt; nothing that writes or runs commands is trusted.
 /// The prompt is piped on stdin.
 pub fn build_kiro_args(model_id: &str) -> Result<Vec<String>, AppError> {
-    let mut args = strings(&["chat", "--no-interactive", "--trust-tools=", "--workspace-trust=untrusted"]);
+    let mut args = strings(&["chat", "--no-interactive", "--trust-tools=fs_read", "--workspace-trust=untrusted"]);
     push_model(&mut args, model_id)?;
     Ok(args)
 }
@@ -728,32 +755,49 @@ fn tools_used_error(tools: &[String]) -> AppError {
     )
 }
 
-/// `codex exec --json` JSONL. The last completed agent message is the answer; any item other than
-/// messages, reasoning, plans or errors (commands, file changes, MCP/web calls, ...) discards it.
+/// Codex item types that record a tool run: shell commands, file edits, MCP / web / other calls.
+pub const CODEX_TOOL_ITEMS: &[&str] = &[
+    "command_execution", "file_change", "mcp_tool_call", "web_search", "tool_call", "custom_tool_call",
+    "function_call", "local_shell_call", "computer_call", "image_generation_call",
+];
+/// Name fragments that also mark an item as a tool run, so a renamed tool event still discards
+/// the answer while new non-tool events (plans, compaction notices, ...) do not.
+const CODEX_TOOL_MARKERS: &[&str] = &["tool", "exec", "command", "shell", "patch", "file", "search", "browser", "computer", "mcp"];
+
+pub fn is_codex_tool_item(kind: &str) -> bool {
+    CODEX_TOOL_ITEMS.contains(&kind) || kind.ends_with("_call") || CODEX_TOOL_MARKERS.iter().any(|m| kind.contains(m))
+}
+
+/// `codex exec --json` JSONL. The last completed agent message is the answer. A tool item (see
+/// `is_codex_tool_item`) or an item whose type cannot be read discards it; other events are ignored.
 pub fn parse_codex_jsonl(stdout: &str) -> Result<CliAnswer, AppError> {
     let mut text: Option<String> = None;
     let mut tools: Vec<String> = Vec::new();
+    let mut ignored: Vec<String> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
     let mut failed: Option<String> = None;
+    let note = |list: &mut Vec<String>, kind: &str| {
+        if !list.iter().any(|t| t == kind) {
+            list.push(kind.to_string());
+        }
+    };
     for line in stdout.lines() {
         let Ok(v) = serde_json::from_str::<serde_json::Value>(line.trim()) else { continue };
         let event = v["type"].as_str().unwrap_or("");
         match event {
             "item.started" | "item.updated" | "item.completed" => {
                 let item = &v["item"];
-                match item["type"].as_str().or_else(|| item["item_type"].as_str()).unwrap_or("unknown") {
-                    "agent_message" | "assistant_message" => {
+                match item["type"].as_str().or_else(|| item["item_type"].as_str()).filter(|k| !k.is_empty()) {
+                    Some("agent_message" | "assistant_message") => {
                         if event == "item.completed" {
                             text = item["text"].as_str().map(|t| t.trim().to_string());
                         }
                     }
-                    "reasoning" | "todo_list" => {}
-                    "error" => errors.push(item["message"].as_str().unwrap_or("error").to_string()),
-                    other => {
-                        if !tools.iter().any(|t| t == other) {
-                            tools.push(other.to_string());
-                        }
-                    }
+                    Some("reasoning" | "todo_list") => {}
+                    Some("error") => errors.push(item["message"].as_str().unwrap_or("error").to_string()),
+                    Some(kind) if !is_codex_tool_item(kind) => note(&mut ignored, kind),
+                    Some(kind) => note(&mut tools, kind),
+                    None => note(&mut tools, "unknown"),
                 }
             }
             "turn.failed" => failed = Some(v["error"]["message"].as_str().unwrap_or("turn failed").to_string()),
@@ -770,7 +814,11 @@ pub fn parse_codex_jsonl(stdout: &str) -> Result<CliAnswer, AppError> {
     let text = text.filter(|t| !t.is_empty()).ok_or_else(|| {
         AppError::new(ErrorCode::ProviderFailed, if errors.is_empty() { "CLI result was empty".to_string() } else { errors.join("; ") })
     })?;
-    Ok(CliAnswer { text, evidence: vec!["codex JSON events show no executed tool (command, file, MCP or web)".into()] })
+    let mut evidence = vec!["codex JSON events show no executed tool (command, file, MCP or web)".to_string()];
+    if !ignored.is_empty() {
+        evidence.push(format!("ignored non-tool event item(s): {}", ignored.join(", ")));
+    }
+    Ok(CliAnswer { text, evidence })
 }
 
 /// `opencode run --format json` events (`text`, `tool_use`, `step_finish`, `error`). A completed
@@ -875,7 +923,12 @@ pub fn parse_cli_output(host: AgentHostId, stdout: &str) -> Result<CliAnswer, Ap
         AgentHostId::Opencode => parse_opencode_json(stdout),
         AgentHostId::Antigravity | AgentHostId::Kiro => Ok(CliAnswer {
             text: parse_plain_answer(stdout)?,
-            evidence: vec!["the CLI read the sandbox input.png with its own file tool (plain-text output; not structurally verifiable)".into()],
+            evidence: vec![if host == AgentHostId::Kiro {
+                "kiro-cli trusted only its read-only file tools (fs_read) and was pointed at the sandbox input.png; its plain-text output cannot show whether the image was opened or which tools ran"
+            } else {
+                "agy ran in plan mode and was pointed at the sandbox input.png; its plain-text output cannot show whether the image was opened or which tools ran"
+            }
+            .into()],
         }),
         AgentHostId::Generic => Err(AppError::new(ErrorCode::CliUnsupported, "no built-in adapter for this host")),
     }
@@ -1021,11 +1074,59 @@ pub fn list_models_via_cli(
     }
 }
 
-/// Synthetic doctor image (no user content): 32x32 white with a red square.
-pub fn synthetic_doctor_png() -> Vec<u8> {
+/// Colour of the synthetic doctor square, picked per run so a model that never saw the image
+/// cannot pass by guessing the usual answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DoctorColor {
+    Red,
+    Green,
+    Blue,
+}
+
+impl DoctorColor {
+    pub const ALL: [DoctorColor; 3] = [DoctorColor::Red, DoctorColor::Green, DoctorColor::Blue];
+
+    pub fn random() -> Self {
+        Self::ALL[uuid::Uuid::new_v4().as_bytes()[0] as usize % Self::ALL.len()]
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            DoctorColor::Red => "red",
+            DoctorColor::Green => "green",
+            DoctorColor::Blue => "blue",
+        }
+    }
+
+    fn rgba(self) -> image::Rgba<u8> {
+        image::Rgba(match self {
+            DoctorColor::Red => [220, 20, 20, 255],
+            DoctorColor::Green => [20, 170, 40, 255],
+            DoctorColor::Blue => [25, 60, 220, 255],
+        })
+    }
+
+    /// Whole English words, plus the colour names of the four UI languages (substring match).
+    fn keywords(self) -> (&'static [&'static str], &'static [&'static str]) {
+        match self {
+            DoctorColor::Red => (&["red", "crimson", "scarlet"], &["빨강", "빨간", "붉은", "적색", "赤", "红", "紅"]),
+            DoctorColor::Green => (&["green"], &["초록", "녹색", "緑", "绿", "綠"]),
+            DoctorColor::Blue => (&["blue"], &["파랑", "파란", "청색", "青", "蓝", "藍"]),
+        }
+    }
+
+    fn named_in(self, answer: &str) -> bool {
+        let lower = answer.to_lowercase();
+        let (words, cjk) = self.keywords();
+        lower.split(|c: char| !c.is_alphanumeric()).any(|w| words.contains(&w)) || cjk.iter().any(|k| lower.contains(k))
+    }
+}
+
+/// Synthetic doctor image (no user content): 32x32 white with a square of `color`.
+pub fn synthetic_doctor_png(color: DoctorColor) -> Vec<u8> {
     let img = image::RgbaImage::from_fn(32, 32, |x, y| {
         if (8..24).contains(&x) && (8..24).contains(&y) {
-            image::Rgba([220, 20, 20, 255])
+            color.rgba()
         } else {
             image::Rgba([255, 255, 255, 255])
         }
@@ -1038,6 +1139,19 @@ pub fn synthetic_doctor_png() -> Vec<u8> {
 
 pub const DOCTOR_PROMPT: &str =
     "Connectivity check for draw2prompt. Name the color of the square in the image in one word.";
+
+/// The doctor passes only if the answer names the square's colour and no other probe colour,
+/// so "I cannot see an image" or a list of guesses never verifies image delivery.
+pub fn check_doctor_answer(color: DoctorColor, answer: &str) -> Result<(), String> {
+    let others: Vec<&str> = DoctorColor::ALL.iter().filter(|c| **c != color && c.named_in(answer)).map(|c| c.name()).collect();
+    if !color.named_in(answer) {
+        Err(format!("the answer does not name the {} square of the synthetic image", color.name()))
+    } else if !others.is_empty() {
+        Err(format!("the answer also names {} besides the {} square", others.join(", "), color.name()))
+    } else {
+        Ok(())
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -1190,9 +1304,12 @@ mod tests {
         assert!(build_opencode_args("").is_ok(), "empty model = opencode's own default");
 
         let kiro = build_kiro_args("claude-sonnet-4.5").unwrap();
-        for f in ["chat", "--no-interactive", "--trust-tools=", "--workspace-trust=untrusted", "--model=claude-sonnet-4.5"] {
+        for f in ["chat", "--no-interactive", "--trust-tools=fs_read", "--workspace-trust=untrusted", "--model=claude-sonnet-4.5"] {
             assert!(kiro.contains(&f.to_string()), "kiro missing {f}");
         }
+        // Exactly one trust entry, and it is the read-only file tool (no write/shell/MCP/pattern).
+        let trust: Vec<&String> = kiro.iter().filter(|a| a.starts_with("--trust")).collect();
+        assert_eq!(trust, ["--trust-tools=fs_read"]);
 
         let agy = build_agy_args("gemini-4-neon-high").unwrap();
         for f in ["--sandbox", "--disable-slash-commands", "--mode=plan", "--model=gemini-4-neon-high"] {
@@ -1216,7 +1333,7 @@ mod tests {
 
     #[test]
     fn stdin_carries_prompt_and_points_file_reference_clis_at_input_png() {
-        let png = synthetic_doctor_png();
+        let png = synthetic_doctor_png(DoctorColor::Red);
         for host in ALL {
             let stdin = build_cli_stdin(host, &png, "PROMPT-TEXT").unwrap();
             let s = String::from_utf8_lossy(&stdin);
@@ -1282,6 +1399,79 @@ mod tests {
     }
 
     #[test]
+    fn codex_ignores_new_non_tool_events_and_still_discards_every_tool_item() {
+        let with_item = |kind: &str| {
+            format!(
+                "{{\"type\":\"item.started\",\"item\":{{\"id\":\"x\",\"type\":\"{kind}\"}}}}\n\
+                 {{\"type\":\"item.completed\",\"item\":{{\"id\":\"m\",\"type\":\"agent_message\",\"text\":\"Blue.\"}}}}\n"
+            )
+        };
+        // Events a newer codex may add without running anything keep the answer (and are noted).
+        for kind in ["plan_update", "context_compaction", "user_message", "turn_diff_summary"] {
+            let a = parse_codex_jsonl(&with_item(kind)).unwrap_or_else(|e| panic!("{kind}: {e:?}"));
+            assert_eq!(a.text, "Blue.");
+            assert!(a.evidence.iter().any(|e| e.contains(kind)), "{kind} noted");
+        }
+        // Every known tool item, renamed tool-like items and unreadable items discard it.
+        let mut tools: Vec<&str> = CODEX_TOOL_ITEMS.to_vec();
+        tools.extend(["exec_command_begin", "apply_patch", "browser_action", "mcp_resource_read", "remote_tool_result"]);
+        for kind in tools {
+            let e = parse_codex_jsonl(&with_item(kind)).unwrap_err();
+            assert_eq!(e.code, ErrorCode::CliUnsupported, "{kind}");
+            assert!(e.detail.contains(kind), "{kind}: {}", e.detail);
+        }
+        let untyped = "{\"type\":\"item.started\",\"item\":{\"id\":\"x\"}}\n{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"Blue.\"}}";
+        assert_eq!(parse_codex_jsonl(untyped).unwrap_err().code, ErrorCode::CliUnsupported);
+        assert!(!is_codex_tool_item("todo_list") && !is_codex_tool_item("reasoning"));
+    }
+
+    #[test]
+    fn doctor_verifies_only_an_answer_naming_the_drawn_colour() {
+        for color in DoctorColor::ALL {
+            let png = image::load_from_memory(&synthetic_doctor_png(color)).unwrap().to_rgba8();
+            assert_eq!(png.get_pixel(16, 16), &color.rgba(), "{color:?}");
+            assert_eq!(png.get_pixel(1, 1).0, [255, 255, 255, 255]);
+        }
+        use DoctorColor::{Blue, Green, Red};
+        for (color, answer) in [(Red, "Red."), (Red, "The square is RED"), (Green, "green"), (Blue, "It's blue."),
+            (Red, "빨간색입니다"), (Blue, "青です"), (Green, "绿色"), (Red, "Red square on a white background")]
+        {
+            assert_eq!(check_doctor_answer(color, answer), Ok(()), "{color:?} {answer}");
+        }
+        for (color, answer) in [(Red, "Blue"), (Red, "I cannot see any image."), (Red, "colored"), (Red, "bored"),
+            (Green, "red, green or blue"), (Blue, ""), (Red, "Reddish? no: green")]
+        {
+            let reason = check_doctor_answer(color, answer).unwrap_err();
+            assert!(reason.contains(color.name()), "{color:?} {answer}: {reason}");
+        }
+        assert!(DoctorColor::ALL.contains(&DoctorColor::random()));
+    }
+
+    #[test]
+    fn mode2_model_ids_are_checked_per_cli() {
+        for ok in ["", "opencode/big-pickle", "opencode-go/kimi-k3", "openrouter/org/model"] {
+            assert!(validate_cli_model(AgentHostId::Opencode, ok).is_ok(), "{ok}");
+        }
+        for bad in ["kimi-k3", "opencode/", "opencode//x", "/x", "--model=x"] {
+            assert_eq!(validate_cli_model(AgentHostId::Opencode, bad).unwrap_err().code, ErrorCode::CliUnsupported, "{bad}");
+        }
+        assert!(validate_cli_model(AgentHostId::Codex, "gpt-6.3-astra").is_ok());
+        assert!(validate_cli_model(AgentHostId::Kiro, "claude-sonnet-4.5").is_ok());
+        assert!(validate_cli_model(AgentHostId::ClaudeCode, "-p").is_err());
+    }
+
+    #[test]
+    fn key_presence_must_match_the_recorded_credential_source() {
+        let mut st = crate::storage::ProviderVerificationState::default();
+        assert!(check_key_presence(Some(&st), false).is_ok());
+        assert_eq!(check_key_presence(Some(&st), true).unwrap_err().code, ErrorCode::CliUnverified);
+        st.api_key_stored = true;
+        assert!(check_key_presence(Some(&st), true).is_ok());
+        assert_eq!(check_key_presence(Some(&st), false).unwrap_err().code, ErrorCode::CliUnverified);
+        assert_eq!(check_key_presence(None, false).unwrap_err().code, ErrorCode::CliUnverified);
+    }
+
+    #[test]
     fn parses_opencode_json_events_and_enforces_no_executed_tool() {
         let ok = concat!(
             "{\"type\":\"step_start\",\"part\":{}}\n",
@@ -1304,8 +1494,15 @@ mod tests {
     fn plain_answers_are_ansi_stripped_and_never_empty() {
         assert_eq!(parse_plain_answer("\u{1b}[32mRed\u{1b}[0m square\u{1b}]0;title\u{7}\n").unwrap(), "Red square");
         assert_eq!(parse_plain_answer(" \u{1b}[2K\n").unwrap_err().code, ErrorCode::ProviderFailed);
-        let a = parse_cli_output(AgentHostId::Kiro, "Red").unwrap();
-        assert!(a.evidence[0].contains("input.png"));
+        // Plain-text adapters say what was set up and what cannot be verified, never that the
+        // image was read.
+        for host in [AgentHostId::Kiro, AgentHostId::Antigravity] {
+            let a = parse_cli_output(host, "Red").unwrap();
+            assert_eq!(a.text, "Red");
+            assert!(a.evidence[0].contains("input.png") && a.evidence[0].contains("cannot show"), "{host:?}");
+            assert!(!a.evidence[0].contains("read the sandbox"), "{host:?}");
+        }
+        assert!(parse_cli_output(AgentHostId::Kiro, "x").unwrap().evidence[0].contains("fs_read"));
     }
 
     #[test]
@@ -1320,7 +1517,7 @@ mod tests {
         assert!(!joined.contains("allowedTools"));
         assert!(build_claude_args("--dangerously-skip-permissions").is_err());
 
-        let stdin = build_claude_stdin(&synthetic_doctor_png(), "hello").unwrap();
+        let stdin = build_claude_stdin(&synthetic_doctor_png(DoctorColor::Red), "hello").unwrap();
         let v: serde_json::Value = serde_json::from_slice(&stdin).unwrap();
         assert_eq!(v["message"]["content"][0]["type"], "image");
         assert_eq!(v["message"]["content"][1]["text"], "hello");

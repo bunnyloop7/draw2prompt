@@ -5,6 +5,9 @@ import Ajv2020 from "ajv/dist/2020.js";
 import {
   buildGeometryDocumentV1,
   computeArrowMetrics,
+  exportMemo,
+  GLOBAL_MEMO_MAX_LENGTH,
+  SHAPE_MEMO_MAX_LENGTH,
   validateGeometryIntegrity,
   type EditableShape,
   type GeometryDocumentV1
@@ -155,5 +158,38 @@ describe("geometry.v1.schema.json and canonical math", () => {
 
     const issues = validateGeometryIntegrity(broken);
     expect(issues.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("clamps memos to the schema maxLength by code point on export", () => {
+    expect([GLOBAL_MEMO_MAX_LENGTH, SHAPE_MEMO_MAX_LENGTH]).toEqual([
+      schema.properties.global_memo.maxLength,
+      schema.$defs.shape.properties.memo.maxLength
+    ]);
+    const emoji = "\u{1F98A}"; // one code point, two UTF-16 units
+    const long = "  " + emoji.repeat(GLOBAL_MEMO_MAX_LENGTH + 5) + "  ";
+    const clamped = exportMemo(long, GLOBAL_MEMO_MAX_LENGTH)!;
+    expect(Array.from(clamped)).toHaveLength(GLOBAL_MEMO_MAX_LENGTH);
+    expect(clamped.endsWith(emoji)).toBe(true);
+    expect(exportMemo("a".repeat(499) + " b", SHAPE_MEMO_MAX_LENGTH)).toBe("a".repeat(499));
+    expect(exportMemo(" keep  spaces ", 500)).toBe("keep  spaces");
+    expect(exportMemo("   ", 500)).toBeNull();
+    expect(exportMemo(null, 500)).toBeNull();
+
+    const shape: EditableShape = {
+      id: "s1", n: 1, kind: "lasso", semantic: "target", semanticSource: "user", targetSource: "auto",
+      rawPoints: [{ x: 10, y: 10 }, { x: 60, y: 10 }, { x: 60, y: 60 }],
+      displayPointsPx: [[10, 10], [60, 10], [60, 60]], fromIds: [], toIds: [],
+      memo: "m".repeat(SHAPE_MEMO_MAX_LENGTH + 40), snapDisabled: false, snapApplied: false
+    };
+    const doc = buildGeometryDocumentV1({
+      captureId: "cap_clamp",
+      frame: { source: "file", width_px: 100, height_px: 100, crop_px: [0, 0, 100, 100], scale_factor: null },
+      shapes: [shape],
+      redactions: [],
+      globalMemo: "g".repeat(GLOBAL_MEMO_MAX_LENGTH + 40)
+    });
+    expect(doc.global_memo).toHaveLength(GLOBAL_MEMO_MAX_LENGTH);
+    expect(doc.shapes[0]!.memo).toHaveLength(SHAPE_MEMO_MAX_LENGTH);
+    expect(validateSchema(doc), JSON.stringify(validateSchema.errors)).toBe(true);
   });
 });

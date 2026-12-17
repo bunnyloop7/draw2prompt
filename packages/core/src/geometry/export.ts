@@ -14,6 +14,17 @@ import {
   pxToPct
 } from "./math.js";
 
+/** `geometry.v1.schema.json` limits (`global_memo` / shape `memo` maxLength, in code points). */
+export const GLOBAL_MEMO_MAX_LENGTH = 1000;
+export const SHAPE_MEMO_MAX_LENGTH = 500;
+
+/** Trimmed memo cut to `max` code points (never splitting a surrogate pair); empty -> null. */
+export function exportMemo(memo: string | null, max: number): string | null {
+  const chars = Array.from(memo?.trim() ?? "");
+  const text = (chars.length > max ? chars.slice(0, max).join("") : chars.join("")).trimEnd();
+  return text.length > 0 ? text : null;
+}
+
 export interface BuildGeometryInput {
   captureId: string;
   frame: GeometryFrame;
@@ -49,7 +60,7 @@ export function buildGeometryDocumentV1(
       from_ids: [...s.fromIds],
       to_ids: [...s.toIds],
       target_source: s.targetSource,
-      memo: s.memo && s.memo.trim().length > 0 ? s.memo.trim() : null
+      memo: exportMemo(s.memo, SHAPE_MEMO_MAX_LENGTH)
     };
 
     if (s.kind === "arrow") {
@@ -64,10 +75,7 @@ export function buildGeometryDocumentV1(
     bbox: bboxPxToPct(r.bboxPx, crop)
   }));
 
-  const trimmedGlobal =
-    input.globalMemo && input.globalMemo.trim().length > 0
-      ? input.globalMemo.trim()
-      : null;
+  const trimmedGlobal = exportMemo(input.globalMemo, GLOBAL_MEMO_MAX_LENGTH);
 
   return {
     schema: "draw2prompt/geometry",

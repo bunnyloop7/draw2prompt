@@ -4,4 +4,9 @@ export type ExternalPayloadPreview = {
 /**
  * Exactly the text sent to the model (after sanitization), followed by the instruction wrapper.
  */
-external_text: string, prompt: string, removed_lines: number, redacted_paths: number, png_width: number, png_height: number, png_bytes: number, };
+external_text: string, prompt: string, removed_lines: number, redacted_paths: number, png_width: number, png_height: number, png_bytes: number, 
+/**
+ * Things the preview cannot confirm about the target (e.g. an OpenCode model whose image
+ * support the free catalog does not confirm); shown, never a block.
+ */
+warnings: Array<string>, };

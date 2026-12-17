@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { AdapterSupportTier } from "./types/generated/AdapterSupportTier";
 import type { AgentHostId } from "./types/generated/AgentHostId";
+import type { AnalysisBackend } from "./types/generated/AnalysisBackend";
 import type { AnalysisOutcome } from "./types/generated/AnalysisOutcome";
 import type { AnalysisRequest } from "./types/generated/AnalysisRequest";
 import type { BackendGateStatus } from "./types/generated/BackendGateStatus";
@@ -93,6 +94,8 @@ interface ExternalPayloadInput {
   externalText?: string;
   geometryJson: string;
   pngBytes: number[];
+  /** Target the preview is for: Mode 1 adds the OpenCode catalog's image-support check. */
+  backend?: AnalysisBackend;
 }
 
 export const tauriApi = {
@@ -177,18 +180,6 @@ export const tauriApi = {
   // Background analysis
   startBackgroundAnalysis: (request: AnalysisRequest, defaultEnter = false) =>
     invoke<AnalysisOutcome>("start_background_analysis", { request, defaultEnter }),
-  runMode1BackgroundAnalysis: (payload: {
-    captureId: string;
-    mode0Text: string;
-    geometryJson: string;
-    pngBytes: number[];
-  }) => invoke<CommitResultDto>("run_mode1_background_analysis", payload),
-  runMode2BackgroundAnalysis: (payload: {
-    captureId: string;
-    mode0Text: string;
-    geometryJson: string;
-    pngBytes: number[];
-  }) => invoke<CommitResultDto>("run_mode2_background_analysis", payload),
   cancelAnalysis: () => invoke<boolean>("cancel_analysis"),
   copyAnalysisResult: () => invoke<SessionStatus>("copy_analysis_result"),
   previewExternalPayload: (payload: ExternalPayloadInput) =>

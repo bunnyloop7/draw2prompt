@@ -34,6 +34,7 @@
 - 목록에서 `supports_image`의 참·거짓·정보 없음을 구별한다. 정보 없음은 이미지 지원을 보장하지 않는다. 목록이 비어도 ID를 입력할 수 있다. 진단·실호출·전송 동의는 별도 동작이다.
 - OpenCode Zen과 Go는 같은 키 체계라도 다른 제공사로 취급한다. `opencode/` 모델을 Go에, `opencode-go/` 모델을 Zen에 쓰면 저장과 진단 단계에서 거부한다. 무료 모델은 `_free` 티어로 구분한다.
 - OpenCode 호출은 카탈로그의 모델별 API를 따른다. `chat-completions` 모델은 `<base>/chat/completions`(Bearer), Anthropic 계열 `messages` 모델은 `<base>/messages`(`x-api-key`)로 보낸다(Go 예: `https://opencode.ai/zen/go/v1/messages`). `responses`·`generate-content` 전용 모델은 목록에서 빼고 호출을 거부한다. 이미지 입력 여부는 `supports_image`로 표시하며 이미지 입력이 없는 모델은 호출을 거부한다. 카탈로그를 받지 못하면 `chat/completions`로 시도한다.
+- 무료 진단과 전송 미리보기는 같은 공개 카탈로그를 키 없이 조회한다(모델 호출 없음). 카탈로그를 받지 못했거나 카탈로그에 입력 형식 정보가 없으면 "이미지 지원 미확인" 경고만 보여 주고 막지 않는다. 카탈로그가 모델을 제외하면(목록에 없음·이미지 미지원·호출할 수 없는 API) 진단이 `failed`가 된다.
 
 ---
 
@@ -61,14 +62,17 @@
 
 | 대상 CLI | 실행 인수 (`model_id`는 선택, `--model=<id>`) | 이미지 전달 | 키 환경변수 | 모델 목록(무료) | 남은 한계 (실호출 미검증) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Codex (`codex`)** | `exec --json --color never --sandbox read-only --ephemeral --ignore-user-config --ignore-rules --skip-git-repo-check --disable <shell_tool·unified_exec·apps·plugins·hooks·memories·browser_use·computer_use·in_app_browser> --image=input.png` | `--image` 첨부 | `CODEX_API_KEY`, `OPENAI_API_KEY` | 키 있으면 OpenAI `/v1/models`, 없으면 `codex debug models` | 인증 유지를 위해 `CODEX_HOME`을 바꾸지 않아 전역 `AGENTS.md`가 읽힐 수 있다. `unified_exec`은 비활성 요청이 받아들여지나 `features list`에 켜짐으로 남는다. JSONL에 명령·파일·MCP·웹 도구 사용이 보이면 결과를 버린다 |
+| **Codex (`codex`)** | `exec --json --color never --sandbox read-only --ephemeral --ignore-user-config --ignore-rules --skip-git-repo-check --disable <shell_tool·unified_exec·apps·plugins·hooks·memories·browser_use·computer_use·in_app_browser> --image=input.png` | `--image` 첨부 | `CODEX_API_KEY`, `OPENAI_API_KEY` | 키 있으면 OpenAI `/v1/models`, 없으면 `codex debug models` | 인증 유지를 위해 `CODEX_HOME`을 바꾸지 않아 전역 `AGENTS.md`가 읽힐 수 있다. `unified_exec`은 비활성 요청이 받아들여지나 `features list`에 켜짐으로 남는다. JSONL의 도구 item(`command_execution`, `file_change`, `mcp_tool_call`, `web_search`, `tool_call`, `*_call`, 이름에 tool·exec·command·shell·patch·file·search·browser·computer·mcp가 든 item)이나 형식이 없는 item이 보이면 결과를 버린다. `reasoning`·`todo_list`와 처음 보는 비도구 item은 무시하고 근거에 이름을 남긴다 |
 | **Claude Code (`claude`)** | `-p --input-format stream-json --output-format stream-json --verbose --tools "" --strict-mcp-config --safe-mode --disable-slash-commands` | `stdin` 이미지 블록 | `ANTHROPIC_API_KEY` | 키 있으면 Anthropic `/v1/models`, 없으면 별칭(`sonnet`·`opus`·`haiku`) | 제3자 앱 호출은 약관 회색지대·구독 한도 차감 고지 필수. init 이벤트에서 도구·MCP 0개를 확인한다 |
-| **Antigravity (`agy`)** | `--sandbox --disable-slash-commands --mode=plan -p` | 샌드박스 `input.png` 참조 | `GEMINI_API_KEY` | `agy models` | `stdin` 프롬프트 읽기와 plan 모드에서의 이미지 읽기는 바이너리 문자열로 추정했다. 평문 출력이라 도구 사용을 구조적으로 확인할 수 없다 |
+| **Antigravity (`agy`)** | `--sandbox --disable-slash-commands --mode=plan -p` | 샌드박스 `input.png` 참조 | `GEMINI_API_KEY` | `agy models` | `stdin` 프롬프트 읽기와 plan 모드에서의 이미지 읽기는 바이너리 문자열로 추정했다. 평문 출력이라 이미지를 열었는지·어떤 도구가 돌았는지 확인할 수 없으며, 근거에도 그렇게만 적는다 |
 | **OpenCode (`opencode`)** | `run --pure --format json --file=input.png` (`--model=<provider/model>`) | `--file` 첨부 | `OPENCODE_API_KEY` | `opencode models opencode`/`opencode-go`(티어 구분) | `XDG_CONFIG_HOME`을 샌드박스로 바꿔 전역 MCP·지침·플러그인을 막고, `OPENCODE_CONFIG_CONTENT`로 모든 권한을 거부한다. 로그인(data 디렉터리)은 유지된다. JSON 이벤트에 완료된 도구 실행이 있으면 결과를 버린다 |
-| **Kiro (`kiro-cli`)** | `chat --no-interactive --trust-tools= --workspace-trust=untrusted` | 샌드박스 `input.png` 참조 | `KIRO_API_KEY` | `kiro-cli chat --list-models --format json`(크레딧 배수 티어) | 도구 신뢰가 0개라 `input.png` 읽기가 막힐 수 있다. 평문 출력이라 도구 사용을 구조적으로 확인할 수 없다. AWS 약관상 개인/무료 계정 콘텐츠 보존 조건 고지 필요 |
+| **Kiro (`kiro-cli`)** | `chat --no-interactive --trust-tools=fs_read --workspace-trust=untrusted` | 샌드박스 `input.png` 참조 | `KIRO_API_KEY` | `kiro-cli chat --list-models --format json`(크레딧 배수 티어) | `input.png`를 읽도록 읽기 전용 파일 도구(`fs_read`)만 신뢰한다. 설치본 `chat --help`에 따르면 신뢰한 도구는 작업 폴더 밖 경로에도 묻지 않고 적용되므로 "빈 샌드박스 한정"은 CLI 플래그로 강제되지 않는다. 이미지 속 지시로 모델이 샌드박스 밖의 읽을 수 있는 파일을 읽어 제공사로 보낼 잔여 위험이 있다. 평문 출력이라 이미지를 열었는지·어떤 도구가 돌았는지 확인할 수 없다. 후속 후보는 `--output-format stream-json`으로 도구 호출을 검사하는 것이며, 위험을 받아들일 수 없으면 `--trust-tools=`로 되돌린다. AWS 약관상 개인/무료 계정 콘텐츠 보존 조건 고지 필요 |
 
 - `save_mode2_api_key`·`clear_mode2_api_key`·`has_mode2_api_key`는 CLI별 키체인 항목(`mode2:<host>`)을 다룬다. `list_mode2_models`는 키가 있는 Codex·Claude는 공식 API를, 그 밖에는 CLI 목록 명령을 쓰고, 실패하면 별칭 또는 빈 목록과 사유를 돌려준다. 목록 명령도 샌드박스·환경변수 허용목록·Job Object/PGID 종료를 그대로 적용한다.
 - 설정에서 OpenCode는 Zen(`zen`, `zen_free`)과 Go(`go`, `go_free`)로 그룹을 나누고 필터를 제공한다. 필터만 바꿔서는 선택한 모델이 바뀌지 않는다. 목록에서 선택하면 전체 ID가 입력되고, 직접 수정하거나 비워 CLI 기본 모델을 사용할 수 있다. 키 입력란을 비워도 저장된 키는 유지된다. CLI 로그인으로 돌아가려면 저장한 키를 삭제하고 다시 진단·동의한다.
+- Mode 2 키 저장·삭제는 설정에 키 존재 여부와 세대(`api_key_stored`, `api_key_generation`)를 먼저 기록·저장한 뒤 키체인을 바꾼다. 설정을 저장하지 못하면 키체인을 건드리지 않는다. 두 값은 지문의 `auth_kind`에 들어가므로 키를 다른 키로 바꾸기만 해도 이전 `verified`와 동의가 무효가 된다. 무료 진단은 키체인의 실제 키 유무를 다시 읽어 앱 밖에서 바뀐 키를 반영한다. 실행·실호출 직전에도 기록과 키체인이 다르면 실행하지 않는다.
+- `update_mode2_config`와 `save_settings`는 CLI를 바꾸면서 모델을 그대로 두면 이전 CLI의 모델을 비운다(CLI 기본 모델). OpenCode 모델 ID는 `provider/model` 형식만 받는다.
+- 실호출 진단(`run_doctor_live`, Mode 1·2 공통)은 빨강·초록·파랑 중 무작위로 고른 색 사각형의 합성 PNG를 보낸다. 응답이 그 색(영어 단어 또는 4언어 색 이름)을 말하고 다른 탐침 색을 말하지 않을 때만 `verified`로 둔다. 그 밖에는 `failed`로 두고 사유와 응답 앞부분(120자)을 근거로 남겨 설정 화면에 보여 준다.
 - 무료 진단(`diagnose_cli_fast`, `diagnose_cli` 예제 포함)은 `--version` 뒤에 각 CLI의 도움말(Codex `exec --help`, OpenCode `run --help`, Kiro `chat --help`, 그 밖은 `--help`)에 위 격리 플래그가 모두 있는지 확인하고, 하나라도 없으면 `failed`로 둔다. 실행 직전 설치 재확인도 같은 진단을 다시 하므로 격리 플래그가 사라진 버전으로는 실행하지 않는다.
 
 ### 2.3 외부 전송 및 구독 CLI 1회 고지·동의 요건 (`user_consent`)

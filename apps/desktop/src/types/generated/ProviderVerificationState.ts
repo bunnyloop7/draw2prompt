@@ -5,6 +5,14 @@ import type { UserConsentRecord } from "./UserConsentRecord";
 
 /**
  * Rust-owned verification state. `save_settings` never accepts these fields from the
- * WebView; they change only through diagnose / doctor / consent IPC commands.
+ * WebView; they change only through diagnose / doctor / consent / CLI key IPC commands.
  */
-export type ProviderVerificationState = { adapter_support: AdapterSupportTier, connection_status: ConnectionStatus, user_consent: UserConsentRecord, detected_binary_path: string | null, detected_cli_version: string | null, verification_fingerprint: string, };
+export type ProviderVerificationState = { adapter_support: AdapterSupportTier, connection_status: ConnectionStatus, user_consent: UserConsentRecord, detected_binary_path: string | null, detected_cli_version: string | null, verification_fingerprint: string, 
+/**
+ * Mode 2: the CLI runs with its OS-keychain API key (otherwise with its own login).
+ */
+api_key_stored: boolean, 
+/**
+ * Mode 2: bumped on every key save or deletion; with `api_key_stored` part of the fingerprint.
+ */
+api_key_generation: number, };
