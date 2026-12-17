@@ -5,8 +5,8 @@
 
 ## 1. 현재 상태 요약
 - **원격 저장소**: `https://github.com/bunnyloop7/draw2prompt` (Public)
-- **현재 브랜치**: `feat/v1-implementation` (`origin/feat/v1-implementation` 추적)
-- **현재 단계**는 2단계 UI 및 1차 감사 수정(`a08ea7c`)에 이어, 2차 독립 감사와 저비용 실CLI 5종 검증에서 확인된 차단 결함(Kiro Mode 2 제외·`agy` `-p` JSON 수정·오버레이/캡처 동시성·키 다이제스트 무효화·바이너리 PNG IPC·실제 아이콘 및 macOS 14.0+ 번들 설정·파서/외부 정화 보강)을 마감한 상태다. 브랜치 HEAD의 [GitHub Actions CI](https://github.com/bunnyloop7/draw2prompt/actions/workflows/ci.yml) 3개 잡이 모두 성공하면 실기기 검증에 인계한다. `main` 통합 및 릴리스는 별도 승인이 필요하다.
+- **현재 브랜치**: `main` (v1.0.0 릴리스 기준 정본, 기존 작업 브랜치 `feat/v1-implementation`에서 통합)
+- **현재 단계**: Windows·macOS Apple Silicon 실기기 1차 검증([MACOS_REAL_DEVICE_REPORT.md](MACOS_REAL_DEVICE_REPORT.md)) 및 리포트 P1/P2/P3 결함 마감(macOS ad-hoc 서명 + `NSScreenCaptureUsageDescription` + Homebrew `PATH` 탐색 + 실클립보드 테스트 옵션 + macOS 컴파일 경고 제거 + `.gitattributes`)을 완료하고 v1.0.0 공개 릴리스를 진행한다.
 - **로컬 환경 (2026-12-16 확인)**:
   - `git`: 2.40.1.windows.1 (`bunnyloop7`), `gh`: 2.100.0 (로그인 완료)
   - `node`: v24.18.0 / `npm`: 11.16.0
@@ -25,8 +25,8 @@
 - [x] `platform/windows.rs`: GDI 커서 모니터 원샷 캡처 + DWM `DWMWA_EXTENDED_FRAME_BOUNDS` 창 경계 열거(실측 통과: 세로 모니터 `1080x1920`, `scale=1`, 17개 창, debug 빌드 `129ms`) + `GetClipboardSequenceNumber` + 프라이버시 마커 필터 + Windows `Job Object`(`KILL_ON_JOB_CLOSE`) 강제 종료 실측 통과
 - [x] `platform/macos.rs`: `screencapture` 제거 → macOS 14+ `SCScreenshotManager` 인메모리 캡처(자기 창 제외 필터, `pointPixelScale` 배율, sRGB RGBA 변환), 권한 `SCREEN_PERMISSION_DENIED`/`SCREEN_PERMISSION_RESTART_REQUIRED` 분기, `NSPasteboard` `changeCount`·`TransientType` 기록·`ConcealedType` 거부, 오버레이 `alphaValue` 0/1 파킹, 전용 `PGID` 트리 종료(SIGTERM→SIGKILL→`ESRCH` 확인) (macOS는 CI 컴파일·테스트로만 검증, M4 Pro 실기기 검증 대기)
 - [x] 4K 바이너리 IPC(`tauri::ipc::Response`) 및 커스텀 URI 스킴(`drawframe://`), 창별 Tauri capabilities(`main.json`, `overlay.json` — 오버레이 `fs`/`shell` 미부여), 상주 트레이 + 전역 단축키 충돌 시 기존 키 복원
-- [ ] (실기기 확인 필요) M4 Pro MacBook 실기기에서 macOS 화면녹화 권한·Spaces·`ad-hoc 서명` 실행 확인
-- [ ] (실기기 확인 필요) 4K 모니터에서 커스텀 스킴 vs `ipc::Response` 및 10분 유휴·절전 복귀 p95 지연 실측
+- [x] M4 Pro MacBook 실기기 1차 검증 통과 ([MACOS_REAL_DEVICE_REPORT.md](MACOS_REAL_DEVICE_REPORT.md): Rust 134/134, `NSPasteboard` 실클립보드, Universal DMG, TCC 거부/재시작 분기 및 허용 후 Retina `3024×1964` `SCScreenshotManager` 실캡처 251~254ms)
+- [ ] (후속 실기기 확인) 다중 모니터 혼합 배율, macOS Spaces 전환·한글 IME 수동 GUI, 10분 유휴·절전 복귀 p95 지연 실측
 
 ### Slice 2 — 상세 에디터 + 국소 에지 스냅 + 단축키 + 임시 파일 수명주기 (완료)
 - [x] `apps/desktop/src/App.tsx`: 캡처 3모드(사각/창/전체 + 마지막 선택 기억), 상세 에디터(메모·수동 `from`/`to` 연결·`0~100%` Sobel 에지 스냅 적용·`redact` 가리기·Undo/Redo), 클립보드/정지 이미지 파일 열기, 전역 단축키 설정 UI
@@ -44,8 +44,9 @@
 - [x] `.github/workflows/ci.yml` (Ubuntu TS/CI 게이트 + Windows Rust + macOS Rust) 및 `.github/workflows/release.yml` (Windows NSIS `.exe` + macOS Universal `.dmg` + `SHA256SUMS.txt` 자동 릴리스·드라이런 빌드)
 - [x] `README.md` 최상단 Windows/macOS 설치 파일 다운로드 표 및 4언어 설치 안내
 - [x] `scripts/ci/check-repo.mjs` 통과 (`LICENSE`, `NOTICE`, JSON Schema, `SKILL.md`, 비밀값 스캔, 개인 경로 스캔, Markdown 링크, 릴리스 워크플로·README 다운로드 링크 일치)
-- [ ] (실사용 검증) 5종 에이전트 실수신 및 20건 KPI 비교 측정
-- [ ] (사용자 승인 후) `main` 브랜치 통합 및 GitHub v1.0 릴리스 아티팩트 게시
+- [x] macOS 실기기 리포트 결함 마감 (P1 `APPLE_SIGNING_IDENTITY="-"` + `codesign --verify --deep --strict` + `Info.plist` `NSScreenCaptureUsageDescription`, P2 macOS `/opt/homebrew/bin`·`/usr/local/bin` 탐색 및 `DRAW2PROMPT_RUN_CLIPBOARD_TESTS=1`·PNG `TransientType` 단언, P3 `macos.rs` 경고 2건 제거, `.gitattributes`)
+- [x] `main` 기본 브랜치 전환 및 GitHub `v1.0.0` 릴리스 게시 (Windows `.exe`, macOS Universal `.dmg`, `SHA256SUMS.txt`)
+- [ ] (후속 개선) 5종 에이전트 20건 KPI 비교 기록 및 커뮤니티 반응 기반 Apple Developer ID 공증·Windows 코드 서명 검토
 
 ### 1단계 백엔드 잠금 (2026-12-17)
 - **core**: 스냅 적용/해제 Undo·Redo(`snapApplied`/`snapDisabled`, `rawPoints` 불변), `formatMode0Output` `executionPolicy`(`confirm_first` 기본/`fast_proceed`, 4언어)·`purpose: "external"`(임시 PNG 자리표시자·`[참고 이미지]`·로컬 경로·스킬 접두어 제외), 내부 단축키(`event.code`·IME 가드·사용자 재정의 검증), `ErrorCode` Rust↔생성 TS↔카탈로그 1:1 테스트(`packages/core/tests/contracts.test.ts`)

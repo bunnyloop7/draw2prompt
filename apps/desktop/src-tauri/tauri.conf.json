@@ -47,7 +47,8 @@
       "icons/icon.ico"
     ],
     "macOS": {
-      "minimumSystemVersion": "14.0"
+      "minimumSystemVersion": "14.0",
+      "infoPlist": "./Info.plist"
     },
     "copyright": "Copyright 2026 bunnyloop7 (https://github.com/bunnyloop7)",
     "license": "Apache-2.0"

@@ -12,8 +12,9 @@ use objc2_app_kit::{
 };
 use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
-    kCGColorSpaceSRGB, CGBitmapContextCreate, CGBitmapInfo, CGColorSpace, CGContext, CGEvent,
-    CGImage, CGImageAlphaInfo, CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess,
+    kCGColorSpaceSRGB, CGBitmapContextCreate, CGColorSpace, CGContext, CGEvent, CGImage,
+    CGImageAlphaInfo, CGImageByteOrderInfo, CGPreflightScreenCaptureAccess,
+    CGRequestScreenCaptureAccess,
 };
 use objc2_foundation::{NSArray, NSData, NSError, NSString};
 use objc2_screen_capture_kit::{
@@ -147,7 +148,7 @@ fn cgimage_to_rgba(image: &CGImage) -> Result<(u32, u32, Vec<u8>), AppError> {
     let mut buf = vec![0u8; width * height * 4];
     let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }))
         .ok_or_else(|| AppError::internal("sRGB color space unavailable"))?;
-    let info = CGImageAlphaInfo::PremultipliedLast.0 | CGBitmapInfo::ByteOrder32Big.0;
+    let info = CGImageAlphaInfo::PremultipliedLast.0 | CGImageByteOrderInfo::Order32Big.0;
     let ctx: CFRetained<CGContext> = unsafe {
         CGBitmapContextCreate(
             buf.as_mut_ptr() as *mut c_void,
@@ -285,6 +286,7 @@ pub fn clipboard_has_privacy_marker() -> bool {
     pasteboard_has_type(CONCEALED_TYPE)
 }
 
+#[cfg(test)]
 pub fn clipboard_has_transient_marker() -> bool {
     pasteboard_has_type(TRANSIENT_TYPE)
 }

@@ -81,15 +81,31 @@ jobs:
       - name: Build Tauri Universal DMG (ad-hoc signed, macOS 14.0+)
         env:
           CI: "true"
+          APPLE_SIGNING_IDENTITY: "-"
         run: npm --workspace @draw2prompt/desktop run tauri -- build --target universal-apple-darwin --bundles dmg -- --locked
       - name: Collect and verify macOS DMG assets
         run: |
+          APP="apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/draw2prompt.app"
           DMG_DIR="apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg"
           DMG="$(ls "$DMG_DIR"/*.dmg | head -n 1)"
+          if [ ! -d "$APP" ]; then
+            echo "No .app bundle found at $APP" >&2
+            exit 1
+          fi
           if [ -z "$DMG" ] || [ ! -f "$DMG" ]; then
             echo "No DMG found in $DMG_DIR" >&2
             exit 1
           fi
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dv --verbose=4 "$APP" 2>&1
+          LIPO_OUT="$(lipo -info "$APP/Contents/MacOS/draw2prompt")"
+          echo "$LIPO_OUT"
+          echo "$LIPO_OUT" | grep -q "arm64"
+          echo "$LIPO_OUT" | grep -q "x86_64"
+          plutil -extract NSScreenCaptureUsageDescription raw "$APP/Contents/Info.plist" >/dev/null
+          MIN_VER="$(plutil -extract LSMinimumSystemVersion raw "$APP/Contents/Info.plist")"
+          echo "LSMinimumSystemVersion=$MIN_VER"
+          test "$MIN_VER" = "14.0"
           hdiutil verify "$DMG"
           mkdir -p release-assets
           cp "$DMG" "release-assets/$(basename "$DMG")"

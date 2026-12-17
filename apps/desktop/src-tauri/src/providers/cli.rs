@@ -267,7 +267,18 @@ fn search_dirs() -> Vec<PathBuf> {
     // Default location of the official native installers (e.g. Claude Code `install.ps1`).
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
     if let Some(home) = home {
-        dirs.push(PathBuf::from(home).join(".local").join("bin"));
+        let local_bin = PathBuf::from(home).join(".local").join("bin");
+        if !dirs.iter().any(|d| d == &local_bin) {
+            dirs.push(local_bin);
+        }
+    }
+    // Finder/Dock-launched macOS .app bundles do not inherit shell PATH entries from Homebrew.
+    #[cfg(target_os = "macos")]
+    for extra in ["/opt/homebrew/bin", "/usr/local/bin"] {
+        let path = PathBuf::from(extra);
+        if !dirs.iter().any(|d| d == &path) {
+            dirs.push(path);
+        }
     }
     dirs.retain(|d| d.is_absolute());
     dirs
@@ -1708,5 +1719,23 @@ mod tests {
         assert!(env.iter().all(|(k, _)| !k.contains("API_KEY")));
         assert!(env.iter().any(|(k, v)| k == "NO_COLOR" && v == "1"));
         std::env::remove_var("DRAW2PROMPT_TEST_API_KEY");
+    }
+
+    #[test]
+    fn search_dirs_includes_standard_cli_locations() {
+        let dirs = search_dirs();
+        assert!(dirs.iter().all(|d| d.is_absolute()));
+        let home_key = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        if let Some(home) = std::env::var_os(home_key) {
+            let expected = PathBuf::from(home).join(".local").join("bin");
+            if expected.is_absolute() {
+                assert!(dirs.iter().any(|d| d == &expected));
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            assert!(dirs.iter().any(|d| d == &PathBuf::from("/opt/homebrew/bin")));
+            assert!(dirs.iter().any(|d| d == &PathBuf::from("/usr/local/bin")));
+        }
     }
 }

@@ -114,6 +114,16 @@ if (fs.existsSync(tauriConfPath)) {
     const conf = JSON.parse(fs.readFileSync(tauriConfPath, "utf8"));
     const minMac = conf?.bundle?.macOS?.minimumSystemVersion;
     check(typeof minMac === "string" && parseFloat(minMac) >= 14.0, "tauri.conf.json bundle.macOS.minimumSystemVersion must be >= 14.0");
+    const infoPlistRel = conf?.bundle?.macOS?.infoPlist;
+    check(typeof infoPlistRel === "string" && infoPlistRel.length > 0, "tauri.conf.json bundle.macOS.infoPlist must be set");
+    if (typeof infoPlistRel === "string" && infoPlistRel.length > 0) {
+      const infoPlistFull = path.resolve(path.dirname(tauriConfPath), infoPlistRel);
+      check(fs.existsSync(infoPlistFull), `Missing macOS Info.plist: ${infoPlistRel}`);
+      if (fs.existsSync(infoPlistFull)) {
+        const plist = fs.readFileSync(infoPlistFull, "utf8");
+        check(plist.includes("NSScreenCaptureUsageDescription"), "Info.plist must declare NSScreenCaptureUsageDescription");
+      }
+    }
     const icons = Array.isArray(conf?.bundle?.icon) ? conf.bundle.icon : [];
     check(icons.length >= 5, "tauri.conf.json bundle.icon must list PNG, ICNS, and ICO assets");
     const expectedDims = { "32x32.png": 32, "128x128.png": 128, "128x128@2x.png": 256 };

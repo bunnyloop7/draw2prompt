@@ -741,13 +741,16 @@ mod tests {
         assert_eq!(err.code, ErrorCode::CliNotFound);
     }
 
-    /// Real clipboard round trip. Runs only on CI (`CI` set) so local runs never overwrite the
-    /// developer's clipboard.
+    /// Real clipboard round trip. Runs on CI (`CI` set) or when explicitly opted in via
+    /// `DRAW2PROMPT_RUN_CLIPBOARD_TESTS=1` so default local runs never overwrite the user's clipboard.
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     #[test]
     fn clipboard_round_trip_with_privacy_markers_on_ci() {
-        if std::env::var_os("CI").is_none() {
-            eprintln!("skipped: real clipboard test runs only on CI");
+        let opted_in = std::env::var("DRAW2PROMPT_RUN_CLIPBOARD_TESTS")
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
+        if std::env::var_os("CI").is_none() && !opted_in {
+            eprintln!("skipped: set CI=1 or DRAW2PROMPT_RUN_CLIPBOARD_TESTS=1 to run real clipboard test");
             return;
         }
         let before = clipboard_change_token().unwrap();
@@ -773,5 +776,7 @@ mod tests {
         assert_eq!(rgba, img.into_raw());
         #[cfg(target_os = "windows")]
         assert!(windows::clipboard_has_history_exclusion_markers());
+        #[cfg(target_os = "macos")]
+        assert!(macos::clipboard_has_transient_marker());
     }
 }
