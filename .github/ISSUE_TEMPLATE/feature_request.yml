@@ -1,0 +1,50 @@
+name: Feature Request
+description: Suggest a workflow, engine/tool integration, or new capability for draw2prompt
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: workflow
+    attributes:
+      label: Primary workflow / environment
+      description: Where do you want to use draw2prompt?
+      multiple: true
+      options:
+        - Game development (Unity / Unreal / Godot / playtest clips)
+        - Web / App UI development
+        - 3D / Animation (Blender, etc.)
+        - Video / Image editing & AI generation
+        - Bug reporting / QA
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Coding agent or AI tool you use
+      multiple: true
+      options:
+        - Codex
+        - Claude Code
+        - Antigravity
+        - OpenCode
+        - Kiro
+        - Cursor / Windsurf / Other IDE agent
+        - Image / Video AI tool
+    validations:
+      required: false
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do?
+      description: Describe the task or friction point you want draw2prompt to solve.
+      placeholder: e.g. Annotate a paused Unity playtest frame with a curved jump arc and timing note...
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior (optional)
+      description: Any ideas on UI, prompt format, shortcuts, or export behavior.
+    validations:
+      required: false

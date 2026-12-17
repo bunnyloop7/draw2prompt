@@ -1,0 +1,52 @@
+name: Bug Report
+description: Report a capture, annotation, prompt copy, or provider issue
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Windows 11 (x64)
+        - Windows 10 (x64)
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Browser harness only
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version / install method
+      placeholder: e.g. v1.0.0 DMG, v1.0.0 setup.exe, or source build commit SHA
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options:
+        - Mode 0 (Offline copy - default)
+        - Mode 1 (BYOK API / Ollama)
+        - Mode 2 (Subscription CLI)
+        - Capture / Overlay / Editor
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open draw2prompt and press capture shortcut
+        2. Draw ...
+        3. Click Primary Copy
+    validations:
+      required: true
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Expected vs. actual behavior
+      description: Include any error code shown in the UI (please redact personal paths or API keys).
+    validations:
+      required: true
