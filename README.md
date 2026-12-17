@@ -15,6 +15,8 @@
 
 ## English
 
+> Inspired by xQc's rolling motion prompt.
+
 “Move the fox a little to the right.” How far is a little? **Circle the fox and draw an arrow to the spot you mean.** `draw2prompt` turns those marks and your notes into a structured prompt and an annotated PNG for a coding agent.
 
 1. Pause a video at the moment you want to change and capture that frame. You can also capture an app window or open a photo.
@@ -201,6 +203,8 @@ For signing status, macOS Gatekeeper, and Screen Recording permission instructio
 ---
 
 ## 中文
+
+> 本项目灵感来源于 xQc 的翻滚动作提示词。
 
 “把狐狸往右移一点。”一点是多远？**圈出狐狸，画一支箭头指向你想放置它的位置。** `draw2prompt` 会把这些标记和备注整理成结构化提示词和标注 PNG，供编程智能体使用。
 
@@ -389,6 +393,8 @@ npm run dev:desktop
 
 ## 日本語
 
+> xQc の転がるモーションプロンプトに着想を得て制作されました。
+
 「キツネを少し右に移動して」と頼むとき、どこまでが「少し」でしょうか。**キツネを囲み、移動先まで矢印を引いてみてください。** `draw2prompt` が図形とメモから、コーディングエージェントに渡せる構造化プロンプトと注釈付き PNG を作ります。
 
 1. 動画を編集したい瞬間で止め、そのフレームをキャプチャします。アプリの画面をキャプチャしたり、写真を開いたりすることもできます。
@@ -575,6 +581,8 @@ npm run dev:desktop
 ---
 
 ## 한국어
+
+> xQc의 구르기 모션 프롬프트에 영감을 받아 제작되었습니다.
 
 “여우를 오른쪽으로 조금 옮겨 주세요.” ‘조금’이 정확히 어디까지일까요? **여우를 감싸고 원하는 위치까지 화살표를 그리세요.** `draw2prompt`가 그림과 메모를 바탕으로 코딩 에이전트에 전달할 프롬프트와 주석 PNG를 만듭니다.
 
