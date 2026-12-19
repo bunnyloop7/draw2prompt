@@ -142,5 +142,18 @@ describe("canonical renderer redaction baking and memo labels", () => {
     expect(firstStroke).toBeGreaterThan(firstFillRect);
     expect(ops).toContain("text:1");
     expect(ops).toContain("text:오른쪽 이동");
+
+    // Mask the complete memo before clipping it to the short canvas label.
+    const secret = "sk-proj-" + "z".repeat(32);
+    for (const memo of ["Keep " + "x".repeat(25) + " " + secret, "key=AIza" + "z".repeat(35),
+      "Bearer " + "z".repeat(32), "file: " + "D:\\private\\zebra.png", "/home/zebra/image.png"]) {
+      ops.length = 0;
+      renderAnnotations(mockCtx, 1280, 720, [{ ...shapes[0]!, memo }], []);
+      expect(ops).toContain("text:1");
+      expect(ops.join(" ")).not.toMatch(/zz|zebra/);
+    }
+    ops.length = 0;
+    renderAnnotations(mockCtx, 1280, 720, shapes, [], { renderMemoLabels: false });
+    expect(ops.filter(op => op.startsWith("text:"))).toEqual(["text:1"]);
   });
 });

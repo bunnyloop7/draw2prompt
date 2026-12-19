@@ -5,6 +5,7 @@ import type {
   SemanticRole
 } from "../types.js";
 import { computeBBoxPx } from "../geometry/math.js";
+import { maskSensitiveText, TEMP_PNG_PATH_PLACEHOLDER } from "../prompt/mode0.js";
 
 export const SEMANTIC_COLORS: Record<SemanticRole, string> = {
   unspecified: "#ff4d2e",
@@ -73,6 +74,10 @@ function drawArrowHead(
   ctx.restore();
 }
 
+// Rust can sanitize outgoing text but cannot remove a path already painted into a PNG.
+// Suppress the whole label on a path match, including filenames that contain spaces.
+const LOCAL_PATH = /(?:\b[a-z]:[\\/]|\\\\|\bfile:|~[\\/]|\/(?:Users|home|tmp|private|var|mnt|Volumes|root|opt|etc|usr|run|srv|data|Applications|Library|System)\/)/i;
+
 function drawBadgeAndMemo(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   x: number,
@@ -105,7 +110,10 @@ function drawBadgeAndMemo(
   ctx.fillText(String(n), cx, cy + 0.5);
 
   if (renderMemoLabels && memo && memo.trim().length > 0) {
-    const label = memo.trim().slice(0, 48);
+    const safe = LOCAL_PATH.test(memo) || memo.includes(TEMP_PNG_PATH_PLACEHOLDER)
+      ? "…" : maskSensitiveText(memo.trim());
+    const chars = Array.from(safe);
+    const label = chars.length > 48 ? chars.slice(0, 47).join("") + "…" : safe;
     ctx.font = `600 ${Math.round(fontSize * 0.9)}px system-ui, -apple-system, sans-serif`;
     const metrics = ctx.measureText(label);
     const padX = Math.round(radius * 0.65);

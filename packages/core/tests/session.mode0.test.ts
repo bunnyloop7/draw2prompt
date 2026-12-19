@@ -19,6 +19,7 @@ import {
   setGlobalMemo,
   setGlobalMemoDraft,
   setManualShapeLinks,
+  setShapeKind,
   SUPPORTED_LANGUAGES,
   toWslPath,
   UI_MESSAGES,
@@ -121,6 +122,43 @@ describe("session state, immutable numbering, target linking, undo/redo, IME", (
 
     const doc = exportSessionGeometry(s);
     expect(validateGeometryIntegrity(doc)).toEqual([]);
+  });
+
+  it("locates an unlinked arrow by its tail, even when the bounding box is centered", () => {
+    const s = addStrokeShape(createCanvasSession("cap_tail", { ...baseFrame, crop_px: [310, 250, 800, 400] }),
+      makeLine(40, 40, 760, 360));
+    const doc = exportSessionGeometry(s);
+    expect(doc.shapes[0]?.grid).toBe("center");
+    for (const [language, origin] of [["en", "from top-left"], ["ko", "좌상단에서"],
+      ["ja", "左上から"], ["zh", "从左上出发"]] as const) {
+      const text = formatMode0Output(doc, { profile: "local_cli_agent", language });
+      expect(text).toContain(origin);
+      expect(text).toContain("800 × 400 px");
+      expect(text).toContain("(5%, 10%) → (95%, 90%)");
+      expect(text).not.toContain("1920");
+    }
+  });
+
+  it("keeps line endpoints and link provenance without implying motion, including after undo", () => {
+    let s = createCanvasSession("cap_line", { ...baseFrame, crop_px: [100, 20, 800, 400] });
+    s = addStrokeShape(s, makeRect(0, 0, 100, 100));
+    s = addStrokeShape(s, makeRect(670, 290, 120, 100));
+    s = addStrokeShape(s, makeLine(40, 40, 760, 360));
+    s = setShapeKind(s, "s3", "line");
+    const output = () => formatMode0Output(exportSessionGeometry(s), {
+      profile: "gui_web_vlm", purpose: "external"
+    }).split("\n").find(line => line.startsWith("- 3)"))!;
+    expect(output()).toContain("auto");
+    expect(output()).toContain("A (5%, 10%) #1 · B (95%, 90%) #2");
+    expect(output()).not.toContain("→");
+    s = setManualShapeLinks(s, "s3", ["s2"], []);
+    expect(output()).toContain("manual");
+    expect(output()).toContain("A (5%, 10%) #2 · B (95%, 90%)");
+    expect(output()).not.toContain("#1");
+    s = deleteSelectedItem({ ...s, selectedShapeId: "s2" });
+    expect(output()).not.toContain("#2");
+    s = undoSession(s);
+    expect(output()).toContain("A (5%, 10%) #2");
   });
 
   it("preserves spaces while typing a global memo and trims only on export", () => {

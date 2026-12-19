@@ -250,7 +250,8 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
         <small>{t.snapHint}</small>
       </section>
       <details open><summary data-tip={t.mode0PreviewTitle + " · " + t.tip.toggle}>{t.mode0PreviewTitle}</summary><pre id="promptPreview">{formatted(s, p, "preview")}</pre></details>
-      <details><summary data-tip={t.geometryJsonTitle + " · " + t.tip.toggle}>{t.geometryJsonTitle}</summary><pre id="jsonPreview">{safeText(JSON.stringify(exportSessionGeometry(s), null, 2))}</pre></details>
+      <details><summary data-tip={t.geometryJsonTitle + " · " + t.tip.toggle}>{t.geometryJsonTitle}</summary><pre id="jsonPreview">{JSON.stringify(exportSessionGeometry(s),
+        (key, value) => (key === "memo" || key === "global_memo") && typeof value === "string" ? safeText(value) : value, 2)}</pre></details>
       <details open={!!download} inert={busy || reviewing}><summary data-tip={t.outputProfileSettingsTitle + " · " + t.tip.toggle}>{t.outputProfileSettingsTitle}</summary><OutputOptions prefs={p} change={change}/></details>
     </aside>}
     {editing && <div className="scrim"><div role="dialog" aria-label={t.memo} className="dialog">

@@ -32,11 +32,11 @@
 - [x] `apps/desktop/src/App.tsx`: 캡처 3모드(사각/창/전체 + 마지막 선택 기억), 상세 에디터(메모·수동 `from`/`to` 연결·`0~100%` Sobel 에지 스냅 적용·`redact` 가리기·Undo/Redo), 클립보드/정지 이미지 파일 열기, 전역 단축키 설정 UI
 - [x] `storage/mod.rs`: `settings.json` `schema_version` 검사(신버전 거부)·원자적 쓰기, 임시 PNG 최소 보관(최근 20건 또는 24시간, 재시작 유지), 5분 메모리 직전 결과 재복사
 
-### Slice 3 — Mode 1 (BYOK/Ollama) + Mode 2 (구독 CLI 5종 Opt-in) (코드 구현·단위 검증 완료)
+### Slice 3 — Mode 1 (BYOK/Ollama) + Mode 2 (구독 CLI 4종 Opt-in) (코드 구현·단위 검증 완료)
 - [x] OS 키체인(`keyring`) API 키 격리 저장, 크롭+`redact` SDR sRGB PNG 재인코딩(EXIF·절대 경로 제거), 백그라운드 분석 + `CLIPBOARD_CONFLICT` 감지
 - [x] Mode 1 어댑터 5종(`openai_compatible`/Ollama, `gemini`, `anthropic`, `opencode`, `opencode_go`) + 응답 잘림(`length`/`max_tokens`/`MAX_TOKENS`) 거부 + `[관측 정보]`(Mode 0 고정)/`[해석]` 분리
-- [x] Mode 2 어댑터 표 5종: 2026-12-17부터 `codex`·`claude`·`agy`·`opencode`·`kiro-cli` 모두 **`Experimental`**이다. 설치본 도움말로 확인한 격리 인수로 빈 샌드박스에서 실행한다. 인수·이미지 전달·키 환경변수·한계는 [03 §2.2](03_PROVIDER_CLI_AND_TOS_POLICY.md)가 정본이다. `claude`는 `stream-json` 이미지 블록 `stdin`과 init 이벤트 도구·MCP 0개 확인을 유지한다. Windows npm `.cmd` shim은 실행하지 않고 `.exe` 또는 `node.exe`+엔트리로 직접 해석(`.ps1`/`.bat`만 있으면 거부), `model_id` 검증(`--model=<id>`), 환경변수 허용목록, Windows Job Object / macOS PGID 트리 종료 + 종료 확인, 3계층 게이트 + fingerprint 무효화, 무료 사전 진단, 승인형(2분·1회용 nonce) 라이브 `doctor`
-- [ ] (사용자 계정 확인 필요) 실계정·실설치 CLI 5종에 대한 라이브 `doctor` 및 7대 격리 증거 실측
+- [x] Mode 2 어댑터 4종(`codex`·`claude`·`agy`·`opencode`)은 **`Experimental`**이다. Kiro는 Mode 0에서만 지원한다. 설치본 도움말로 확인한 격리 인수로 빈 샌드박스에서 실행한다. 인수·이미지 전달·키 환경변수·한계는 [03 §2.2](03_PROVIDER_CLI_AND_TOS_POLICY.md)가 정본이다. `claude`는 `stream-json` 이미지 블록 `stdin`과 init 이벤트 도구·MCP 0개 확인을 유지한다. Windows npm `.cmd` shim은 실행하지 않고 `.exe` 또는 `node.exe`+엔트리로 직접 해석(`.ps1`/`.bat`만 있으면 거부), `model_id` 검증(`--model=<id>`), 환경변수 허용목록, Windows Job Object / macOS PGID 트리 종료 + 종료 확인, 3계층 게이트 + fingerprint 무효화, 무료 사전 진단, 승인형(2분·1회용 nonce) 라이브 `doctor`
+- [ ] (사용자 계정 확인 필요) 실계정·실설치 CLI 4종에 대한 라이브 `doctor` 및 7대 격리 증거 실측
 
 ### Slice 4 — 번들 스킬 + CI + 배포 문서 (코드·CI 구성 완료 / 실계정 KPI·릴리스 승인 대기)
 - [x] `skills/drawprompt/SKILL.md`, `skills/drawprompt/INSTALL_GUIDE.md`
@@ -102,6 +102,13 @@
 - **Mode 1/2 키 다이제스트 무효화**: `ProviderVerificationState.api_key_digest`(비비밀 SHA-256 16진 접두어)를 추가해 OS 키체인에서 키 값만 외부 교체돼도 Mode 1·2 지문·진단·실행 전 검사에서 즉시 무효화한다. Mode 1 키 저장/삭제도 설정 저장을 키체인 변경보다 먼저 수행하도록 일치시켰다. `record_provider_consent`는 `target.backend` 기준으로 게이트를 반환하며, 비활성 CLI 동의 철회 시 활성 기본 Enter를 유지한다.
 - **바이너리 PNG IPC 및 프레임 공유**: `open_still_image_bytes`, `commit_mode0_copy`, `start_background_analysis`, `preview_external_payload`에서 `Array.from` JSON 정수 배열 전송을 제거하고 원시 바이너리 봉투(`tauri::ipc::Request`)로 전환했다. 미리보기는 1회 업로드 후 `preview_token`으로 캐시된 PNG를 조회한다. `StoredFrame.rgba`는 `Arc<Vec<u8>>`로 감싸 상태 락 점유 중 픽셀 복사를 제거했다.
 - **외부 텍스트 정화·UI·번들**: `external.rs`에 콜론(`:`) 경계 경로·확장 Unix 루트 5종(`/srv/`, `/data/`, `/Applications/`, `/Library/`, `/System/`)·비밀값 마스킹을 추가했다. `App.tsx`의 `CLIPBOARD_CONFLICT` 제목을 4언어화하고, `Settings.tsx`는 영어 문구 비교 대신 `FastDiagnoseReport.error_code`를 사용하며, 업데이트 확인 시 클릭 가능한 GitHub 릴리스 링크를 표시한다. `icons/`에 브랜드 SVG 기반 실제 아이콘 세트(`32x32.png`, `128x128.png`, `128x128@2x.png`, `icon.png`, 다중 해상도 `icon.ico`, `icon.icns`)와 `tauri.conf.json`의 `bundle.icon`·`bundle.macOS.minimumSystemVersion: "14.0"`을 반영하고 `scripts/ci/check-repo.mjs`에 검증을 추가했다.
+
+### 주석 전달 정확도 및 메모 보호 (2026-12-20, 작업 브랜치 `feat/annotation-handoff`)
+
+- `drawprompt-format: 1`과 기하 스키마를 유지했다. 크롭 크기·좌표 기준, 화살표의 실제 시작 위치, 선 양 끝의 대상 번호와 연결 방식을 4개 언어로 전달한다. 이미지 속 지시를 따르지 않도록 복사용 텍스트에도 명시한다.
+- 화면과 PNG의 메모 라벨을 그리기 전에 인식된 민감값을 가린다. JSON 미리보기는 메모 값별로 마스킹해 닫히지 않은 개인키 블록이 있어도 파싱할 수 있다. 편집 원문은 유지한다.
+- Windows 로컬에서 빌드·타입 검사, Vitest 83건, 헤드리스 Chromium·WebKit 각 30건 통과. 합성 키만 달라진 두 PNG는 동일하고 일반 메모를 넣은 PNG는 달라짐을 확인했다. 데스크톱 E2E는 IPC 모의 환경이다.
+- 설치된 OpenCode 2.6.4와 기존 Mode 2 격리 인수의 차이는 [03 2.2절](03_PROVIDER_CLI_AND_TOS_POLICY.md)에 기록했다. 실행 게이트는 유지한다.
 
 ## 3. 자동 검증 결과 요약 (2026-12-17, Windows 로컬)
 - `npm run typecheck`: **실행 통과** (3개 워크스페이스)

@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 
 declare global {
   interface Window { bridge: any }
@@ -940,6 +941,34 @@ test("overlay analysis intent closes the overlay and submits once via main", asy
   await main.keyboard.press("Shift+Enter");
   await expect.poll(() => calls(main)).toContain("commit_mode0_copy");
   expect(await calls(main)).not.toContain("copy_analysis_result");
+});
+
+test("memo privacy · PNG and preview mask the same key without losing editable text", async ({page}) => {
+  await page.goto(harness);
+  await page.locator("#captureModeSelect").selectOption("fullscreen");
+  await draw(page, [80, 120], [940, 430]);
+  const input = page.locator("#shapeMemo");
+  async function exportMemo(value: string) {
+    await page.keyboard.press("m");
+    await input.fill(value);
+    await input.press("Enter");
+    const download = page.waitForEvent("download");
+    await page.locator("#downloadPngBtn").click();
+    return readFile((await (await download).path())!);
+  }
+  const first = await exportMemo("sk-proj-" + "a".repeat(30));
+  const secondKey = "sk-proj-" + "b".repeat(30);
+  expect((await exportMemo(secondKey)).equals(first)).toBe(true);
+  await expect(page.locator("#promptPreview")).toContainText("***REDACTED***");
+  expect((await geometry(page)).shapes[0].memo).not.toContain(secondKey);
+  await page.keyboard.press("m");
+  await expect(input).toHaveValue(secondKey);
+  await input.press("Escape");
+  expect((await exportMemo("Move left")).equals(first)).toBe(false);
+  await page.locator("#globalMemoInput").fill("-----BEGIN " + "PRIVATE KEY-----" + "hidden");
+  const doc = await geometry(page);
+  expect(doc.global_memo).toBe("***PRIVATE_KEY_REDACTED***");
+  expect(doc.shapes[0].memo).toBe("Move left");
 });
 
 test("pixel snapshots · same crop and mask in browser and desktop", async ({page}) => {
