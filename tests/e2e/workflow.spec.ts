@@ -837,10 +837,14 @@ test("Mode 2 · switching CLI drops the model and opencode needs provider/model"
   await button(page, "Save").click();
   await cli.selectOption("opencode");
   await expect(model).toHaveValue("");
-  for (const bad of ["big-pickle", "opencode/", "/big-pickle"]) {
+  for (const bad of ["big-pickle", "opencode/", "/big-pickle", "opencode/#high", "opencode/x#", "opencode/x#high#low"]) {
     await model.fill(bad);
     await expect(button(page, "Save")).toBeDisabled();
   }
+  const variant = "opencode-go/deepseek-v4.1-flash#high";
+  await model.fill(variant);
+  await button(page, "Save").click();
+  expect(await page.evaluate(() => window.bridge.settings.mode2.model_id)).toBe(variant);
   await model.fill("opencode/big-pickle");
   await button(page, "Save").click();
   expect(await page.evaluate(() => window.bridge.settings.mode2)).toMatchObject({ active_cli: "opencode", model_id: "opencode/big-pickle" });

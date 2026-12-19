@@ -41,6 +41,39 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowTextW, IsIconic, IsWindowVisible, ShowWindowAsync, HWND_MESSAGE, SW_SHOWNOACTIVATE,
 };
 
+/// OpenCode includes cwd and TEMP in its system prompt. Create a fresh directory
+/// outside the user profile with a protected, inheritable owner-only DACL.
+pub fn private_cli_dir(name: &str) -> std::io::Result<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW;
+    use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
+    use windows_sys::Win32::Storage::FileSystem::CreateDirectoryW;
+
+    let root = std::env::var_os("ProgramData").map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute() && p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("ProgramData")))
+        .ok_or_else(|| std::io::Error::other("no system ProgramData directory"))?;
+    let path = root.join(name);
+    let wide: Vec<_> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let sddl: Vec<_> = "D:P(A;OICI;FA;;;OW)\0".encode_utf16().collect();
+    let mut descriptor = null_mut();
+    unsafe {
+        if ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), 1, &mut descriptor, null_mut()) == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let sa = SECURITY_ATTRIBUTES {
+            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: descriptor,
+            bInheritHandle: 0,
+        };
+        let failed = CreateDirectoryW(wide.as_ptr(), &sa) == 0;
+        let error = failed.then(std::io::Error::last_os_error);
+        LocalFree(descriptor);
+        if let Some(e) = error { return Err(e); }
+    }
+    Ok(path)
+}
+
 struct EnumContext {
     mon_rect: RECT,
     results: Vec<WindowRect>,

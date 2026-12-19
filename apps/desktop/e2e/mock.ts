@@ -224,7 +224,9 @@ mockIPC(async (cmd, args) => {
       // Like Rust: a CLI switch drops the previous CLI's model; opencode needs provider/model.
       const trimmed = a.config.model_id.trim();
       const model = a.config.active_cli !== settings.mode2.active_cli && trimmed === settings.mode2.model_id.trim() ? "" : trimmed;
-      if (a.config.active_cli === "opencode" && model && (!model.includes("/") || model.split("/").some((p: string) => !p)))
+      const base = model.replace(/#[A-Za-z0-9_-]+$/, "");
+      if (a.config.active_cli === "opencode" && model && (model.length > 128 || !/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(base)
+        || !base.includes("/") || base.split("/").some((p: string) => !p)))
         throw { code: "CLI_UNSUPPORTED" };
       a.config = { ...a.config, model_id: model };
       if (settings.mode2.model_id !== a.config.model_id) {

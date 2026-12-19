@@ -33,9 +33,10 @@ fn main() {
         if report.connection_status != ConnectionStatus::BinaryFound {
             failures += 1;
         }
-        match resolve_cli(host).and_then(|r| missing_isolation_flags(host, &r)) {
+        let version = report.cli_version.as_deref().unwrap_or("");
+        match resolve_cli(host).and_then(|r| missing_isolation_flags(host, &r, version)) {
             Ok(missing) => {
-                for f in isolation_flags(host) {
+                for f in isolation_flags(host, version).expect("verified CLI version") {
                     let ok = !missing.contains(&f);
                     println!("   help flag  : {f} {}", if ok { "listed" } else { "NOT LISTED" });
                 }

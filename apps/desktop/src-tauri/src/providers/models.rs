@@ -201,6 +201,17 @@ pub fn opencode_image_note(catalog: Result<&Value, &str>, bare_id: &str) -> Resu
     })
 }
 
+/// V2 lists all providers together, without pricing or input modality metadata.
+pub fn parse_opencode_v2_models(text: &str) -> Vec<ModelListEntry> {
+    dedup(text.lines().filter_map(|line| {
+        let id = line.trim();
+        let (provider, model) = id.split_once('/')?;
+        let tier = match provider { "opencode" => "zen", "opencode-go" => "go", _ => return None };
+        if model.split('/').any(str::is_empty) { return None; }
+        entry(id, None, Some(tier.into()), None)
+    }).collect())
+}
+
 /// `opencode models <provider> --verbose`: `provider/model` header lines, each followed by a JSON
 /// object (`name`, `cost`, `capabilities.input.image`).
 pub fn parse_opencode_cli_models(text: &str, tier: &str) -> Vec<ModelListEntry> {

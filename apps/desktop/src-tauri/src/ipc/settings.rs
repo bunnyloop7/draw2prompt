@@ -781,12 +781,11 @@ pub async fn run_doctor_live(
             let model = settings.mode2.model_id.clone();
             let timeout = Duration::from_millis(settings.mode2.timeout_ms as u64);
             let answer = tauri::async_runtime::spawn_blocking(move || {
-                cli::check_installation(host, expected.as_ref())?;
                 let key = load_secret_from_keyring(&cli::key_account(host))?;
-                cli::check_key_state(expected.as_ref(), key.as_deref())?;
                 cli::run_cli(
                     &CliRun { host, model_id: &model, timeout, png: &png, prompt: cli::DOCTOR_PROMPT, api_key: key.as_deref() },
                     &AtomicBool::new(false),
+                    expected.as_ref(),
                 )
             })
             .await

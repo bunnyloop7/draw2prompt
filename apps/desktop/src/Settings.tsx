@@ -205,12 +205,12 @@ function Provider({ d, b }: { d: Desktop; b: Backend }) {
     a.provider_kind === other.provider_kind && a.endpoint_url === other.endpoint_url && a.is_local_server === other.is_local_server;
   const preset = first ? presets.find(m => matches(m, one)) : undefined;
   const prefix = first ? presets.find(m => m.provider_kind === one.provider_kind)?.model_prefix : undefined;
-  const invalid = ((first || !!config.model_id) && !modelPattern.test(config.model_id)) ||
+  const openCodeCli = !first && two.active_cli === "opencode";
+  const modelBase = openCodeCli ? config.model_id.replace(/#[A-Za-z0-9_-]+$/, "") : config.model_id;
+  const invalid = config.model_id.length > 128 || ((first || !!config.model_id) && !modelPattern.test(modelBase)) ||
     !!(prefix && config.model_id.includes("/") && (!config.model_id.startsWith(prefix)
       || config.model_id === prefix || config.model_id.slice(prefix.length).includes("/"))) ||
-    // opencode run takes provider/model (e.g. opencode/big-pickle).
-    (!first && two.active_cli === "opencode" && !!two.model_id && (!two.model_id.includes("/")
-      || two.model_id.split("/").some(part => !part)));
+    (openCodeCli && !!modelBase && (!modelBase.includes("/") || modelBase.split("/").some(part => !part)));
   const scope = host ?? JSON.stringify([one.provider_kind, one.endpoint_url, one.is_local_server]);
   const lock = gateLock(gate, true);
   function changeModel(model_id: string) {

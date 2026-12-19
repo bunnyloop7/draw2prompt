@@ -13,6 +13,8 @@ use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 use ts_rs::TS;
 
+mod opencode;
+
 pub const MAX_CLI_OUTPUT_BYTES: usize = 1 << 20;
 /// Claude Code reads at most 10 MB from stdin; keep a margin.
 pub const MAX_CLI_STDIN_BYTES: usize = 9 * 1024 * 1024;
@@ -91,7 +93,7 @@ pub const CLI_ADAPTERS: [CliAdapterSpec; 4] = [
         host: AgentHostId::Opencode,
         binary: "opencode",
         support: AdapterSupportTier::Experimental,
-        note: "opencode run --pure --format json with --file input.png; user-global config (MCP, instructions, plugins) isolated via XDG_CONFIG_HOME, every permission denied; a run whose JSON events show an executed or unverified tool is discarded",
+        note: "OpenCode 1.x --pure or 2.6.4 private server with verified deny policies; isolated config, JSON events and input.png",
         image: ImageDelivery::AttachFlag,
         help_args: &["run", "--help"],
         key_env: &["OPENCODE_API_KEY"],
@@ -378,17 +380,17 @@ pub fn help_lists_flag(help: &str, flag: &str) -> bool {
 }
 
 /// Isolation flags this adapter passes that the installed CLI's own help (`help_args`) does not list.
-pub fn missing_isolation_flags(host: AgentHostId, resolved: &ResolvedCli) -> Result<Vec<String>, AppError> {
+pub fn missing_isolation_flags(host: AgentHostId, resolved: &ResolvedCli, version: &str) -> Result<Vec<String>, AppError> {
     let spec = adapter_spec(host).ok_or_else(|| AppError::new(ErrorCode::CliUnsupported, "no built-in adapter for this host"))?;
     let mut args = resolved.entry_args.clone();
     args.extend(spec.help_args.iter().map(|s| s.to_string()));
-    let env = child_env();
-    let cwd = std::env::temp_dir();
+    let sandbox = Sandbox::new()?;
+    let env = cli_env(host, None, sandbox.path());
     let out = run_managed_process(
         &ProcessSpec {
             program: &resolved.program,
             args: &args,
-            cwd: &cwd,
+            cwd: sandbox.path(),
             env: &env,
             stdin: b"",
             timeout: HELP_TIMEOUT,
@@ -396,8 +398,22 @@ pub fn missing_isolation_flags(host: AgentHostId, resolved: &ResolvedCli) -> Res
         },
         &AtomicBool::new(false),
     )?;
+    if !out.success { return Err(AppError::new(ErrorCode::CliUnverified, "CLI help command failed")); }
     let help = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    Ok(isolation_flags(host).into_iter().filter(|f| !help_lists_flag(&help, f)).collect())
+    Ok(isolation_flags(host, version)?.into_iter().filter(|f| !help_lists_flag(&help, f)).collect())
+}
+
+fn installed_version(resolved: &ResolvedCli) -> Result<String, AppError> {
+    let mut args = resolved.entry_args.clone();
+    args.push("--version".into());
+    let out = run_managed_process(&ProcessSpec {
+        program: &resolved.program, args: &args, cwd: &std::env::temp_dir(),
+        env: &child_env(), stdin: b"", timeout: DIAGNOSE_TIMEOUT, max_output_bytes: 64 * 1024,
+    }, &AtomicBool::new(false))?;
+    if !out.success {
+        return Err(AppError::new(ErrorCode::CliUnverified, format!("--version exited with {:?}", out.exit_code)));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).lines().next().unwrap_or("").trim().chars().take(80).collect())
 }
 
 /// Free pre-flight: resolve the executable, run `--version` (5 s) and the adapter's help, and
@@ -423,52 +439,29 @@ pub fn diagnose_cli_fast(host: AgentHostId) -> FastDiagnoseReport {
             };
         }
     };
-    let cwd = std::env::temp_dir();
-    let mut args = resolved.entry_args.clone();
-    args.push("--version".into());
-    let env = child_env();
-    let result = run_managed_process(
-        &ProcessSpec {
-            program: &resolved.program,
-            args: &args,
-            cwd: &cwd,
-            env: &env,
-            stdin: b"",
-            timeout: DIAGNOSE_TIMEOUT,
-            max_output_bytes: 64 * 1024,
-        },
-        &AtomicBool::new(false),
-    );
-    let (version, mut status) = match result {
-        Ok(out) if out.success => {
-            let v = String::from_utf8_lossy(&out.stdout)
-                .lines()
-                .next()
-                .unwrap_or("")
-                .trim()
-                .chars()
-                .take(80)
-                .collect::<String>();
-            (Some(v), ConnectionStatus::BinaryFound)
-        }
-        Ok(out) => {
-            notes.push(format!("--version exited with {:?}", out.exit_code));
-            (None, ConnectionStatus::Failed)
-        }
+    let (version, mut status) = match installed_version(&resolved) {
+        Ok(v) => (Some(v), ConnectionStatus::BinaryFound),
         Err(e) => {
             notes.push(e.detail);
             (None, ConnectionStatus::Failed)
         }
     };
     if status == ConnectionStatus::BinaryFound && support != AdapterSupportTier::Unsupported {
-        match missing_isolation_flags(host, &resolved) {
+        let version = version.as_deref().unwrap_or("");
+        match missing_isolation_flags(host, &resolved, version).and_then(|missing| {
+            if missing.is_empty() && host == AgentHostId::Opencode && opencode::is_v2(version)? {
+                opencode::prepare(&resolved, None, &AtomicBool::new(false))?;
+                notes.push("OpenCode isolated configuration and deny policies confirmed".into());
+            }
+            Ok(missing)
+        }) {
             Ok(missing) if missing.is_empty() => notes.push("every isolation flag is listed in the installed CLI's help".into()),
             Ok(missing) => {
                 notes.push(format!("installed CLI's help no longer lists isolation flag(s): {}", missing.join(", ")));
                 status = ConnectionStatus::Failed;
             }
             Err(e) => {
-                notes.push(format!("could not read the CLI's help: {}", e.detail));
+                notes.push(format!("CLI isolation check failed: {}", e.detail));
                 status = ConnectionStatus::Failed;
             }
         }
@@ -496,16 +489,17 @@ pub fn diagnose_cli_fast(host: AgentHostId) -> FastDiagnoseReport {
 }
 
 /// Recheck the actual installation before sending data to a previously diagnosed CLI.
-pub fn check_installation(host: AgentHostId, expected: Option<&crate::storage::ProviderVerificationState>) -> Result<(), AppError> {
+fn check_installation(host: AgentHostId, expected: Option<&crate::storage::ProviderVerificationState>) -> Result<(ResolvedCli, bool), AppError> {
     let expected = expected.ok_or_else(|| AppError::new(ErrorCode::CliUnverified, "diagnosis required"))?;
-    let report = diagnose_cli_fast(host);
-    if report.connection_status != ConnectionStatus::BinaryFound
-        || report.binary_path != expected.detected_binary_path
-        || report.cli_version != expected.detected_cli_version
+    let resolved = resolve_cli(host)?;
+    let version = installed_version(&resolved)?;
+    if Some(resolved.identity()) != expected.detected_binary_path
+        || Some(&version) != expected.detected_cli_version.as_ref()
+        || !missing_isolation_flags(host, &resolved, &version)?.is_empty()
     {
         return Err(AppError::new(ErrorCode::CliUnverified, "CLI installation changed"));
     }
-    Ok(())
+    Ok((resolved, host == AgentHostId::Opencode && opencode::is_v2(&version)?))
 }
 
 /// The CLI must run with the exact credential (login vs keychain key + digest) its diagnosis and
@@ -587,14 +581,22 @@ pub fn build_codex_args(model_id: &str) -> Result<Vec<String>, AppError> {
 }
 
 /// Model id check shared by Mode 2 configuration updates and argv building (empty = the CLI's
-/// own default). OpenCode ids are `provider/model` (e.g. `opencode/big-pickle`) without an empty
-/// segment.
+/// own default). OpenCode ids use `provider/model` with no empty segment. Only the V2
+/// command builder accepts the optional `#variant` suffix at execution time.
 pub fn validate_cli_model(host: AgentHostId, model_id: &str) -> Result<(), AppError> {
     if model_id.is_empty() {
         return Ok(());
     }
-    validate_model_id(model_id)?;
-    if host == AgentHostId::Opencode && (!model_id.contains('/') || model_id.split('/').any(str::is_empty)) {
+    let id = if host == AgentHostId::Opencode {
+        if let Some((id, variant)) = model_id.split_once('#') {
+            if model_id.len() > 128 || variant.is_empty() || !variant.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+                return Err(AppError::new(ErrorCode::CliUnsupported, "invalid OpenCode model variant"));
+            }
+            id
+        } else { model_id }
+    } else { model_id };
+    validate_model_id(id)?;
+    if host == AgentHostId::Opencode && (!id.contains('/') || id.split('/').any(str::is_empty)) {
         return Err(AppError::new(
             ErrorCode::CliUnsupported,
             "opencode model ids are provider/model (e.g. opencode/big-pickle or opencode-go/kimi-k3)",
@@ -639,16 +641,19 @@ pub fn build_cli_args(host: AgentHostId, model_id: &str) -> Result<Vec<String>, 
 }
 
 /// Flag names (without values) the installed CLI's `--help` must list.
-pub fn isolation_flags(host: AgentHostId) -> Vec<String> {
+pub fn isolation_flags(host: AgentHostId, version: &str) -> Result<Vec<String>, AppError> {
     let mut flags: Vec<String> = Vec::new();
-    for arg in build_cli_args(host, "").unwrap_or_default() {
+    let args = if host == AgentHostId::Opencode && opencode::is_v2(version)? {
+        opencode::args("opencode/example")?
+    } else { build_cli_args(host, "")? };
+    for arg in args {
         if let Some(name) = arg.starts_with('-').then(|| arg.split('=').next().unwrap_or(&arg).to_string()) {
             if !flags.contains(&name) {
                 flags.push(name);
             }
         }
     }
-    flags
+    Ok(flags)
 }
 
 const ATTACHED_IMAGE_NOTE: &str = "The annotated image is attached to this message. Answer from the image and the text alone: do not use tools, run commands or open files.";
@@ -1018,18 +1023,29 @@ pub struct CliRun<'a> {
 /// environment. Claude Code gets the image in stdin; the other CLIs get the external PNG (already
 /// cropped, redacted and re-encoded) as the sandbox `input.png`, referenced by a relative name so
 /// no local path reaches the model. Unsupported adapters are refused.
-pub fn run_cli(run: &CliRun<'_>, cancel: &AtomicBool) -> Result<CliAnswer, AppError> {
+pub fn run_cli(run: &CliRun<'_>, cancel: &AtomicBool, expected: Option<&crate::storage::ProviderVerificationState>) -> Result<CliAnswer, AppError> {
     let spec = adapter_spec(run.host)
         .ok_or_else(|| AppError::new(ErrorCode::CliUnsupported, "no built-in adapter for this host"))?;
     if spec.support == AdapterSupportTier::Unsupported {
         return Err(AppError::new(ErrorCode::CliUnsupported, spec.note));
     }
-    let adapter_args = build_cli_args(run.host, run.model_id)?;
+    validate_cli_model(run.host, run.model_id)?;
     let stdin = build_cli_stdin(run.host, run.png, run.prompt)?;
-    let resolved = resolve_cli(run.host)?;
+    let (resolved, v2) = check_installation(run.host, expected)?;
+    check_key_state(expected, run.api_key)?;
+    let adapter_args = if v2 { opencode::args(run.model_id)? } else { build_cli_args(run.host, run.model_id)? };
     let mut args = resolved.entry_args.clone();
     args.extend(adapter_args);
-    let sandbox = Sandbox::new()?;
+    let (sandbox, env) = if v2 {
+        opencode::prepare(&resolved, run.api_key, cancel)?
+    } else {
+        let sandbox = Sandbox::new()?;
+        let env = cli_env(run.host, run.api_key, sandbox.path());
+        (sandbox, env)
+    };
+    if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err(AppError::new(ErrorCode::ProviderCancelled, "CLI cancelled before image delivery"));
+    }
     if spec.image != ImageDelivery::StdinImageBlock {
         std::fs::write(sandbox.path().join(SANDBOX_IMAGE), run.png)
             .map_err(|e| AppError::internal(format!("cannot write the sandbox image: {e}")))?;
@@ -1038,7 +1054,6 @@ pub fn run_cli(run: &CliRun<'_>, cancel: &AtomicBool) -> Result<CliAnswer, AppEr
         std::fs::write(sandbox.path().join(SANDBOX_PROMPT), build_sandbox_prompt(run.prompt))
             .map_err(|e| AppError::internal(format!("cannot write the sandbox prompt: {e}")))?;
     }
-    let env = cli_env(run.host, run.api_key, sandbox.path());
     let result = run_managed_process(
         &ProcessSpec {
             program: &resolved.program,
@@ -1051,11 +1066,15 @@ pub fn run_cli(run: &CliRun<'_>, cancel: &AtomicBool) -> Result<CliAnswer, AppEr
         },
         cancel,
     );
-    // The process tree is gone (verified by run_managed_process): remove the image now.
+    // Check removal before reporting successful cleanup of the image and private session DB.
+    let path = sandbox.path().to_owned();
     drop(sandbox);
+    if path.try_exists().unwrap_or(true) {
+        return Err(AppError::internal("could not confirm CLI sandbox removal"));
+    }
     let out = result?;
     let stdout = String::from_utf8_lossy(&out.stdout);
-    let parsed = parse_cli_output(run.host, &stdout);
+    let parsed = if v2 { opencode::parse(&stdout) } else { parse_cli_output(run.host, &stdout) };
     if !out.success {
         // A failing run may still carry a structured error (truncation, tool use, reported error).
         if let Err(e) = parsed {
@@ -1078,16 +1097,20 @@ pub fn run_cli(run: &CliRun<'_>, cancel: &AtomicBool) -> Result<CliAnswer, AppEr
 /// isolated environment as a real run.
 pub fn run_cli_listing(host: AgentHostId, args: &[&str], api_key: Option<&str>) -> Result<String, AppError> {
     let resolved = resolve_cli(host)?;
-    let mut argv = resolved.entry_args.clone();
-    argv.extend(args.iter().map(|s| s.to_string()));
     let sandbox = Sandbox::new()?;
     let env = cli_env(host, api_key, sandbox.path());
+    listing(&resolved, args, &sandbox, &env)
+}
+
+fn listing(resolved: &ResolvedCli, args: &[&str], sandbox: &Sandbox, env: &[(String, String)]) -> Result<String, AppError> {
+    let mut argv = resolved.entry_args.clone();
+    argv.extend(args.iter().map(|s| s.to_string()));
     let out = run_managed_process(
         &ProcessSpec {
             program: &resolved.program,
             args: &argv,
             cwd: sandbox.path(),
-            env: &env,
+            env,
             stdin: b"",
             timeout: LIST_MODELS_TIMEOUT,
             max_output_bytes: MAX_LIST_OUTPUT_BYTES,
@@ -1110,9 +1133,8 @@ fn json_from(text: &str) -> Result<serde_json::Value, AppError> {
         .map_err(|e| AppError::new(ErrorCode::ProviderFailed, format!("model list was not valid JSON: {e}")))
 }
 
-/// The CLI's own free model list: `opencode models opencode|opencode-go --verbose` (Zen and Go
-/// tiers kept apart), `agy models`, `kiro-cli chat --list-models --format json`, `codex debug
-/// models`. Claude Code has no list command. Returns the entries plus notes.
+/// Free listings: OpenCode 1.x per-provider or 2.6.4 combined (Zen and Go tiers kept
+/// apart), `agy models`, `codex debug models`. Claude Code has no list command.
 pub fn list_models_via_cli(
     host: AgentHostId,
     api_key: Option<&str>,
@@ -1120,6 +1142,16 @@ pub fn list_models_via_cli(
     use crate::providers::models as m;
     match host {
         AgentHostId::Opencode => {
+            let resolved = resolve_cli(host)?;
+            if opencode::is_v2(&installed_version(&resolved)?)? {
+                let (sandbox, env) = opencode::prepare(&resolved, api_key, &AtomicBool::new(false))?;
+                let text = listing(&resolved, &["models", "--standalone"], &sandbox, &env)?;
+                let models = m::parse_opencode_v2_models(&text);
+                if models.is_empty() {
+                    return Err(AppError::new(ErrorCode::ProviderFailed, "OpenCode returned no Zen or Go models"));
+                }
+                return Ok((models, Vec::new()));
+            }
             let mut all = Vec::new();
             let mut notes = Vec::new();
             for (provider, tier) in [("opencode", "zen"), ("opencode-go", "go")] {
@@ -1401,7 +1433,7 @@ mod tests {
             assert!(adapter_spec(omitted).is_none(), "{omitted:?}");
             let err = run_cli(
                 &CliRun { host: omitted, model_id: "", timeout: Duration::from_secs(1), png: &[], prompt: "x", api_key: None },
-                &AtomicBool::new(false),
+                &AtomicBool::new(false), None,
             )
             .unwrap_err();
             assert_eq!(err.code, ErrorCode::CliUnsupported, "{omitted:?}");
@@ -1410,7 +1442,7 @@ mod tests {
         for host in ALL {
             let err = run_cli(
                 &CliRun { host, model_id: "--dangerously-skip-permissions", timeout: Duration::from_secs(1), png: &[], prompt: "x", api_key: None },
-                &AtomicBool::new(false),
+                &AtomicBool::new(false), None,
             )
             .unwrap_err();
             assert_eq!(err.code, ErrorCode::CliUnsupported, "{host:?}");
@@ -1464,7 +1496,7 @@ mod tests {
             }
             // User prompt never travels in argv (agy uses a fixed constant pointing to prompt.txt).
             assert!(args.iter().all(|a| a.len() < 64 || a == AGY_SANDBOX_INSTRUCTION), "{host:?}");
-            assert!(isolation_flags(host).iter().all(|f| f.starts_with('-')));
+            assert!(isolation_flags(host, "1.19.6").unwrap().iter().all(|f| f.starts_with('-')));
             assert!(build_cli_args(host, "model;rm -rf /").is_err());
         }
         assert!(build_cli_args(AgentHostId::Kiro, "").is_err());
