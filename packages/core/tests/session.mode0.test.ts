@@ -14,6 +14,7 @@ import {
   isImeComposing,
   LANGUAGE_OPTIONS,
   maskSensitiveText,
+  moveSelectedItem,
   redoSession,
   resolveShortcutCommand,
   setGlobalMemo,
@@ -122,6 +123,48 @@ describe("session state, immutable numbering, target linking, undo/redo, IME", (
 
     const doc = exportSessionGeometry(s);
     expect(validateGeometryIntegrity(doc)).toEqual([]);
+  });
+
+  it("nudges selected shapes and redactions within crop bounds while preserving numbers, memos, manual links and undo", () => {
+    let s = createCanvasSession("cap_nudge", { ...baseFrame, crop_px: [0, 0, 400, 300] });
+    s = addStrokeShape(s, makeRect(40, 50, 80, 60)); // s1
+    s = updateShapeMemo(s, "s1", "Button");
+    s = addStrokeShape(s, makeLine(80, 80, 240, 80)); // s2 (auto-linked from s1)
+    expect(s.shapes[1]?.fromIds).toEqual(["s1"]);
+    const s2Before = structuredClone(s.shapes[1]!);
+
+    // Nudge arrow s2 right by 200px -> clamped so x=240 reaches cropW=400 (delta=160), leaving s1 so auto-link clears
+    const movedArrow = moveSelectedItem(s, 200, 10);
+    expect(movedArrow.shapes[1]?.n).toBe(2);
+    expect(movedArrow.shapes[1]?.displayPointsPx).toEqual([[240, 90], [400, 90]]);
+    expect(movedArrow.shapes[1]?.fromIds).toEqual([]);
+    // Already against the right edge -> further right nudge is a no-op (no undo entry)
+    expect(moveSelectedItem(movedArrow, 10, 0)).toBe(movedArrow);
+
+    // Held repeat ticks with recordUndo: false coalesce into the preceding undo step
+    const heldStep = moveSelectedItem(movedArrow, 0, 15, { recordUndo: false });
+    expect(heldStep.shapes[1]?.displayPointsPx).toEqual([[240, 105], [400, 105]]);
+    expect(undoSession(heldStep).shapes[1]).toEqual(s2Before);
+
+    // Manual link stays intact when moving the target shape
+    let manual = setManualShapeLinks(s, "s2", ["s1"], []);
+    manual = { ...manual, selectedShapeId: "s1" };
+    manual = moveSelectedItem(manual, -100, -100); // clamps to (0, 0)
+    expect(manual.shapes[0]?.n).toBe(1);
+    expect(manual.shapes[0]?.memo).toBe("Button");
+    expect(manual.shapes[0]?.displayPointsPx[0]).toEqual([0, 0]);
+    expect(manual.shapes[1]?.fromIds).toEqual(["s1"]);
+    expect(manual.shapes[1]?.targetSource).toBe("user");
+    // Cycling kind after move rebuilds at the moved position (rawPoints moved too)
+    const cycled = setShapeKind(manual, "s1", "ellipse");
+    expect(Math.min(...cycled.shapes[0]!.displayPointsPx.map((p) => p[0]))).toBeCloseTo(0, 5);
+
+    // Redaction nudging clamps cleanly and keeps dimensions intact
+    let red = addRedactionBox(s, [300, 200, 80, 60]);
+    red = moveSelectedItem(red, 50, 80); // max dx = 20, max dy = 40
+    expect(red.redactions[0]?.bboxPx).toEqual([320, 240, 80, 60]);
+    expect(undoSession(red).redactions[0]?.bboxPx).toEqual([300, 200, 80, 60]);
+    expect(validateGeometryIntegrity(exportSessionGeometry(red))).toEqual([]);
   });
 
   it("locates an unlinked arrow by its tail, even when the bounding box is centered", () => {

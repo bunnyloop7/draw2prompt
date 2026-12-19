@@ -115,6 +115,13 @@
 - Windows 설치본 2.6.4로 무료 사전 진단, Go 30개·Zen 10개 목록, 구버전 진단 기록 거부를 확인했다. 로컬 모의 서버에서 도구 목록이 비었고 파일 읽기 요청이 거부됐다. 승인된 Go 실호출 1회에서 `opencode-go/deepseek-v4.1-flash#high`가 합성 파란 사각형을 판독했다. 도구 실행 이벤트와 남은 임시 폴더는 없었다.
 - macOS 실기기 CLI와 전체 7대 격리 증거는 미검증이다. 등급은 `Experimental`로 유지한다.
 
+### 편집 정밀도·가독성 보완 3건 (2026-12-20, 작업 브랜치 `feat/annotation-handoff`)
+
+- **배지·메모 겹침 및 하단 잘림 방지 (`packages/core/src/renderer/canvas.ts`)**: `renderAnnotations`를 가리기→도형→배지·메모 3패스로 분리해 후속 도형이 이전 배지를 덮지 않게 했고, 캔버스 하단 경계 클램핑과 결정론적 비충돌 슬롯 배치를 추가해 근접 주석의 번호·메모 가독성을 유지했다.
+- **선택 도형·가리기 방향키 미세 이동 (`packages/core/src/commands/session.ts`, `apps/desktop/src/editor/Editor.tsx`, `apps/desktop/src/editor/messages.ts`)**: `moveSelectedItem`으로 크롭 경계 안에서 선택 도형(`rawPoints`+`displayPointsPx`) 또는 가리기 상자를 1/10 논리 px 단위로 이동한다. 불변 번호·메모·수동 연결은 유지하고 자동 연결은 갱신하며, 연속 키 반복은 단일 Undo 단계로 묶는다.
+- **영역·창·가리기 드래그 실시간 픽셀 치수 표시 (`packages/core/src/renderer/canvas.ts`, `apps/desktop/src/editor/Stage.tsx`)**: 영역 선택 드래그, 창 호버, 가리기 드래그 중 경계 클램핑된 `W × H px` 배지를 캔버스에 실시간 표시한다(`renderAnnotations`/내보내기 PNG에는 미포함).
+- 기존 스키마(`geometry.v1.schema.json`), `drawprompt-format: 1`, `SettingsV1`, Rust IPC 및 `ts-rs` 생성 타입은 변경하지 않았다. Windows 로컬에서 `typecheck`, `build`, `ci:check`, Vitest 86건, Playwright 헤드리스 Chromium·WebKit 62건(픽셀 스냅샷 0차이 포함)으로 검증한다.
+
 ## 3. 자동 검증 결과 요약 (2026-12-17, Windows 로컬)
 - `npm run typecheck`: **실행 통과** (3개 워크스페이스)
 - `npm test -- --maxWorkers=1` (Vitest): **실행 통과** (5개 파일, 81/81 통과)

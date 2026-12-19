@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   computeAdaptiveStrokeWidth,
   renderAnnotations,
+  renderSelectionReadout,
   snapLassoToEdges,
   type EditableRedaction,
   type EditableShape,
@@ -155,5 +156,144 @@ describe("canonical renderer redaction baking and memo labels", () => {
     ops.length = 0;
     renderAnnotations(mockCtx, 1280, 720, shapes, [], { renderMemoLabels: false });
     expect(ops.filter(op => op.startsWith("text:"))).toEqual(["text:1"]);
+  });
+
+  it("draws badges after all strokes, clamps to bottom bounds, and avoids overlapping nearby badges and memo labels", () => {
+    const ops: string[] = [];
+    const arcs: Array<[number, number, number]> = [];
+    const pills: Array<[number, number, number, number]> = [];
+    const mockCtx = {
+      save: vi.fn(),
+      restore: vi.fn(),
+      beginPath: vi.fn(),
+      closePath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      arc: vi.fn((x: number, y: number, r: number) => {
+        arcs.push([x, y, r]);
+        ops.push("badge");
+      }),
+      ellipse: vi.fn(),
+      roundRect: vi.fn((x: number, y: number, w: number, h: number) => {
+        pills.push([x, y, w, h]);
+      }),
+      stroke: vi.fn(() => ops.push("stroke")),
+      fill: vi.fn(),
+      fillRect: vi.fn(),
+      strokeRect: vi.fn(() => ops.push("strokeRect")),
+      setLineDash: vi.fn(),
+      measureText: vi.fn(() => ({ width: 110 })),
+      fillText: vi.fn((text: string) => ops.push(`text:${text}`)),
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      lineCap: "butt",
+      lineJoin: "miter",
+      font: "",
+      textAlign: "left",
+      textBaseline: "alphabetic"
+    } as unknown as CanvasRenderingContext2D;
+
+    const makeArrow = (n: number, x: number, y: number, memo: string): EditableShape => ({
+      id: `s${n}`,
+      n,
+      kind: "arrow",
+      semantic: "subject_motion",
+      semanticSource: "user",
+      rawPoints: [{ x, y }, { x: x + 120, y: y - 40 }],
+      displayPointsPx: [[x, y], [x + 120, y - 40]],
+      fromIds: [],
+      toIds: [],
+      targetSource: "auto",
+      memo,
+      snapDisabled: false,
+      snapApplied: false
+    });
+
+    // Two arrows anchored at the exact same spot near the bottom-right edge
+    const shapes = [
+      makeArrow(1, 310, 178, "First note"),
+      makeArrow(2, 310, 178, "Second note")
+    ];
+    renderAnnotations(mockCtx, 320, 180, shapes, [], { renderMemoLabels: true });
+
+    // All shape strokes finish before the first badge is drawn
+    const firstBadge = ops.indexOf("badge");
+    const lastShapeStroke = ops.slice(0, firstBadge).lastIndexOf("stroke");
+    expect(firstBadge).toBeGreaterThan(0);
+    expect(lastShapeStroke).toBeGreaterThanOrEqual(0);
+    expect(arcs).toHaveLength(2);
+    expect(pills).toHaveLength(2);
+
+    // Every badge and memo pill stays strictly within the 320x180 canvas bounds
+    for (const [cx, cy, r] of arcs) {
+      expect(cx - r).toBeGreaterThanOrEqual(0);
+      expect(cx + r).toBeLessThanOrEqual(320);
+      expect(cy - r).toBeGreaterThanOrEqual(0);
+      expect(cy + r).toBeLessThanOrEqual(180);
+    }
+    for (const [bx, by, bw, bh] of pills) {
+      expect(bx).toBeGreaterThanOrEqual(0);
+      expect(by).toBeGreaterThanOrEqual(0);
+      expect(bx + bw).toBeLessThanOrEqual(320);
+      expect(by + bh).toBeLessThanOrEqual(180);
+    }
+
+    // No pair of placed badge/memo boxes overlaps
+    const rects: Array<[number, number, number, number]> = [
+      ...arcs.map(([cx, cy, r]) => [cx - r, cy - r, r * 2, r * 2] as [number, number, number, number]),
+      ...pills
+    ];
+    for (let i = 0; i < rects.length; i++) {
+      for (let j = i + 1; j < rects.length; j++) {
+        const a = rects[i]!;
+        const b = rects[j]!;
+        const ox = Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0]);
+        const oy = Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]);
+        expect(ox > 0 && oy > 0 ? ox * oy : 0).toBe(0);
+      }
+    }
+  });
+
+  it("renders a live pixel-dimension selection readout clamped inside canvas bounds", () => {
+    const rects: Array<[number, number, number, number]> = [];
+    const texts: string[] = [];
+    const mockCtx = {
+      save: vi.fn(),
+      restore: vi.fn(),
+      beginPath: vi.fn(),
+      roundRect: vi.fn((x: number, y: number, w: number, h: number) => rects.push([x, y, w, h])),
+      fill: vi.fn(),
+      stroke: vi.fn(),
+      measureText: vi.fn(() => ({ width: 84 })),
+      fillText: vi.fn((text: string) => texts.push(text)),
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      font: "",
+      textAlign: "left",
+      textBaseline: "alphabetic"
+    } as unknown as CanvasRenderingContext2D;
+
+    // Normal region: badge sits above the top-left of the selection
+    renderSelectionReadout(mockCtx, [100, 80, 400, 260], 640, 360);
+    expect(texts).toEqual(["400 × 260 px"]);
+    expect(rects[0]![0]).toBe(100);
+    expect(rects[0]![1]).toBeLessThan(80);
+    expect(rects[0]![1]).toBeGreaterThanOrEqual(6);
+
+    // Top-right corner region: flips inside top and clamps within right edge
+    rects.length = 0;
+    texts.length = 0;
+    renderSelectionReadout(mockCtx, [600, 2, 40, 120], 640, 360);
+    expect(texts).toEqual(["40 × 120 px"]);
+    expect(rects[0]![0] + rects[0]![2]).toBeLessThanOrEqual(640 - 6);
+    expect(rects[0]![1]).toBeGreaterThanOrEqual(6);
+
+    // Tiny (< 2px) region renders nothing
+    rects.length = 0;
+    texts.length = 0;
+    renderSelectionReadout(mockCtx, [10, 10, 1, 50], 640, 360);
+    expect(texts).toEqual([]);
   });
 });

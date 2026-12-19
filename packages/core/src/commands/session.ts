@@ -14,6 +14,7 @@ import { classifyStroke, rebuildPointsForKind } from "../geometry/classify.js";
 import { snapLassoToEdges } from "../geometry/edgeSnap.js";
 import { buildGeometryDocumentV1 } from "../geometry/export.js";
 import { computeAutoTargetLinks, pruneDanglingLinks } from "../geometry/links.js";
+import { clamp, computeBBoxPx } from "../geometry/math.js";
 
 interface SessionSnapshot {
   shapes: EditableShape[];
@@ -391,6 +392,103 @@ export function setManualShapeLinks(
     undoStack,
     redoStack
   };
+}
+
+export interface MoveSelectedOptions {
+  /** Push an undo entry before moving (default: true). Pass false on held key-repeat ticks. */
+  recordUndo?: boolean;
+}
+
+/**
+ * Translates the currently selected shape or redaction box within crop bounds while
+ * keeping its dimensions, immutable number, memo and manual links intact. Auto-linked
+ * arrows/lines refresh their target links after the move.
+ */
+export function moveSelectedItem(
+  state: CanvasSessionState,
+  dxPx: number,
+  dyPx: number,
+  options: MoveSelectedOptions = {}
+): CanvasSessionState {
+  if (!Number.isFinite(dxPx) || !Number.isFinite(dyPx) || (dxPx === 0 && dyPx === 0)) {
+    return state;
+  }
+  const [, , cropW, cropH] = state.frame.crop_px;
+  if (cropW <= 0 || cropH <= 0) return state;
+  const recordUndo = options.recordUndo ?? true;
+
+  if (state.selectedShapeId) {
+    const id = state.selectedShapeId;
+    const target = state.shapes.find((s) => s.id === id);
+    if (!target || target.displayPointsPx.length === 0) return state;
+
+    const [minX, minY, w, h] = computeBBoxPx(target.displayPointsPx);
+    const minDx = -minX;
+    const maxDx = cropW - (minX + w);
+    const minDy = -minY;
+    const maxDy = cropH - (minY + h);
+    const cdx = maxDx >= minDx ? clamp(dxPx, minDx, maxDx) : 0;
+    const cdy = maxDy >= minDy ? clamp(dyPx, minDy, maxDy) : 0;
+    if (cdx === 0 && cdy === 0) return state;
+
+    const movedShapes = state.shapes.map((s) => {
+      if (s.id !== id) return s;
+      return {
+        ...s,
+        displayPointsPx: s.displayPointsPx.map(([x, y]) => [x + cdx, y + cdy] as PointPx),
+        rawPoints: s.rawPoints.map((p) => ({
+          ...p,
+          x: clamp(p.x + cdx, 0, cropW),
+          y: clamp(p.y + cdy, 0, cropH)
+        }))
+      };
+    });
+
+    const isOpen = target.kind === "arrow" || target.kind === "line";
+    const finalShapes = movedShapes.map((s) => {
+      if (s.targetSource !== "auto") return s;
+      if (isOpen ? s.id !== id : s.kind !== "arrow" && s.kind !== "line") return s;
+      const links = computeAutoTargetLinks(s, movedShapes, state.frame.scale_factor);
+      return { ...s, fromIds: links.fromIds, toIds: links.toIds };
+    });
+
+    const history = recordUndo
+      ? pushUndo(state)
+      : { undoStack: state.undoStack, redoStack: state.redoStack };
+    return {
+      ...state,
+      shapes: finalShapes,
+      ...history
+    };
+  }
+
+  if (state.selectedRedactionId) {
+    const id = state.selectedRedactionId;
+    const target = state.redactions.find((r) => r.id === id);
+    if (!target) return state;
+
+    const [rx, ry, rw, rh] = target.bboxPx;
+    const minDx = -rx;
+    const maxDx = cropW - (rx + rw);
+    const minDy = -ry;
+    const maxDy = cropH - (ry + rh);
+    const cdx = maxDx >= minDx ? clamp(dxPx, minDx, maxDx) : 0;
+    const cdy = maxDy >= minDy ? clamp(dyPx, minDy, maxDy) : 0;
+    if (cdx === 0 && cdy === 0) return state;
+
+    const history = recordUndo
+      ? pushUndo(state)
+      : { undoStack: state.undoStack, redoStack: state.redoStack };
+    return {
+      ...state,
+      redactions: state.redactions.map((r) =>
+        r.id === id ? { ...r, bboxPx: [rx + cdx, ry + cdy, rw, rh] } : r
+      ),
+      ...history
+    };
+  }
+
+  return state;
 }
 
 export function deleteSelectedItem(state: CanvasSessionState): CanvasSessionState {

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
-  cycleShapeKind, deleteSelectedItem, exportSessionGeometry, GLOBAL_MEMO_MAX_LENGTH, redoSession, releaseEdgeSnap,
+  cycleShapeKind, deleteSelectedItem, exportSessionGeometry, GLOBAL_MEMO_MAX_LENGTH, moveSelectedItem, redoSession, releaseEdgeSnap,
   resolveInternalShortcuts, resolveShortcutCommand, SEMANTIC_COLORS, setGlobalMemoDraft, commitGlobalMemo, setManualShapeLinks,
   setShapeKind, SHAPE_MEMO_MAX_LENGTH, snapLassoShape, undoSession, updateShapeMemo, updateShapeSemantic, type CanvasSessionState,
   type SemanticRole, type ShapeKind
@@ -87,46 +87,62 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
   // dispatched immediately after loading an image must never crop the old one.
   useLayoutEffect(() => {
     function keydown(e: KeyboardEvent) {
-      if (busy || e.defaultPrevented || e.repeat) return;
+      if (busy || e.defaultPrevented) return;
       const el = e.target;
       if (el instanceof HTMLElement && (el.matches("input,select,textarea,[contenteditable=true]") ||
         ((e.code === "Space" || e.code === "Enter") &&
           (el.closest("summary") || (el.closest("button") && el.matches(":focus-visible")))))) return;
       const cmd = resolveShortcutCommand(e, "canvas", shortcuts);
-      if (!cmd || editing) return;
-      // Keep native Tab navigation outside the canvas, including the toolbar and dialogs.
-      if (e.code === "Tab" && (reviewing || f.selecting || !s.shapes.length ||
-        (el !== document.body && !(el instanceof HTMLCanvasElement)))) return;
-      e.preventDefault();
-      if (reviewing) {
-        if (cmd === "confirm_copy_secondary") fallback?.();
-        if (cmd === "cancel_overlay") cancel(f);
+      if (cmd) {
+        if (e.repeat || editing) return;
+        // Keep native Tab navigation outside the canvas, including the toolbar and dialogs.
+        if (e.code === "Tab" && (reviewing || f.selecting || !s.shapes.length ||
+          (el !== document.body && !(el instanceof HTMLCanvasElement)))) return;
+        e.preventDefault();
+        if (reviewing) {
+          if (cmd === "confirm_copy_secondary") fallback?.();
+          if (cmd === "cancel_overlay") cancel(f);
+          return;
+        }
+        if (cmd === "cancel_overlay") {
+          if (link) setLink(null);
+          else cancel(f);
+        } else if (cmd === "open_editor") {
+          if (expand) expand(f);
+          else document.querySelector<HTMLElement>(".layers")?.focus();
+        } else if (cmd === "confirm_copy_primary" || cmd === "confirm_copy_secondary") {
+          submit(f, cmd === "confirm_copy_secondary");
+        } else if (!f.selecting) {
+          switch (cmd) {
+            case "undo": session(undoSession(s)); break;
+            case "redo": session(redoSession(s)); break;
+            case "cycle_last_shape_kind": session(cycleShapeKind(s)); break;
+            case "delete_selected": session(deleteSelectedItem(s)); break;
+            case "toggle_redact_tool": redact(); break;
+            case "edit_selected_memo":
+              if (selected) edit(selected.id);
+              else globalInput.current?.focus();
+              break;
+            case "set_semantic_default": draw("unspecified"); break;
+            case "set_semantic_1": draw("target"); break;
+            case "set_semantic_2": draw("subject_motion"); break;
+            case "set_semantic_3": draw("camera_motion"); break;
+            case "set_semantic_4": draw("composition"); break;
+          }
+        }
         return;
       }
-      if (cmd === "cancel_overlay") {
-        if (link) setLink(null);
-        else cancel(f);
-      } else if (cmd === "open_editor") {
-        if (expand) expand(f);
-        else document.querySelector<HTMLElement>(".layers")?.focus();
-      } else if (cmd === "confirm_copy_primary" || cmd === "confirm_copy_secondary") {
-        submit(f, cmd === "confirm_copy_secondary");
-      } else if (!f.selecting) {
-        switch (cmd) {
-          case "undo": session(undoSession(s)); break;
-          case "redo": session(redoSession(s)); break;
-          case "cycle_last_shape_kind": session(cycleShapeKind(s)); break;
-          case "delete_selected": session(deleteSelectedItem(s)); break;
-          case "toggle_redact_tool": redact(); break;
-          case "edit_selected_memo":
-            if (selected) edit(selected.id);
-            else globalInput.current?.focus();
-            break;
-          case "set_semantic_default": draw("unspecified"); break;
-          case "set_semantic_1": draw("target"); break;
-          case "set_semantic_2": draw("subject_motion"); break;
-          case "set_semantic_3": draw("camera_motion"); break;
-          case "set_semantic_4": draw("composition"); break;
+      if (!editing && !reviewing && !f.selecting && (s.selectedShapeId || s.selectedRedactionId) &&
+        !e.ctrlKey && !e.metaKey && !e.altKey &&
+        (el === document.body || el instanceof HTMLCanvasElement)) {
+        const dir = e.code === "ArrowLeft" ? [-1, 0] : e.code === "ArrowRight" ? [1, 0]
+          : e.code === "ArrowUp" ? [0, -1] : e.code === "ArrowDown" ? [0, 1] : null;
+        if (dir) {
+          e.preventDefault();
+          const scale = s.frame.scale_factor && s.frame.scale_factor > 0 ? s.frame.scale_factor : 1;
+          const step = (e.shiftKey ? 10 : 1) * scale;
+          const next = moveSelectedItem(s, dir[0]! * step, dir[1]! * step, { recordUndo: !e.repeat });
+          if (next !== s) session(next);
         }
       }
     }

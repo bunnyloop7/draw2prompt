@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type PointerEvent } from "react";
 import {
-  addRedactionBox, addStrokeShape, clamp, renderAnnotations, SEMANTIC_COLORS,
-  type CropPx, type RawPoint
+  addRedactionBox, addStrokeShape, clamp, computeAdaptiveStrokeWidth, renderAnnotations,
+  renderSelectionReadout, SEMANTIC_COLORS, type CropPx, type RawPoint
 } from "@draw2prompt/core";
 import { crop, hitTest, rectBetween, snapSource, windowAt, type Frame, type Preferences } from "./model";
 import { keyLabel } from "./Controls";
@@ -41,13 +41,15 @@ export function Stage({ frame: f, prefs: p, update, link, select, edit, ready, n
     ctx.save();
     if (f.selecting) {
       const region = windowMode ? hover.current : box;
+      const stroke = computeAdaptiveStrokeWidth(w, h);
       ctx.fillStyle = "rgba(9,15,25,.48)";
       ctx.fillRect(0, 0, w, h);
       if (region && region[2] && region[3]) {
         ctx.drawImage(f.source, ...region, ...region);
-        ctx.lineWidth = 3;
+        ctx.lineWidth = stroke;
         ctx.strokeStyle = "#64e4ca";
         ctx.strokeRect(...region);
+        renderSelectionReadout(ctx, region, w, h, { strokeWidthPx: stroke });
       }
     } else {
       renderAnnotations(ctx, w, h, s.shapes, s.redactions, {
@@ -57,6 +59,7 @@ export function Stage({ frame: f, prefs: p, update, link, select, edit, ready, n
       if (box && s.activeTool === "redact") {
         ctx.fillStyle = "#0b0f19";
         ctx.fillRect(...box);
+        renderSelectionReadout(ctx, box, w, h, { accentColor: "#38bdf8" });
       } else if (points.length > 1) {
         ctx.beginPath();
         ctx.lineWidth = 4;

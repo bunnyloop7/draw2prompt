@@ -1,10 +1,11 @@
 import type {
+  CropPx,
   EditableRedaction,
   EditableShape,
   PointPx,
   SemanticRole
 } from "../types.js";
-import { computeBBoxPx } from "../geometry/math.js";
+import { clamp, computeBBoxPx } from "../geometry/math.js";
 import { maskSensitiveText, TEMP_PNG_PATH_PLACEHOLDER } from "../prompt/mode0.js";
 
 export const SEMANTIC_COLORS: Record<SemanticRole, string> = {
@@ -78,6 +79,140 @@ function drawArrowHead(
 // Suppress the whole label on a path match, including filenames that contain spaces.
 const LOCAL_PATH = /(?:\b[a-z]:[\\/]|\\\\|\bfile:|~[\\/]|\/(?:Users|home|tmp|private|var|mnt|Volumes|root|opt|etc|usr|run|srv|data|Applications|Library|System)\/)/i;
 
+type Rect = [number, number, number, number];
+
+function overlapArea(a: Rect, b: Rect): number {
+  const x = Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0]);
+  const y = Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]);
+  return x > 0 && y > 0 ? x * y : 0;
+}
+
+function totalOverlap(rect: Rect, occupied: readonly Rect[], pad = 2): number {
+  const expanded: Rect = [
+    rect[0] - pad,
+    rect[1] - pad,
+    rect[2] + pad * 2,
+    rect[3] + pad * 2
+  ];
+  let sum = 0;
+  for (const occ of occupied) {
+    sum += overlapArea(expanded, occ);
+  }
+  return sum;
+}
+
+function placeBadgeCenter(
+  anchorX: number,
+  anchorY: number,
+  radius: number,
+  canvasWidth: number,
+  canvasHeight: number,
+  occupied: readonly Rect[]
+): PointPx {
+  const minX = radius + 4;
+  const maxX = Math.max(minX, canvasWidth - radius - 4);
+  const minY = radius + 4;
+  const maxY = Math.max(minY, canvasHeight - radius - 4);
+  const baseCx = clamp(anchorX, minX, maxX);
+  const baseCy = clamp(anchorY, minY, maxY);
+  const rectAt = (cx: number, cy: number): Rect => [
+    cx - radius,
+    cy - radius,
+    radius * 2,
+    radius * 2
+  ];
+
+  let bestCx = baseCx;
+  let bestCy = baseCy;
+  let bestOverlap = totalOverlap(rectAt(baseCx, baseCy), occupied);
+  if (bestOverlap === 0) return [baseCx, baseCy];
+  let bestDist = 0;
+
+  const step = radius * 2 + 6;
+  const dirs: readonly [number, number][] = [
+    [0, 1],
+    [0, -1],
+    [1, 0],
+    [-1, 0],
+    [1, 1],
+    [-1, 1],
+    [1, -1],
+    [-1, -1]
+  ];
+  for (let ring = 1; ring <= 3; ring++) {
+    let foundZero = false;
+    for (const [dx, dy] of dirs) {
+      const cx = clamp(baseCx + dx * step * ring, minX, maxX);
+      const cy = clamp(baseCy + dy * step * ring, minY, maxY);
+      const ov = totalOverlap(rectAt(cx, cy), occupied);
+      const dist = Math.hypot(cx - baseCx, cy - baseCy);
+      if (ov < bestOverlap || (ov === bestOverlap && dist < bestDist)) {
+        bestOverlap = ov;
+        bestDist = dist;
+        bestCx = cx;
+        bestCy = cy;
+      }
+      if (ov === 0) foundZero = true;
+    }
+    if (foundZero) break;
+  }
+  return [bestCx, bestCy];
+}
+
+function placeMemoBox(
+  cx: number,
+  cy: number,
+  radius: number,
+  boxW: number,
+  boxH: number,
+  canvasWidth: number,
+  canvasHeight: number,
+  occupied: readonly Rect[]
+): [number, number] {
+  const margin = 6;
+  const gap = 6;
+  const clampX = (x: number) => clamp(x, margin, Math.max(margin, canvasWidth - margin - boxW));
+  const clampY = (y: number) => clamp(y, margin, Math.max(margin, canvasHeight - margin - boxH));
+  const candidates: [number, number][] = [];
+  const rightX = cx + radius + gap;
+  const leftX = cx - radius - gap - boxW;
+  const centerX = clampX(cx - boxW / 2);
+  const midY = clampY(cy - boxH / 2);
+  const belowY = clampY(cy + radius + gap);
+  const aboveY = clampY(cy - radius - gap - boxH);
+
+  if (rightX + boxW <= canvasWidth - margin) candidates.push([rightX, midY]);
+  if (leftX >= margin) candidates.push([leftX, midY]);
+  candidates.push([centerX, belowY], [centerX, aboveY]);
+
+  const stepY = boxH + gap;
+  for (const mul of [1, -1, 2, -2]) {
+    if (rightX + boxW <= canvasWidth - margin) {
+      candidates.push([rightX, clampY(midY + stepY * mul)]);
+    }
+    if (leftX >= margin) {
+      candidates.push([leftX, clampY(midY + stepY * mul)]);
+    }
+    candidates.push([centerX, clampY((mul > 0 ? belowY : aboveY) + stepY * mul)]);
+  }
+  candidates.push([clampX(rightX), midY]);
+
+  let best = candidates[0]!;
+  let bestOverlap = Infinity;
+  let bestDist = Infinity;
+  for (const [bx, by] of candidates) {
+    const ov = totalOverlap([bx, by, boxW, boxH], occupied);
+    if (ov === 0) return [bx, by];
+    const dist = Math.hypot(bx + boxW / 2 - cx, by + boxH / 2 - cy);
+    if (ov < bestOverlap || (ov === bestOverlap && dist < bestDist)) {
+      bestOverlap = ov;
+      bestDist = dist;
+      best = [bx, by];
+    }
+  }
+  return best;
+}
+
 function drawBadgeAndMemo(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   x: number,
@@ -87,12 +222,14 @@ function drawBadgeAndMemo(
   memo: string | null,
   strokeWidth: number,
   canvasWidth: number,
-  renderMemoLabels: boolean
+  canvasHeight: number,
+  renderMemoLabels: boolean,
+  occupied: Rect[]
 ): void {
   const radius = Math.max(12, strokeWidth * 3.2);
   const fontSize = Math.round(radius * 1.15);
-  const cx = Math.max(radius + 4, Math.min(canvasWidth - radius - 4, x));
-  const cy = Math.max(radius + 4, y);
+  const [cx, cy] = placeBadgeCenter(x, y, radius, canvasWidth, canvasHeight, occupied);
+  occupied.push([cx - radius, cy - radius, radius * 2, radius * 2]);
 
   ctx.save();
   ctx.beginPath();
@@ -119,11 +256,17 @@ function drawBadgeAndMemo(
     const padX = Math.round(radius * 0.65);
     const boxW = metrics.width + padX * 2;
     const boxH = radius * 1.9;
-    let bx = cx + radius + 6;
-    if (bx + boxW > canvasWidth - 6) {
-      bx = Math.max(6, cx - radius - 6 - boxW);
-    }
-    const by = cy - boxH / 2;
+    const [bx, by] = placeMemoBox(
+      cx,
+      cy,
+      radius,
+      boxW,
+      boxH,
+      canvasWidth,
+      canvasHeight,
+      occupied
+    );
+    occupied.push([bx, by, boxW, boxH]);
 
     ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
     ctx.beginPath();
@@ -136,8 +279,59 @@ function drawBadgeAndMemo(
     ctx.fillStyle = "#f8fafc";
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText(label, bx + padX, cy + 0.5);
+    ctx.fillText(label, bx + padX, by + boxH / 2 + 0.5);
   }
+  ctx.restore();
+}
+
+export interface SelectionReadoutOptions {
+  strokeWidthPx?: number;
+  accentColor?: string;
+}
+
+/**
+ * Draws a live pixel-dimension pill (`W × H px`) for an interactive crop or redaction drag.
+ * Kept out of `renderAnnotations` so it never appears in exported PNGs.
+ */
+export function renderSelectionReadout(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  region: CropPx,
+  canvasWidth: number,
+  canvasHeight: number,
+  options: SelectionReadoutOptions = {}
+): void {
+  const [rx, ry, rw, rh] = region;
+  if (rw < 2 || rh < 2 || canvasWidth < 1 || canvasHeight < 1) return;
+  const strokeWidth = options.strokeWidthPx ?? computeAdaptiveStrokeWidth(canvasWidth, canvasHeight);
+  const label = `${rw} × ${rh} px`;
+  const fontSize = Math.max(12, Math.round(strokeWidth * 3.6));
+  const padX = Math.max(8, Math.round(fontSize * 0.6));
+  const boxH = Math.max(22, Math.round(fontSize * 1.75));
+  const margin = 6;
+  const gap = 6;
+
+  ctx.save();
+  ctx.font = `600 ${fontSize}px ui-monospace, Consolas, system-ui, sans-serif`;
+  const boxW = Math.ceil(ctx.measureText(label).width + padX * 2);
+  const bx = clamp(rx, margin, Math.max(margin, canvasWidth - margin - boxW));
+  const above = ry - gap - boxH;
+  const by =
+    above >= margin
+      ? above
+      : clamp(ry + gap, margin, Math.max(margin, canvasHeight - margin - boxH));
+
+  ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+  ctx.beginPath();
+  ctx.roundRect(bx, by, boxW, boxH, 6);
+  ctx.fill();
+  ctx.strokeStyle = options.accentColor ?? "#64e4ca";
+  ctx.lineWidth = Math.max(1.5, strokeWidth * 0.45);
+  ctx.stroke();
+
+  ctx.fillStyle = "#f8fafc";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, bx + padX, by + boxH / 2 + 0.5);
   ctx.restore();
 }
 
@@ -172,7 +366,8 @@ export function renderAnnotations(
     ctx.restore();
   }
 
-  // 2. Shapes
+  // 2. Shapes (drawn before badges/memos so later strokes never cover earlier labels)
+  const badges: Array<{ anchor: PointPx; shape: EditableShape; color: string }> = [];
   for (const shape of shapes) {
     const pts = shape.displayPointsPx;
     if (pts.length < 2) continue;
@@ -220,7 +415,6 @@ export function renderAnnotations(
     }
     ctx.restore();
 
-    // Number badge + optional memo label
     const anchor =
       shape.kind === "arrow" || shape.kind === "line"
         ? pts[0]!
@@ -228,6 +422,12 @@ export function renderAnnotations(
             const [bx, by] = computeBBoxPx(pts);
             return [bx, by] as PointPx;
           })();
+    badges.push({ anchor, shape, color });
+  }
+
+  // 3. Number badges + optional memo labels placed into non-overlapping slots within bounds
+  const occupied: Rect[] = [];
+  for (const { anchor, shape, color } of badges) {
     drawBadgeAndMemo(
       ctx,
       anchor[0],
@@ -237,7 +437,9 @@ export function renderAnnotations(
       shape.memo,
       strokeWidth,
       widthPx,
-      renderMemoLabels
+      heightPx,
+      renderMemoLabels,
+      occupied
     );
   }
 }
