@@ -5,8 +5,8 @@
 
 ## 1. 현재 상태 요약
 - **원격 저장소**: `https://github.com/bunnyloop7/draw2prompt` (Public)
-- **현재 브랜치**: `main` (v1.0.0 릴리스 기준 정본, 기존 작업 브랜치 `feat/v1-implementation`에서 통합)
-- **현재 단계**: Windows·macOS Apple Silicon 실기기 1차 검증([MACOS_REAL_DEVICE_REPORT.md](MACOS_REAL_DEVICE_REPORT.md)) 및 리포트 P1/P2/P3 결함 마감(macOS ad-hoc 서명 + `NSScreenCaptureUsageDescription` + Homebrew `PATH` 탐색 + 실클립보드 테스트 옵션 + macOS 컴파일 경고 제거 + `.gitattributes`)을 완료하고 v1.0.0 공개 릴리스를 진행한다.
+- **릴리스 기준 브랜치**는 `main`이다. 게시 버전과 설치 파일은 GitHub Releases에서 확인한다.
+- **v1.0.1**에는 편집기 미세 이동·치수 표시, 주석 전달과 메모 보호 개선, OpenCode 2.6.4 호환성 수정이 포함된다. 기존 [macOS 실기기 검증 기록](MACOS_REAL_DEVICE_REPORT.md)은 v1.0.0 기준이다.
 - **로컬 환경 (2026-12-16 확인)**:
   - `git`: 2.40.1.windows.1 (`bunnyloop7`), `gh`: 2.100.0 (로그인 완료)
   - `node`: v24.18.0 / `npm`: 11.16.0
