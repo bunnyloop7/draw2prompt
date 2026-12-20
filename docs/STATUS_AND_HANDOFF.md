@@ -6,8 +6,8 @@
 ## 1. 현재 상태 요약
 - **원격 저장소**: `https://github.com/bunnyloop7/draw2prompt` (Public)
 - **릴리스 기준 브랜치**는 `main`이다. 게시 버전과 설치 파일은 GitHub Releases에서 확인한다.
-- **v1.0.1**에는 편집기 미세 이동·치수 표시, 주석 전달과 메모 보호 개선, OpenCode 2.6.4 호환성 수정이 포함된다. 기존 [macOS 실기기 검증 기록](MACOS_REAL_DEVICE_REPORT.md)은 v1.0.0 기준이다.
-- **서드파티 고지 (`work/1.0.2`, 미릴리스)**: `npm run notices`로 [THIRD_PARTY_NOTICES.txt](../THIRD_PARTY_NOTICES.txt)를 생성하고 설치 파일·GitHub Release에 포함한다. v1.0.1 이하 설치 파일에는 이 고지가 없다. 의존성을 바꾸면 `npm run notices`를 다시 실행한다(CI `npm run notices:check`).
+- **v1.0.2**는 설치 파일에 서드파티 라이선스 고지를 포함하는 릴리스다(앱 기능 변경 없음). v1.0.1에는 편집기 미세 이동·치수 표시, 주석 전달과 메모 보호 개선, OpenCode 2.6.4 호환성 수정이 포함됐다. 기존 [macOS 실기기 검증 기록](MACOS_REAL_DEVICE_REPORT.md)은 v1.0.0 기준이다.
+- **서드파티 고지 (v1.0.2부터)**: `npm run notices`로 [THIRD_PARTY_NOTICES.txt](../THIRD_PARTY_NOTICES.txt)를 생성하고 설치 파일·GitHub Release에 포함한다. v1.0.1 이하 설치 파일에는 이 고지가 없다. 의존성을 바꾸면 `npm run notices`를 다시 실행한다(CI `npm run notices:check`).
 - **로컬 환경 (2026-12-16 확인)**:
   - `git`: 2.40.1.windows.1 (`bunnyloop7`), `gh`: 2.100.0 (로그인 완료)
   - `node`: v24.18.0 / `npm`: 11.16.0

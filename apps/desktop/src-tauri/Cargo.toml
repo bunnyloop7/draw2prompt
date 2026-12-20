@@ -1,6 +1,6 @@
 [package]
 name = "draw2prompt"
-version = "1.0.1"
+version = "1.0.2"
 description = "Visual annotation to AI prompt and coding agent instruction tool"
 authors = ["bunnyloop7 <https://github.com/bunnyloop7>"]
 license = "Apache-2.0"
