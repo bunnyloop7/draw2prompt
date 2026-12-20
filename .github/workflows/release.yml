@@ -30,6 +30,9 @@ jobs:
       - run: npm test -- --maxWorkers=1
       - run: npm run build
       - run: npm run ci:check
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Verify THIRD_PARTY_NOTICES.txt matches the locked dependencies
+        run: npm run notices:check
 
   build-windows:
     name: Build Windows x64 Installer (.exe)
@@ -54,6 +57,9 @@ jobs:
           if ($exe.Length -lt 1MB) { throw "Unexpectedly small installer: $($exe.Length) bytes" }
           $magic = [System.IO.File]::ReadAllBytes($exe.FullName)[0..1]
           if ($magic[0] -ne 0x4D -or $magic[1] -ne 0x5A) { throw "Installer does not have PE MZ header" }
+          foreach ($res in @("LICENSE.txt", "NOTICE.txt", "THIRD_PARTY_NOTICES.txt")) {
+            if (-not (Test-Path "apps/desktop/src-tauri/target/release/$res")) { throw "Bundle resource missing: $res" }
+          }
           New-Item -ItemType Directory -Path release-assets -Force | Out-Null
           Copy-Item $exe.FullName (Join-Path release-assets $exe.Name)
           Copy-Item $exe.FullName (Join-Path release-assets "draw2prompt-windows-x64-setup.exe")
@@ -103,6 +109,9 @@ jobs:
           echo "$LIPO_OUT"
           echo "$LIPO_OUT" | grep -q "arm64"
           echo "$LIPO_OUT" | grep -q "x86_64"
+          for res in LICENSE.txt NOTICE.txt THIRD_PARTY_NOTICES.txt; do
+            test -s "$APP/Contents/Resources/$res"
+          done
           plutil -extract NSScreenCaptureUsageDescription raw "$APP/Contents/Info.plist" >/dev/null
           MIN_VER="$(plutil -extract LSMinimumSystemVersion raw "$APP/Contents/Info.plist")"
           echo "LSMinimumSystemVersion=$MIN_VER"
@@ -138,6 +147,7 @@ jobs:
         run: |
           test -s release-assets/draw2prompt-windows-x64-setup.exe
           test -s release-assets/draw2prompt-macos-universal.dmg
+          cp THIRD_PARTY_NOTICES.txt release-assets/THIRD_PARTY_NOTICES.txt
           (cd release-assets && sha256sum * | sort) > /tmp/SHA256SUMS.txt
           mv /tmp/SHA256SUMS.txt release-assets/SHA256SUMS.txt
           ls -lh release-assets/
@@ -159,6 +169,7 @@ jobs:
           - **Windows (x64)**: `draw2prompt-windows-x64-setup.exe` (NSIS installer, unsigned open-source build)
           - **macOS 14.0+ (Apple Silicon & Intel Universal)**: `draw2prompt-macos-universal.dmg` (ad-hoc signed, not notarized)
           - **Checksums**: `SHA256SUMS.txt`
+          - **Third-party notices**: `THIRD_PARTY_NOTICES.txt` (also installed with the app)
 
           ### First-Run Notice (Unsigned / Ad-hoc Signed Builds)
           - **Windows**: SmartScreen may show a warning for unsigned open-source builds. Choose **More info → Run anyway**, or build from source.

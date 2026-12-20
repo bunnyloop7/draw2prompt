@@ -27,8 +27,10 @@ draw2prompt/
 │           └── state/           # 세션 상태 머신 정본
 ├── skills/drawprompt/           # 번들 스킬 (SKILL.md + 호스트별 수동 설치 안내)
 ├── scripts/ci/                  # 문서·스킬 검사, 비밀값 스캔, 자산 라이선스·출처 원장 게이트
+├── scripts/licenses/            # THIRD_PARTY_NOTICES.txt 생성·최신성 검사, 수동 고지 원문
 ├── LICENSE                      # Apache-2.0
 ├── NOTICE                       # bunnyloop7 / https://github.com/bunnyloop7 출처 고지
+├── THIRD_PARTY_NOTICES.txt      # 데스크톱 배포물에 포함된 서드파티 라이선스 고지 (생성 파일)
 └── docs/                        # 설계 문서 및 STATUS_AND_HANDOFF.md
 ```
 
@@ -196,4 +198,5 @@ draw2prompt/
 - Rust `AppError.code`를 `packages/core/src/errors/catalog.ts`에 대응시켜 영어(`en`, 기본), 중국어(`zh`), 일본어(`ja`), 한국어(`ko`)로 원인·다음 행동·재시도 의미를 보여 준다. 미등록 코드는 `INTERNAL_STATE_ERROR`로 처리하고 내부 상세 오류, 스택, 키를 화면에 노출하지 않는다.
 
 ### 계약 14. 오픈소스 공개 품질 CI 게이트
-- Ubuntu에서는 타입·빌드·Vitest(Ajv 스키마/예시 포함), 저장소 검사(`SKILL.md`, 비밀값·개인 경로, `LICENSE`·`NOTICE`, 문서 링크), Playwright Chromium·WebKit을 실행한다. Windows와 macOS는 각각 `cargo test --locked` 후 빈 임시 경로에서 생성한 `ts-rs` 결과 전체와 저장된 타입을 비교한다. 추가·누락도 실패로 처리한다. 자산 출처 및 재배포 의무는 공개 전 별도로 검토한다.
+- Ubuntu에서는 타입·빌드·Vitest(Ajv 스키마/예시 포함), 저장소 검사(`SKILL.md`, 비밀값·개인 경로, `LICENSE`·`NOTICE`, 문서 링크), Playwright Chromium·WebKit을 실행한다. Windows와 macOS는 각각 `cargo test --locked` 후 빈 임시 경로에서 생성한 `ts-rs` 결과 전체와 저장된 타입을 비교한다. 추가·누락도 실패로 처리한다. 문서·데모 자산 출처는 `NOTICE`에 기록한다.
+- 서드파티 고지: `npm run notices`가 릴리스 대상(Windows x64, macOS arm64·x64)에 링크되는 Rust 크레이트(일반 의존성, proc-macro 제외), 데스크톱 UI에 번들되는 npm 패키지, 메타데이터로 드러나지 않는 수동 항목(WebView2 SDK 정적 로더, Rust 표준 라이브러리)의 라이선스 원문을 `THIRD_PARTY_NOTICES.txt`로 생성한다. Ubuntu CI와 릴리스 gate는 `npm run notices:check`로 잠긴 의존성과의 일치를 검사한다. 수동 항목은 연결된 크레이트 버전이 바뀌면 생성이 실패하므로, 포함 버전과 라이선스를 다시 확인한 뒤 갱신한다. `LICENSE`·`NOTICE`·`THIRD_PARTY_NOTICES.txt`는 Tauri `bundle.resources`로 설치 파일에 포함하고, 릴리스 워크플로가 포함 여부를 확인하며 GitHub Release 자산으로도 첨부한다.

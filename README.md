@@ -161,7 +161,7 @@ The UI example used the text in the app preview. The other four used **Primary C
 - **Languages (UI & Output)**: **English (default)**, **中文 (`zh`)**, **日本語 (`ja`)**, **한국어 (`ko`)** — instant switching in both the desktop app and browser harness
 - **Primary 5 Coding Agents (Mode 0)**: Codex, Claude Code, Antigravity, OpenCode, Kiro
 - **Privacy Defaults**: Offline **Mode 0** by default (external transfer OFF), manual opaque rectangle redaction (`redact`), BYOK API keys stored in the OS keychain, 4 subscription CLIs opt-in in Mode 2 (selectable as default `Enter` backend only after free diagnosis and consent; Mode 1 also requires approved live doctor)
-- **License**: **Apache-2.0** ([LICENSE](LICENSE), [NOTICE](NOTICE) · https://github.com/bunnyloop7)
+- **License**: **Apache-2.0** ([LICENSE](LICENSE), [NOTICE](NOTICE) · https://github.com/bunnyloop7) · Third-party notices: [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)
 
 ### Key Features
 
@@ -350,7 +350,7 @@ drawprompt-format: 1
 - **支持语言（界面与输出）**：**English（默认）**、**中文 (`zh`)**、**日本語 (`ja`)**、**한국어 (`ko`)** — 桌面端与浏览器原型均支持即时切换
 - **主力 5 款编程代理（Mode 0）**：Codex、Claude Code、Antigravity、OpenCode、Kiro
 - **默认隐私策略**：默认离线 **Mode 0**（关闭外部传输）、手动不透明矩形遮挡（`redact`）、BYOK API 密钥保存在系统钥匙串、Mode 2 可选启用 4 款订阅 CLI（需通过免费诊断并同意后才可设为默认 `Enter` 后端；Mode 1 另需通过批准的实时诊断）
-- **开源协议**：**Apache-2.0**（[LICENSE](LICENSE)、[NOTICE](NOTICE) · https://github.com/bunnyloop7）
+- **开源协议**：**Apache-2.0**（[LICENSE](LICENSE)、[NOTICE](NOTICE) · https://github.com/bunnyloop7）· 第三方声明：[THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)
 
 ### 核心功能
 
@@ -539,7 +539,7 @@ UI 開発の例ではアプリのプレビューに表示された原文を、�
 - **対応言語（UI・出力）**：**English（既定）**、**中文 (`zh`)**、**日本語 (`ja`)**、**한국어 (`ko`)** — デスクトップ版・ブラウザ版の両方で即時切替可能
 - **主要コーディングエージェント 5種（Mode 0）**：Codex、Claude Code、Antigravity、OpenCode、Kiro
 - **プライバシー既定値**：オフライン **Mode 0** が既定（外部送信 OFF）、手動不透明マスク（`redact`）、BYOK API キーの OS キーチェーン保存、Mode 2 サブスクリプション CLI 4種 Opt-in（無料診断と同意後に標準 `Enter` として選択可能、Mode 1 は承認済みの実診断も必要）
-- **ライセンス**：**Apache-2.0**（[LICENSE](LICENSE)、[NOTICE](NOTICE) · https://github.com/bunnyloop7）
+- **ライセンス**：**Apache-2.0**（[LICENSE](LICENSE)、[NOTICE](NOTICE) · https://github.com/bunnyloop7）· サードパーティ通知：[THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)
 
 ### 主な機能
 
@@ -728,7 +728,7 @@ UI 개발에는 앱 미리보기 원문을, 나머지 네 사례에는 **기본 
 - **지원 언어 (UI 및 출력)**: **English (기본)**, **中文 (`zh`)**, **日本語 (`ja`)**, **한국어 (`ko`)** — 데스크톱 앱과 브라우저 하네스 모두 즉시 전환 지원
 - **주력 코딩 에이전트 5종 (Mode 0)**: Codex, Claude Code, Antigravity, OpenCode, Kiro
 - **프라이버시 기본값**: 오프라인 **Mode 0** 기본(외부 전송 OFF), 수동 사각형 가리기(`redact`), BYOK API 키 OS 키체인 저장, Mode 2 구독 CLI 4종 Opt-in(무료 진단·동의 후 기본 `Enter` 선택 가능, Mode 1은 승인형 실호출 진단 포함)
-- **라이선스**: **Apache-2.0** ([LICENSE](LICENSE), [NOTICE](NOTICE) · https://github.com/bunnyloop7)
+- **라이선스**: **Apache-2.0** ([LICENSE](LICENSE), [NOTICE](NOTICE) · https://github.com/bunnyloop7) · 서드파티 고지: [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)
 
 ### 핵심 기능
 
