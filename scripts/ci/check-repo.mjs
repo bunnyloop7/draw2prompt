@@ -23,6 +23,9 @@ if (fs.existsSync(noticePath)) {
   const notice = fs.readFileSync(noticePath, "utf8");
   check(notice.includes("https://github.com/bunnyloop7"), "NOTICE must include https://github.com/bunnyloop7");
 }
+// Freshness of THIRD_PARTY_NOTICES.txt is checked separately by `npm run notices:check` (needs cargo).
+const THIRD_PARTY_NOTICES = "THIRD_PARTY_NOTICES.txt";
+check(fs.existsSync(path.join(ROOT, THIRD_PARTY_NOTICES)), `Missing ${THIRD_PARTY_NOTICES} (run npm run notices)`);
 
 // 2. Geometry JSON Schema & SKILL.md frontmatter checks
 const schemaPath = path.join(ROOT, "schemas/geometry.v1.schema.json");
@@ -67,7 +70,7 @@ function walk(dir) {
       continue;
     }
     const ext = path.extname(entry.name);
-    if (!TEXT_EXTS.has(ext) && entry.name !== "NOTICE" && entry.name !== "LICENSE") continue;
+    if (!TEXT_EXTS.has(ext) && entry.name !== "NOTICE" && entry.name !== "LICENSE" && entry.name !== THIRD_PARTY_NOTICES) continue;
     const rel = path.relative(ROOT, full).replaceAll("\\", "/");
     if (rel === "scripts/ci/check-repo.mjs") continue;
     const text = fs.readFileSync(full, "utf8");
@@ -124,6 +127,10 @@ if (fs.existsSync(tauriConfPath)) {
         check(plist.includes("NSScreenCaptureUsageDescription"), "Info.plist must declare NSScreenCaptureUsageDescription");
       }
     }
+    const resources = conf?.bundle?.resources ?? {};
+    for (const [src, dest] of [["../../../LICENSE", "LICENSE.txt"], ["../../../NOTICE", "NOTICE.txt"], [`../../../${THIRD_PARTY_NOTICES}`, THIRD_PARTY_NOTICES]]) {
+      check(resources[src] === dest, `tauri.conf.json bundle.resources must map ${src} to ${dest}`);
+    }
     const icons = Array.isArray(conf?.bundle?.icon) ? conf.bundle.icon : [];
     check(icons.length >= 5, "tauri.conf.json bundle.icon must list PNG, ICNS, and ICO assets");
     const expectedDims = { "32x32.png": 32, "128x128.png": 128, "128x128@2x.png": 256 };
@@ -163,6 +170,7 @@ if (fs.existsSync(releaseWorkflowPath)) {
     check(wf.includes(asset), `release.yml missing stable asset name: ${asset}`);
     check(readme.includes(asset), `README.md missing installer download link for: ${asset}`);
   }
+  check(wf.includes(`release-assets/${THIRD_PARTY_NOTICES}`), `release.yml must attach ${THIRD_PARTY_NOTICES} to the release`);
 }
 
 if (failures.length > 0) {
@@ -171,4 +179,4 @@ if (failures.length > 0) {
   process.exit(1);
 }
 
-console.log("CI repository checks PASSED (LICENSE, NOTICE, schema, secrets, personal paths, markdown links, bundle/icons, release workflow).");
+console.log("CI repository checks PASSED (LICENSE, NOTICE, third-party notices, schema, secrets, personal paths, markdown links, bundle/icons/resources, release workflow).");

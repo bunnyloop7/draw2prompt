@@ -16,7 +16,9 @@
     "build": "npm --workspace @draw2prompt/core run build && npm --workspace @draw2prompt/browser-harness run build && npm --workspace @draw2prompt/desktop run build",
     "dev:harness": "npm --workspace @draw2prompt/browser-harness run dev",
     "dev:desktop": "npm --workspace @draw2prompt/desktop run tauri -- dev",
-    "ci:check": "node scripts/ci/check-repo.mjs"
+    "ci:check": "node scripts/ci/check-repo.mjs",
+    "notices": "node scripts/licenses/third-party-notices.mjs",
+    "notices:check": "node scripts/licenses/third-party-notices.mjs --check"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",

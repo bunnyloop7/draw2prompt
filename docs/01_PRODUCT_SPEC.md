@@ -31,7 +31,7 @@ AI 영상·이미지 제작(구도 변경, 피사체 이동, 카메라 팬/틸�
   - 1차 GitHub v1.0 배포는 **Windows 미서명 빌드 / macOS Apple Silicon `ad-hoc 서명·미공증` 빌드 + 설치·Gatekeeper(macOS 15+ "그래도 열기")·화면녹화 권한 안내 문서** 기준으로 분리 관리한다.
   - 반응이 검증된 이후 Apple Developer ID 서명·공증 및 Windows 코드 서명 정식 릴리스를 별도 단계로 진행한다.
   - 5종 구독 CLI 중 외부 제공사 약관·기술 제약으로 검증에 실패한 개별 CLI는 `Unsupported` 처리하되, Mode 0 출력·호스트 안내가 완성되면 전체 v1.0 공개를 차단하지 않는다.
-- **라이선스 및 출처 표기**: **Apache-2.0 단독 + `NOTICE` 파일**을 적용한다. Apache-2.0 §4(d) 재배포 조건에 따라 해당되는 원저작자 및 GitHub 출처 고지(`https://github.com/bunnyloop7`, `https://github.com/bunnyloop7/draw2prompt`)를 유지한다. 앱을 이용해 생성한 사용자 결과물에는 출처 표시를 요구하지 않는다.
+- **라이선스 및 출처 표기**: **Apache-2.0 단독 + `NOTICE` 파일**을 적용한다. Apache-2.0 §4(d) 재배포 조건에 따라 해당되는 원저작자 및 GitHub 출처 고지(`https://github.com/bunnyloop7`, `https://github.com/bunnyloop7/draw2prompt`)를 유지한다. 앱을 이용해 생성한 사용자 결과물에는 출처 표시를 요구하지 않는다. 배포물에 포함된 서드파티 구성 요소의 라이선스 고지는 `THIRD_PARTY_NOTICES.txt`로 설치 파일과 GitHub Release에 함께 제공한다.
 - **상주 앱 수명주기**: 시스템 트레이 상주, 단일 인스턴스 보장, 로그인 시 자동 실행(선택, 기본 OFF), 기본 전역 단축키(`Windows: Ctrl+Shift+Alt+D` / `macOS: Cmd+Shift+Opt+D`, 설정 변경 가능), 수동 업데이트 확인 경로를 포함한다.
 - **향후 확장**: 모바일(iOS·Android) 확장을 염두에 두고 TS 순수 코어(`packages/core`)와 OS 전용 Rust 계층을 분리한다.
 - **프레임워크**: **Tauri v2** (React/TS 설정·에디터 UI + 순수 TS 캔버스 엔진 + Rust 플랫폼·백엔드).
