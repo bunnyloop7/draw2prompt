@@ -2,6 +2,8 @@
 
 [English](#english) · [中文](#中文) · [日本語](#日本語) · [한국어](#한국어)
 
+You can support draw2prompt's development on [Buy Me a Coffee](https://buymeacoffee.com/bunnyloop).
+
 > Circle the target, draw an arrow, copy a structured prompt + annotated PNG for your coding agent — offline by default.
 
 ![Draw two motion arrows on a paused frame, copy the prompt, and watch the coding agent edit the scene](docs/assets/fox-workflow.gif)
