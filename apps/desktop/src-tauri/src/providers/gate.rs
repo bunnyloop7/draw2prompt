@@ -99,9 +99,6 @@ pub fn evaluate_gate(
     let consent = consent_valid(state, target, model_id);
     let fp_valid = !current_fingerprint.is_empty() && state.verification_fingerprint == current_fingerprint;
     let verified = state.connection_status == ConnectionStatus::Verified && fp_valid;
-    // Mode 2 runs only official, locally logged-in CLIs whose installation (path + version) is
-    // re-checked before every run, so the free diagnosis plus consent is enough for default Enter.
-    // Mode 1 keeps requiring a verified live doctor.
     let preflight_rule = backend == "mode2";
     match state.adapter_support {
         AdapterSupportTier::Supported => {}
@@ -196,7 +193,6 @@ mod tests {
         let g = evaluate_gate("mode1", None, &st, &current, "https://api.example.com/v1", "vision-1");
         assert!(g.eligible_default_enter && g.can_run_manually, "{:?}", g.reasons);
 
-        // Model / auth / support tier changes all invalidate the verification.
         for changed in [
             fp("vision-2", "keyring", AdapterSupportTier::Supported),
             fp("vision-1", "none_local", AdapterSupportTier::Supported),
@@ -208,14 +204,12 @@ mod tests {
             assert!(!g.can_run_manually);
         }
 
-        // Consent is bound to target + model + policy revision.
         let g = evaluate_gate("mode1", None, &st, &current, "https://other.example.com/v1", "vision-1");
         assert!(!g.consent_valid && !g.eligible_default_enter && !g.can_run_manually);
         let mut old_policy = st.clone();
         old_policy.user_consent.policy_revision = "v0.9".into();
         assert!(!evaluate_gate("mode1", None, &old_policy, &current, "https://api.example.com/v1", "vision-1").consent_valid);
 
-        // Mode 1 experimental: manual only. Unsupported: nothing.
         let mut exp = st.clone();
         exp.adapter_support = AdapterSupportTier::Experimental;
         let g = evaluate_gate("mode1", None, &exp, &current, "https://api.example.com/v1", "vision-1");
@@ -224,7 +218,6 @@ mod tests {
         let g = evaluate_gate("mode2", Some(AgentHostId::Codex), &exp, &current, "https://api.example.com/v1", "vision-1");
         assert!(!g.eligible_default_enter && !g.can_run_manually);
 
-        // Mode 1 never accepts the free pre-flight alone for default Enter.
         let mut pre = st.clone();
         pre.connection_status = ConnectionStatus::BinaryFound;
         pre.verification_fingerprint.clear();
@@ -245,7 +238,6 @@ mod tests {
             let g = evaluate_gate("mode2", Some(host), &st, fp_now, target, "");
             assert!(g.can_run_manually && g.eligible_default_enter, "{host:?}: {:?}", g.reasons);
         }
-        // Each tier still blocks on its own.
         let mut no_consent = st.clone();
         no_consent.user_consent.accepted = false;
         let mut undiagnosed = st.clone();
@@ -261,7 +253,6 @@ mod tests {
             let g = evaluate_gate("mode2", Some(AgentHostId::Codex), &blocked, fp_now, target, "");
             assert!(!g.eligible_default_enter && !g.can_run_manually, "{blocked:?}");
         }
-        // Consent is bound to the binary and the model.
         assert!(!evaluate_gate("mode2", Some(AgentHostId::Codex), &st, fp_now, "C:/other/codex.exe", "").eligible_default_enter);
         assert!(!evaluate_gate("mode2", Some(AgentHostId::Codex), &st, fp_now, target, "gpt-6-luna").eligible_default_enter);
     }

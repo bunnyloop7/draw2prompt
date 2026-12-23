@@ -19,26 +19,15 @@ export interface Mode0FormatOptions {
   profile: OutputProfileId;
   host?: AgentHostId;
   language?: OutputLanguage;
-  /** Default false so first-time users without installed skills get self-contained text. */
   skillInstalled?: boolean;
-  /** Local annotated PNG path included only for local_cli_agent profile when available. */
   imagePath?: string | null;
-  /** Convert Windows path C:\... to /mnt/c/... when pasting into WSL terminals. */
   wslPath?: boolean;
-  /** Host-agent execution policy line. Default: confirm_first. */
   executionPolicy?: ExecutionPolicy;
-  /**
-   * clipboard (default): final local clipboard text.
-   * external: text sent to Mode 1/2 providers; never contains local paths, the temp PNG
-   * placeholder or host skill prefixes.
-   */
   purpose?: "clipboard" | "external";
 }
 
-/** Placeholder the desktop backend replaces with the saved temp PNG path in the final clipboard text only. */
 export const TEMP_PNG_PATH_PLACEHOLDER = "__TEMP_PNG_PATH__";
 
-/** Localized `[Reference Image]` line prefixes (mirrored by the Rust external-text sanitizer). */
 export const REFERENCE_IMAGE_PREFIXES: readonly string[] = [
   "[Reference Image]",
   "[参考图像]",
@@ -513,7 +502,6 @@ export function formatMode0Output(
   lines.push("drawprompt-format: 1");
   lines.push(tpl.langLine);
 
-  // Local file paths (and the temp PNG placeholder) never leave the machine.
   if (!forExternal && options.profile === "local_cli_agent" && options.imagePath) {
     const displayPath = options.wslPath
       ? toWslPath(options.imagePath)
@@ -525,7 +513,6 @@ export function formatMode0Output(
     options.profile === "video_image_tool" ? tpl.taskVideoImage : tpl.taskDefault
   );
 
-  // External requests already include this boundary in the provider prompt.
   if (!forExternal) lines.push(tpl.imageTrust);
   lines.push(tpl.observedHeader);
   if (doc.shapes.length === 0) {

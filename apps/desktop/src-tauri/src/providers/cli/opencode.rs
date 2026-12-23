@@ -86,8 +86,6 @@ fn environment(root: &Path) -> Vec<(String, String)> {
     env
 }
 
-// Reject extra sources, including inherited project and machine-wide overrides.
-// Never include diagnostic output (possibly containing secrets) in the error.
 fn verify_sources(root: &Path, bytes: &[u8]) -> Result<(), AppError> {
     let invalid = || unsupported("OpenCode did not confirm the isolated configuration");
     let sources: Vec<Value> = serde_json::from_slice(bytes).map_err(|_| invalid())?;

@@ -133,7 +133,6 @@ pub fn mode2_fingerprint(host: AgentHostId, st: &ProviderVerificationState, mode
 
 fn cli_state(settings: &SettingsV1, host: AgentHostId) -> ProviderVerificationState {
     let mut st = settings.mode2.cli_states.get(&host_key(host)).cloned().unwrap_or_default();
-    // The static adapter table is authoritative for the support tier.
     st.adapter_support = cli::adapter_spec(host).map(|s| s.support).unwrap_or(AdapterSupportTier::Unsupported);
     st
 }
@@ -204,7 +203,6 @@ pub fn save_settings(
     }
     let current = inner.settings.clone();
     let mut merged = next;
-    // Rust-owned fields are never taken from the WebView.
     merged.mode1.verification = current.mode1.verification.clone();
     merged.mode2.cli_states = current.mode2.cli_states.clone();
     merged.global_shortcut = current.global_shortcut.clone();
@@ -318,8 +316,6 @@ pub fn update_mode2_config(
     Ok(inner.settings.clone())
 }
 
-// A first-time user may need a key to list models before choosing a model ID.
-// Only Rust-owned presets can be addressed before saving the configuration.
 fn mode1_key_account(current: &Mode1Config, preset_id: Option<&str>) -> Result<String, AppError> {
     let Some(id) = preset_id else { return Ok(mode1::key_account(current)) };
     let cfg = mode1::preset_config(id)
@@ -971,7 +967,6 @@ mod tests {
         assert_eq!(accounts.len(), 6);
         assert!(mode1_key_account(&s.mode1, Some("https://fixture.invalid")).is_err());
 
-        // Changing the active Mode 1 target's key updates digest & generation and invalidates fp.
         let active_account = mode1_key_account(&s.mode1, None).unwrap();
         let fp0 = mode1_fingerprint(&s.mode1);
         invalidate_mode1_auth(&mut s, &active_account, Some("key-alpha"));
@@ -1051,7 +1046,6 @@ mod tests {
             let g = mode2_gate(&s, host);
             assert!(!g.eligible_default_enter && !g.can_run_manually, "{host:?} needs diagnosis + consent first");
             let target = ProviderTarget { backend: crate::state::AnalysisBackend::Mode2, host: Some(host) };
-            // No Unsupported refusal for the 4 built-in adapters: only "diagnose first".
             assert_eq!(current_target(&s, &target).unwrap_err().code, ErrorCode::ApprovalRequired, "{host:?}");
         }
         assert!(!mode1_gate(&s).eligible_default_enter);
@@ -1063,11 +1057,9 @@ mod tests {
             let g = mode2_gate(&s, host);
             assert!(g.can_run_manually && g.eligible_default_enter, "{host:?}: {:?}", g.reasons);
             assert_eq!(g.adapter_support, AdapterSupportTier::Experimental);
-            // Other CLIs stay closed.
             for other in ALL_CLI_HOSTS.iter().filter(|h| **h != host) {
                 assert!(!mode2_gate(&s, *other).can_run_manually);
             }
-            // A model change needs fresh consent.
             s.mode2.model_id = "some-model".into();
             assert!(!mode2_gate(&s, host).eligible_default_enter);
         }
@@ -1115,7 +1107,6 @@ mod tests {
         let fp_login = verify(&mut s);
         assert!(mode2_gate(&s, host).can_run_manually);
 
-        // Saving a key: new credential source, generation and digest.
         invalidate_mode2_auth(&mut s, host, Some("key-1"));
         let st = cli_state(&s, host);
         assert!(st.api_key_stored && st.api_key_generation == 1 && !st.api_key_digest.is_empty());
@@ -1123,7 +1114,6 @@ mod tests {
         assert_eq!(st.connection_status, ConnectionStatus::Unchecked);
         assert!(!mode2_gate(&s, host).can_run_manually);
 
-        // Replacing the key with another one changes both generation and digest.
         diagnosed_and_consented_keep_key(&mut s, host);
         let fp_key1 = verify(&mut s);
         invalidate_mode2_auth(&mut s, host, Some("key-2"));
@@ -1131,7 +1121,6 @@ mod tests {
         assert_eq!(st.api_key_generation, 2);
         assert_ne!(mode2_fingerprint(host, &st, &s.mode2.model_id), fp_key1);
 
-        // A stale verified record whose fingerprint predates the key change fails the gate.
         let entry = s.mode2.cli_states.get_mut(&host_key(host)).unwrap();
         entry.connection_status = ConnectionStatus::Verified;
         entry.verification_fingerprint = fp_key1;
@@ -1161,7 +1150,6 @@ mod tests {
         assert_eq!(st.connection_status, ConnectionStatus::Unchecked);
         assert!(st.verification_fingerprint.is_empty() && !st.user_consent.accepted);
         assert!(!sync_key_state(&mut st, Some("key-a")));
-        // Replacing the key value externally while staying stored still triggers invalidation.
         assert!(sync_key_state(&mut st, Some("key-b")));
         assert_eq!(st.api_key_generation, 2);
         assert!(sync_key_state(&mut st, None));
@@ -1172,15 +1160,12 @@ mod tests {
     #[test]
     fn mode2_model_is_dropped_on_a_cli_switch_and_checked_per_cli() {
         use AgentHostId::*;
-        // Switching CLI without picking a new model clears the old CLI's model.
         assert_eq!(mode2_model_for(Codex, "gpt-5.5", Opencode, "gpt-5.5").unwrap(), "");
         assert_eq!(mode2_model_for(Codex, " gpt-5.5 ", Antigravity, "gpt-5.5").unwrap(), "");
-        // A model chosen together with the switch is kept and checked for the new CLI.
         assert_eq!(mode2_model_for(Codex, "gpt-5.5", Opencode, "anthropic/claude-sonnet-5-5").unwrap(), "anthropic/claude-sonnet-5-5");
         assert_eq!(mode2_model_for(Codex, "gpt-5.5", Opencode, "claude-sonnet").unwrap_err().code, ErrorCode::CliUnsupported);
         assert_eq!(mode2_model_for(Opencode, "", Opencode, "/model").unwrap_err().code, ErrorCode::CliUnsupported);
         assert_eq!(mode2_model_for(Opencode, "", Opencode, "provider/").unwrap_err().code, ErrorCode::CliUnsupported);
-        // Same CLI: the model is trimmed and validated; empty means the CLI's default.
         assert_eq!(mode2_model_for(Antigravity, "", Antigravity, "  gemini-4-hydrogen-low  ").unwrap(), "gemini-4-hydrogen-low");
         assert_eq!(mode2_model_for(Opencode, "a/b", Opencode, "").unwrap(), "");
         assert!(mode2_model_for(Codex, "", Codex, "--dangerous").is_err());

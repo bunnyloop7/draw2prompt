@@ -228,7 +228,6 @@ pub fn parse_opencode_cli_models(text: &str, tier: &str) -> Vec<ModelListEntry> 
         if let Some(buf) = json.as_mut() {
             buf.push_str(line);
             buf.push('\n');
-            // Pretty-printed objects close with an unindented `}`.
             if line.trim_end() == "}" {
                 let meta = serde_json::from_str::<Value>(buf).unwrap_or(Value::Null);
                 if let Some(h) = header.take() {
@@ -368,7 +367,6 @@ mod tests {
         assert_eq!(zen[0].tier.as_deref(), Some("zen_free"));
 
         assert_eq!(opencode_model_route(&v, "claude-haiku-5-5"), Ok(OpencodeWire::Messages));
-        // Both offered: chat completions wins.
         assert_eq!(opencode_model_route(&v, "minimax-m4"), Ok(OpencodeWire::ChatCompletions));
         assert!(opencode_model_route(&v, "gpt-6-luna").unwrap_err().contains("responses"));
         assert!(opencode_model_route(&v, "big-pickle").unwrap_err().contains("image"));
@@ -379,13 +377,10 @@ mod tests {
     fn opencode_image_support_is_a_warning_when_unconfirmed_and_an_error_when_ruled_out() {
         let mut v = opencode_catalog();
         assert_eq!(opencode_image_note(Ok(&v), "claude-haiku-5-5"), Ok(None));
-        // Catalog unavailable: warn, never block (the run falls back to chat completions).
         let w = opencode_image_note(Err("OpenCode models request timed out"), "minimax-m4").unwrap().unwrap();
         assert!(w.contains("unavailable") && w.contains("unconfirmed") && w.contains("minimax-m4") && w.contains("timed out"));
-        // Listed without input modalities: warn.
         v["data"][2].as_object_mut().unwrap().remove("modalities");
         assert!(opencode_image_note(Ok(&v), "minimax-m4").unwrap().unwrap().contains("does not say"));
-        // Ruled out by the catalog: the same error the run would give.
         assert!(opencode_image_note(Ok(&v), "big-pickle").unwrap_err().contains("image"));
         assert!(opencode_image_note(Ok(&v), "nope").unwrap_err().contains("catalog"));
     }
@@ -397,7 +392,6 @@ mod tests {
         assert_eq!(m.len(), 2, "{m:?}");
         assert_eq!((m[0].id.as_str(), m[0].tier.as_deref(), m[0].supports_image), ("opencode-go/claude-haiku-5-5", Some("go"), Some(true)));
         assert_eq!((m[1].name.as_str(), m[1].tier.as_deref()), ("Beam Contributor", Some("go_free")));
-        // Plain (non-verbose) output still yields ids.
         let plain = parse_opencode_cli_models("opencode/big-pickle\nopencode/iceman-free\n", "zen");
         assert_eq!(plain.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["opencode/big-pickle", "opencode/iceman-free"]);
 

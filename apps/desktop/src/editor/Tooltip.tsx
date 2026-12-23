@@ -1,7 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
 
-// One fixed tooltip per window, including controls inside scrollable panels.
-// Native pointer events also reach disabled buttons in the two WebViews.
 export function Tooltip() {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -22,8 +20,6 @@ export function Tooltip() {
       box.hidden = true;
     }
 
-    // A long tip in a short window would be cut by max-height: widen it to the window first,
-    // then step the font down, so the whole text stays readable.
     function fit() {
       box.style.maxWidth = box.style.fontSize = "";
       const limit = innerHeight - 16;
@@ -79,7 +75,6 @@ export function Tooltip() {
     document.addEventListener("pointerout", leave, options);
     document.addEventListener("focusin", enter, options);
     document.addEventListener("focusout", leave, options);
-    // Focusing a control near an edge can schedule a scroll after focusin/pointerover.
     window.addEventListener("scroll", () => {
       if (anchor && !box.hidden) place(anchor);
     }, options);

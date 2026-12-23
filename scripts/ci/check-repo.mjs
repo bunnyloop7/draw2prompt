@@ -23,11 +23,9 @@ if (fs.existsSync(noticePath)) {
   const notice = fs.readFileSync(noticePath, "utf8");
   check(notice.includes("https://github.com/bunnyloop7"), "NOTICE must include https://github.com/bunnyloop7");
 }
-// Freshness of THIRD_PARTY_NOTICES.txt is checked separately by `npm run notices:check` (needs cargo).
 const THIRD_PARTY_NOTICES = "THIRD_PARTY_NOTICES.txt";
 check(fs.existsSync(path.join(ROOT, THIRD_PARTY_NOTICES)), `Missing ${THIRD_PARTY_NOTICES} (run npm run notices)`);
 
-// 2. Geometry JSON Schema & SKILL.md frontmatter checks
 const schemaPath = path.join(ROOT, "schemas/geometry.v1.schema.json");
 check(fs.existsSync(schemaPath), "Missing schemas/geometry.v1.schema.json");
 if (fs.existsSync(schemaPath)) {
@@ -48,7 +46,6 @@ if (fs.existsSync(skillPath)) {
   check(skillText.includes("format_version: 1"), "SKILL.md frontmatter missing format_version: 1");
 }
 
-// 3. Walk text files for secrets and leaked personal paths
 const IGNORE_DIRS = new Set(["node_modules", ".git", "dist", "coverage", "target"]);
 const TEXT_EXTS = new Set([".md", ".ts", ".tsx", ".js", ".mjs", ".json", ".rs", ".toml", ".html", ".css", ".yml", ".yaml"]);
 
@@ -87,7 +84,6 @@ function walk(dir) {
 
 walk(ROOT);
 
-// 4. Relative markdown link checks in README.md and docs/*.md
 const mdFiles = [
   path.join(ROOT, "README.md"),
   ...fs.readdirSync(path.join(ROOT, "docs")).filter((f) => f.endsWith(".md")).map((f) => path.join(ROOT, "docs", f))
@@ -109,7 +105,6 @@ for (const md of mdFiles) {
   }
 }
 
-// 5. Desktop bundle metadata & real icon asset checks (Windows + macOS 14.0+)
 const tauriConfPath = path.join(ROOT, "apps/desktop/src-tauri/tauri.conf.json");
 check(fs.existsSync(tauriConfPath), "Missing apps/desktop/src-tauri/tauri.conf.json");
 if (fs.existsSync(tauriConfPath)) {
@@ -160,7 +155,6 @@ if (fs.existsSync(tauriConfPath)) {
   }
 }
 
-// 6. Release workflow & README installer filename alignment
 const releaseWorkflowPath = path.join(ROOT, ".github/workflows/release.yml");
 check(fs.existsSync(releaseWorkflowPath), "Missing .github/workflows/release.yml");
 if (fs.existsSync(releaseWorkflowPath)) {

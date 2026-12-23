@@ -76,7 +76,6 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        // Must be first: a second launch only focuses the running instance.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             lifecycle::show_main(app);
         }))
@@ -115,7 +114,6 @@ pub fn run() {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let app = window.app_handle();
                 match window.label() {
-                    // The app stays resident in the tray when a tray icon exists; otherwise allow normal exit.
                     MAIN_LABEL => {
                         if app.state::<AppState>().tray_available.load(std::sync::atomic::Ordering::SeqCst) {
                             api.prevent_close();
@@ -152,7 +150,6 @@ pub fn run() {
                 started_hidden,
             };
 
-            // OS login-item state wins over the stored flag (user may change it in OS settings).
             match app.autolaunch().is_enabled() {
                 Ok(os_enabled) if os_enabled != settings.launch_on_startup => {
                     settings.launch_on_startup = os_enabled;

@@ -1,6 +1,5 @@
 import { getUiMessages, type OutputLanguage } from "@draw2prompt/core";
 
-// Keep the four translations adjacent so new controls cannot silently fall back to English.
 const labels = {
   external: ["External transfer", "外部传输", "外部送信", "외부 전송"],
   externalOff: ["OFF", "关闭", "オフ", "꺼짐"],

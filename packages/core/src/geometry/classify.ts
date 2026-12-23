@@ -38,11 +38,9 @@ function isRectLike(
   const [bx, by, bw, bh] = bbox;
   const bboxArea = bw * bh;
   if (bboxArea < 1e-3) return false;
-  // An ellipse fills pi/4 (~0.7854) of its bbox; rectangles fill significantly more.
   const fillRatio = area / bboxArea;
   if (fillRatio < 0.85 || fillRatio > 1.05) return false;
 
-  // Check distance of every point to the nearest edge of the bounding box
   const diag = Math.hypot(bw, bh);
   let meanEdgeDist = 0;
   for (const [x, y] of points) {
@@ -67,7 +65,7 @@ function isEllipseLike(
   const bboxArea = bw * bh;
   if (rx < 4 || ry < 4 || bboxArea < 1e-3) return false;
 
-  const expectedEllipseFill = Math.PI / 4; // ~0.7854
+  const expectedEllipseFill = Math.PI / 4;
   const fillRatio = area / bboxArea;
   if (Math.abs(fillRatio - expectedEllipseFill) > 0.14) return false;
 
@@ -109,11 +107,6 @@ function ellipseSamplePoints(
   return pts;
 }
 
-/**
- * Classifies a raw user stroke (physical pixels relative to crop_px) into
- * arrow, rect, ellipse, or lasso. Micro-strokes (< 8 logical px) are ignored.
- * Nearly-closed rotational curves default to arrow to prevent losing direction.
- */
 export function classifyStroke(
   rawPoints: readonly RawPoint[],
   scaleFactor: number | null = 1
@@ -138,7 +131,6 @@ export function classifyStroke(
   const bbox = computeBBoxPx(pts);
   const diagLogical = Math.hypot(bbox[2], bbox[3]) / scale;
 
-  // Straight line -> straight arrow
   const maxDev = maxDeviationFromLine(pts);
   if (gapLogical > 8 && maxDev / lengthPx < 0.04) {
     return {
@@ -148,7 +140,6 @@ export function classifyStroke(
     };
   }
 
-  // Closed shape test
   const closeThresholdLogical = Math.max(16, 0.12 * diagLogical);
   const absTurnDeg = Math.abs(computeSignedTurnDegrees(pts));
   const areaPx = polygonAreaPx(pts);
@@ -183,7 +174,6 @@ export function classifyStroke(
     };
   }
 
-  // Default open path (including nearly-closed curved rotation arrows) -> arrow
   return {
     ignored: false,
     kind: "arrow",

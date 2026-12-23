@@ -36,8 +36,6 @@ import type { UpdateCheckResult } from "./types/generated/UpdateCheckResult";
 import type { UserConsentRecord } from "./types/generated/UserConsentRecord";
 import type { WindowRect } from "./types/generated/WindowRect";
 
-// All DTOs come from the Rust definitions via ts-rs (src/types/generated). The `*Dto` names are
-// kept as aliases so existing UI code keeps compiling.
 export type WindowRectDto = WindowRect;
 export type CaptureFrameMetaDto = CaptureFrameMeta;
 export type SettingsV1Dto = SettingsV1;
@@ -76,7 +74,6 @@ export type {
   UserConsentRecord
 };
 
-/** Backend → WebView events (see src-tauri/src/lifecycle.rs). */
 export const TAURI_EVENTS = {
   triggerCapture: "draw2prompt://trigger-capture",
   captureError: "draw2prompt://capture-error",
@@ -91,7 +88,6 @@ export const TAURI_EVENTS = {
 
 const textEncoder = new TextEncoder();
 
-/** Packs `[u32_le meta_len][UTF-8 JSON meta][raw binary bytes]` for Tauri v2 raw-body IPC. */
 function packBinaryEnvelope(meta: unknown, bytes: Uint8Array): Uint8Array {
   const header = textEncoder.encode(JSON.stringify(meta));
   const out = new Uint8Array(4 + header.byteLength + bytes.byteLength);
@@ -106,12 +102,10 @@ interface ExternalPayloadInput {
   externalText?: string;
   geometryJson: string;
   pngBytes: Uint8Array;
-  /** Target the preview is for: Mode 1 adds the OpenCode catalog's image-support check. */
   backend?: AnalysisBackend;
 }
 
 export const tauriApi = {
-  // Session / capture
   getSessionState: () => invoke<SessionStateSnapshot>("get_session_state"),
   startMonitorCapture: () => invoke<CaptureFrameMetaDto>("start_monitor_capture"),
   getFrameRgbaBinary: (frameToken: string) =>
@@ -142,14 +136,12 @@ export const tauriApi = {
     ),
   getLastResultSummary: () => invoke<LastResultSummaryDto | null>("get_last_result_summary"),
   recopyLastResult: (asImage: boolean) => invoke<void>("recopy_last_result", { asImage }),
-  /** Esc: keeps the frame + serialized editor state for 5 minutes (re-open). */
   cancelSession: (editorStateJson?: string) =>
     invoke<void>("cancel_current_session", { editorStateJson }),
   reopenRecentSession: () => invoke<RecentSessionPayload>("reopen_recent_session"),
   getRecentSessionSummary: () =>
     invoke<RecentSessionSummary | null>("get_recent_session_summary"),
 
-  // Overlay lifecycle (overlay window only, except status / handoff take)
   overlayAttach: () => invoke<OverlayStatus>("overlay_attach"),
   overlaySetCaptureMode: (mode: SettingsV1["last_capture_mode"]) =>
     invoke<void>("overlay_set_capture_mode", { mode }),
@@ -161,7 +153,6 @@ export const tauriApi = {
     invoke<void>("overlay_open_editor", { editorStateJson }),
   takeEditorHandoff: () => invoke<EditorHandoffPayload | null>("take_editor_handoff"),
 
-  // Settings (main window only for writes)
   getSettings: () => invoke<SettingsV1Dto>("get_settings"),
   saveSettings: (next: SettingsV1Dto) => invoke<SettingsV1Dto>("save_settings", { next }),
   updateGlobalShortcut: (newShortcut: string) =>
@@ -171,29 +162,24 @@ export const tauriApi = {
   getStartupReport: () => invoke<StartupReport>("get_startup_report"),
   checkForUpdates: () => invoke<UpdateCheckResult>("check_for_updates"),
 
-  // Mode 1 / Mode 2 configuration, diagnosis, doctor, consent, gate
   saveMode1ApiKey: (apiKey: string, presetId?: string) => invoke<void>("save_mode1_api_key", { apiKey, presetId }),
   clearMode1ApiKey: (presetId?: string) => invoke<void>("clear_mode1_api_key", { presetId }),
   hasMode1ApiKey: (presetId?: string) => invoke<boolean>("has_mode1_api_key", { presetId }),
   getMode1ProviderPresets: () => invoke<Mode1ProviderPreset[]>("get_mode1_provider_presets"),
-  /** Free model list (no generation call). Omit `config` to use the saved Mode 1 settings. */
   listMode1Models: (config?: Mode1ConfigInput) =>
     invoke<ModelListResult>("list_mode1_models", { config }),
   updateMode1Config: (config: Mode1ConfigInput) =>
     invoke<SettingsV1Dto>("update_mode1_config", { config }),
   updateMode2Config: (config: Mode2ConfigInput) =>
     invoke<SettingsV1Dto>("update_mode2_config", { config }),
-  /** Mode 2 CLI key (OS keychain): injected only into that CLI's own key variables. */
   saveMode2ApiKey: (host: AgentHostId, apiKey: string) =>
     invoke<void>("save_mode2_api_key", { host, apiKey }),
   clearMode2ApiKey: (host: AgentHostId) => invoke<void>("clear_mode2_api_key", { host }),
   hasMode2ApiKey: (host: AgentHostId) => invoke<boolean>("has_mode2_api_key", { host }),
-  /** Free model list from the CLI (or its official API when a key is saved), with fallbacks. */
   listMode2Models: (host: AgentHostId) => invoke<ModelListResult>("list_mode2_models", { host }),
   diagnoseMode1Fast: () => invoke<FastDiagnoseReportDto>("diagnose_mode1_fast"),
   diagnoseCliFast: (host: AgentHostId) =>
     invoke<FastDiagnoseReportDto>("diagnose_cli_fast", { host }),
-  /** Live doctor makes one real model call (may consume quota): approval first, 2 min, single use. */
   requestDoctorApproval: (target: ProviderTarget) =>
     invoke<DoctorApprovalTicket>("request_doctor_approval", { target }),
   runDoctorLive: (target: ProviderTarget, nonce: string) =>
@@ -202,7 +188,6 @@ export const tauriApi = {
     invoke<BackendGateStatus>("record_provider_consent", { target, accepted }),
   getBackendGateStatus: () => invoke<BackendGateStatus[]>("get_backend_gate_status"),
 
-  // Background analysis
   startBackgroundAnalysis: (request: AnalysisRequest, pngBytes: Uint8Array, defaultEnter = false) =>
     invoke<AnalysisOutcome>(
       "start_background_analysis",

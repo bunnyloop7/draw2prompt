@@ -115,7 +115,6 @@ export function computeSignedTurnDegrees(points: readonly PointPx[]): number {
 export function computeRotationDir(points: readonly PointPx[]): RotationDir {
   const signedTurn = computeSignedTurnDegrees(points);
   if (Math.abs(signedTurn) < 150) return null;
-  // Screen Y-down coordinates: positive cross product = clockwise visually
   return signedTurn > 0 ? "cw" : "ccw";
 }
 

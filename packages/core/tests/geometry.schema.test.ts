@@ -24,8 +24,6 @@ const validateSchema = ajv.compile(schema);
 describe("geometry.v1.schema.json and canonical math", () => {
   it("validates the canonical example from docs/02 with exact physical-px math", () => {
     const crop: [number, number, number, number] = [0, 0, 1920, 1080];
-    // 12.5% of 1920 = 240px, 40.1% of 1080 = 433.08px
-    // 40.2% of 1920 = 771.84px, 42.0% of 1080 = 453.6px
     const startPx: [number, number] = [240, 433.08];
     const endPx: [number, number] = [771.84, 453.6];
 
@@ -165,7 +163,7 @@ describe("geometry.v1.schema.json and canonical math", () => {
       schema.properties.global_memo.maxLength,
       schema.$defs.shape.properties.memo.maxLength
     ]);
-    const emoji = "\u{1F98A}"; // one code point, two UTF-16 units
+    const emoji = "\u{1F98A}";
     const long = "  " + emoji.repeat(GLOBAL_MEMO_MAX_LENGTH + 5) + "  ";
     const clamped = exportMemo(long, GLOBAL_MEMO_MAX_LENGTH)!;
     expect(Array.from(clamped)).toHaveLength(GLOBAL_MEMO_MAX_LENGTH);

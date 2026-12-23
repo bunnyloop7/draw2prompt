@@ -45,12 +45,9 @@ describe("post-drag local Sobel edge snap", () => {
       strengthPct: 50
     });
 
-    // Normal points move closer to x=40 (between 35 and 40)
     expect(snapped[0]![0]).toBeGreaterThan(37);
     expect(snapped[0]![0]).toBeLessThanOrEqual(40);
-    // Alt-held point stays untouched
     expect(snapped[1]).toEqual([35, 35]);
-    // Second normal point also pulls toward edge
     expect(snapped[2]![0]).toBeGreaterThan(37);
   });
 
@@ -136,7 +133,6 @@ describe("canonical renderer redaction baking and memo labels", () => {
       renderMemoLabels: true
     });
 
-    // Redaction fillRect must happen before any shape stroke
     const firstFillRect = ops.indexOf("fillRect");
     const firstStroke = ops.indexOf("stroke");
     expect(firstFillRect).toBeGreaterThanOrEqual(0);
@@ -144,7 +140,6 @@ describe("canonical renderer redaction baking and memo labels", () => {
     expect(ops).toContain("text:1");
     expect(ops).toContain("text:오른쪽 이동");
 
-    // Mask the complete memo before clipping it to the short canvas label.
     const secret = "sk-proj-" + "z".repeat(32);
     for (const memo of ["Keep " + "x".repeat(25) + " " + secret, "key=AIza" + "z".repeat(35),
       "Bearer " + "z".repeat(32), "file: " + "D:\\private\\zebra.png", "/home/zebra/image.png"]) {
@@ -210,14 +205,12 @@ describe("canonical renderer redaction baking and memo labels", () => {
       snapApplied: false
     });
 
-    // Two arrows anchored at the exact same spot near the bottom-right edge
     const shapes = [
       makeArrow(1, 310, 178, "First note"),
       makeArrow(2, 310, 178, "Second note")
     ];
     renderAnnotations(mockCtx, 320, 180, shapes, [], { renderMemoLabels: true });
 
-    // All shape strokes finish before the first badge is drawn
     const firstBadge = ops.indexOf("badge");
     const lastShapeStroke = ops.slice(0, firstBadge).lastIndexOf("stroke");
     expect(firstBadge).toBeGreaterThan(0);
@@ -225,7 +218,6 @@ describe("canonical renderer redaction baking and memo labels", () => {
     expect(arcs).toHaveLength(2);
     expect(pills).toHaveLength(2);
 
-    // Every badge and memo pill stays strictly within the 320x180 canvas bounds
     for (const [cx, cy, r] of arcs) {
       expect(cx - r).toBeGreaterThanOrEqual(0);
       expect(cx + r).toBeLessThanOrEqual(320);
@@ -239,7 +231,6 @@ describe("canonical renderer redaction baking and memo labels", () => {
       expect(by + bh).toBeLessThanOrEqual(180);
     }
 
-    // No pair of placed badge/memo boxes overlaps
     const rects: Array<[number, number, number, number]> = [
       ...arcs.map(([cx, cy, r]) => [cx - r, cy - r, r * 2, r * 2] as [number, number, number, number]),
       ...pills
@@ -275,14 +266,12 @@ describe("canonical renderer redaction baking and memo labels", () => {
       textBaseline: "alphabetic"
     } as unknown as CanvasRenderingContext2D;
 
-    // Normal region: badge sits above the top-left of the selection
     renderSelectionReadout(mockCtx, [100, 80, 400, 260], 640, 360);
     expect(texts).toEqual(["400 × 260 px"]);
     expect(rects[0]![0]).toBe(100);
     expect(rects[0]![1]).toBeLessThan(80);
     expect(rects[0]![1]).toBeGreaterThanOrEqual(6);
 
-    // Top-right corner region: flips inside top and clamps within right edge
     rects.length = 0;
     texts.length = 0;
     renderSelectionReadout(mockCtx, [600, 2, 40, 120], 640, 360);
@@ -290,7 +279,6 @@ describe("canonical renderer redaction baking and memo labels", () => {
     expect(rects[0]![0] + rects[0]![2]).toBeLessThanOrEqual(640 - 6);
     expect(rects[0]![1]).toBeGreaterThanOrEqual(6);
 
-    // Tiny (< 2px) region renders nothing
     rects.length = 0;
     texts.length = 0;
     renderSelectionReadout(mockCtx, [10, 10, 1, 50], 640, 360);

@@ -123,7 +123,6 @@ pub fn gemini_generate_url(url: &Url, model_id: &str) -> Url {
 }
 
 fn opencode_prefix(kind: Mode1ProviderKind) -> Option<(&'static str, &'static str, &'static str)> {
-    // (own prefix, tier label, the other OpenCode provider's prefix)
     match kind {
         Mode1ProviderKind::Opencode => Some(("opencode", "zen", "opencode-go")),
         Mode1ProviderKind::OpencodeGo => Some(("opencode-go", "go", "opencode")),
@@ -162,7 +161,6 @@ pub fn validate_mode1_target(cfg: &Mode1Config) -> Result<Url, AppError> {
     Ok(url)
 }
 
-// Do not forward a previously saved remote key to another provider or a local server.
 pub fn key_account(cfg: &Mode1Config) -> String {
     format!("mode1:{:?}:{}", cfg.provider_kind, cfg.endpoint_url.trim())
 }
@@ -204,7 +202,6 @@ pub fn auth_kind(cfg: &Mode1Config) -> &'static str {
 }
 
 pub fn adapter_support(_kind: Mode1ProviderKind) -> AdapterSupportTier {
-    // Official, documented HTTP APIs with direct image input and no tools.
     AdapterSupportTier::Supported
 }
 
@@ -434,9 +431,6 @@ async fn call_model(cfg: &Mode1Config, key: &str, png: &[u8], prompt: &str) -> R
             post_anthropic_messages(&client, url, &cfg.model_id, &key, &b64, prompt, "Anthropic").await
         }
         Mode1ProviderKind::Opencode | Mode1ProviderKind::OpencodeGo => {
-            // The provider's free catalog says which wire format serves the model (chat completions
-            // by default, Anthropic messages for e.g. Claude/Qwen/MiniMax-M3 on OpenCode Go) and
-            // whether it accepts images; text-only or unsupported-API models fail before any upload.
             let bare = opencode_bare_model(cfg.provider_kind, &cfg.model_id)?;
             let base = api_base(&url);
             let wire = match send_json("OpenCode models", client.get(sibling(&base, "models"))).await {
@@ -680,7 +674,6 @@ mod tests {
         assert!(opencode_bare_model(OpencodeGo, "opencode/big-pickle").is_err());
         assert!(opencode_bare_model(Opencode, "anthropic/claude-x").is_err());
         assert!(opencode_bare_model(Opencode, "opencode/").is_err());
-        // Other providers are untouched.
         assert_eq!(opencode_bare_model(Mode1ProviderKind::OpenaiCompatible, "org/model").unwrap(), "org/model");
 
         let mut cfg = Mode1Config {
@@ -719,7 +712,6 @@ mod tests {
         assert!(validate_mode1_endpoint(&cfg("https://api.example.com/v1?key=private", false)).is_err());
         assert_ne!(key_account(&cfg("https://api.example.com/v1", false)), key_account(&cfg("http://localhost:8080", true)));
         assert!(validate_mode1_endpoint(&cfg("file:///etc/passwd", false)).is_err());
-        // Local flag must match the host.
         assert!(validate_mode1_endpoint(&cfg("https://api.example.com/v1", true)).is_err());
         assert!(validate_mode1_endpoint(&cfg("http://127.0.0.1:11434/v1", false)).is_err());
         assert_eq!(auth_kind(&cfg("http://127.0.0.1:1/v1", true)), "local_optional_key");
@@ -727,7 +719,6 @@ mod tests {
 
     #[test]
     fn cancel_flag_aborts_an_in_flight_request() {
-        // A loopback listener that accepts but never answers: the request hangs until cancelled.
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let hold = std::thread::spawn(move || {
@@ -757,7 +748,6 @@ mod tests {
         assert!(start.elapsed() < Duration::from_secs(3));
         let _ = hold.join();
 
-        // Already-cancelled runs never touch the keychain or the network.
         let pre = Arc::new(AtomicBool::new(true));
         let err = tauri::async_runtime::block_on(run_mode1(&config, &[], "x", pre)).unwrap_err();
         assert_eq!(err.code, ErrorCode::ProviderCancelled);

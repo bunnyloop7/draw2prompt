@@ -212,8 +212,6 @@ fn authorize(settings: &SettingsV1, host: Option<AgentHostId>, default_enter: bo
     Ok(())
 }
 
-// A completed analysis always waits for a deliberate copy. Unknown sequence numbers
-// also require the conflict warning, since a newer clipboard cannot be ruled out.
 fn review_status(before: Option<u64>, after: Option<u64>) -> (SessionStatus, AnalysisStage) {
     if before.is_some() && before == after {
         (SessionStatus::Ready, AnalysisStage::Ready)
@@ -223,7 +221,6 @@ fn review_status(before: Option<u64>, after: Option<u64>) -> (SessionStatus, Ana
 }
 
 pub async fn run_analysis(app: &AppHandle, state: &AppState, req: AnalysisRequest, png_bytes: Vec<u8>, default_enter: bool) -> Result<AnalysisOutcome, AppError> {
-    // 1) Gate + payload preparation (fail before any network / process work).
     let host = match req.backend {
         AnalysisBackend::Mode1 => None,
         AnalysisBackend::Mode2 => Some(req.host.unwrap_or(state.lock()?.settings.mode2.active_cli)),
@@ -243,16 +240,12 @@ pub async fn run_analysis(app: &AppHandle, state: &AppState, req: AnalysisReques
     let external_png = external::prepare_external_png(&png_bytes, &req.geometry_json)?;
     let local_png = providers::reencode_clean_sdr_png(&png_bytes)?;
 
-    // 2) Register the job for this generation.
     let prepared = {
         let mut inner = state.lock()?;
         authorize(&inner.settings, host, default_enter)?;
         inner.require_active_frame(&req.capture_id)?;
-        // Retrying the same image gets a distinct job generation. A late response
-        // from a cancelled request must never finish a subsequent request.
         inner.generation += 1;
         if inner.transition(SessionStatus::AnalyzingBg).is_err() {
-            // Re-running analysis on a finished session of the same frame.
             inner.transition(SessionStatus::Annotating)?;
             inner.transition(SessionStatus::AnalyzingBg)?;
         }
@@ -294,7 +287,6 @@ pub async fn run_analysis(app: &AppHandle, state: &AppState, req: AnalysisReques
     crate::lifecycle::hide_overlay(app, state);
     set_stage(app, prepared.generation, AnalysisStage::Running, None);
 
-    // 3) 1 s elapsed-time ticker while running.
     {
         let app2 = app.clone();
         let generation = prepared.generation;
@@ -314,7 +306,6 @@ pub async fn run_analysis(app: &AppHandle, state: &AppState, req: AnalysisReques
         });
     }
 
-    // 4) Model call.
     let result: Result<String, AppError> = match req.backend {
         AnalysisBackend::Mode1 => mode1::run_mode1(&prepared.mode1_cfg, &external_png, &prompt, prepared.cancel.clone()).await,
         AnalysisBackend::Mode2 => {
@@ -351,7 +342,6 @@ pub async fn run_analysis(app: &AppHandle, state: &AppState, req: AnalysisReques
         return Ok(discarded(None));
     }
 
-    // 5) Keep file errors on the same terminal path as provider errors.
     let result = result.and_then(|text| {
         set_stage(app, prepared.generation, AnalysisStage::Finalizing, None);
         let path = if prepared.profile == OutputProfileId::LocalCliAgent {
@@ -392,7 +382,6 @@ pub async fn run_analysis(app: &AppHandle, state: &AppState, req: AnalysisReques
             });
         }
     };
-    // 6) Local-only finalization: temp PNG + path substitution happen after the external call.
     let combined = external::combine_analysis_output(prepared.profile, prepared.lang, &req.mode0_text, &model_text);
     let final_text = external::finalize_clipboard_text(&combined, temp_png_path.as_deref(), prepared.wsl);
 

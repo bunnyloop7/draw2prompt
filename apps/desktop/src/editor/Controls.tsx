@@ -75,7 +75,6 @@ export function CaptureMode({ prefs: p, select, browser }: {
 
 const apple = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
-/** Display form of a binding: `Mod+KeyZ` -> `Ctrl+Z` (`Cmd+Z` on Apple platforms), `Digit1` -> `1`. */
 export function shortcutLabel(binding: string) {
   return binding.replace(/Key(?=[A-Z])|Digit(?=\d)/g, "").replace("Mod+", apple ? "Cmd+" : "Ctrl+");
 }

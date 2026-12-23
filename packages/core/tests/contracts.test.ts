@@ -97,7 +97,6 @@ describe("edge snap apply / release with Undo/Redo", () => {
     expect(shape.snapDisabled).toBe(true);
     expect(shape.rawPoints).toEqual(raw);
     expect(shape.displayPointsPx).toEqual(handDrawn);
-    // Releasing again is a no-op (no extra undo entry).
     expect(releaseEdgeSnap(released, id)).toBe(released);
 
     const back = undoSession(released);
@@ -150,7 +149,6 @@ describe("Mode 0 execution policy and external purpose", () => {
       expect(fast).toContain(fastMarkers[language]);
       const diff = fast.split("\n").filter((l, i) => l !== confirm.split("\n")[i]);
       expect(diff).toHaveLength(1);
-      // Global memo whitespace is preserved verbatim (3561045).
       expect(fast).toContain("keep  the   spacing");
     }
   });
@@ -265,7 +263,6 @@ describe("TS ↔ Rust contract parity", () => {
       );
     expect(arr("REFERENCE_IMAGE_PREFIXES")).toEqual([...REFERENCE_IMAGE_PREFIXES]);
 
-    // Observed headers (en, zh, ja, ko order) must be exactly what Mode 0 emits.
     const observed = arr("OBSERVED_HEADERS");
     let s = createCanvasSession("cap_hdr", frame);
     s = addStrokeShape(s, blob(400, 300, 120));
@@ -273,7 +270,6 @@ describe("TS ↔ Rust contract parity", () => {
     (["en", "zh", "ja", "ko"] as const).forEach((language, i) => {
       expect(formatMode0Output(d, { profile: "local_cli_agent", language })).toContain(observed[i]);
     });
-    // Skill prefixes stripped by Rust cover every host prefix the formatter can emit.
     const skill = arr("SKILL_PREFIXES");
     for (const host of ["claude_code", "codex", "antigravity", "opencode", "kiro"] as const) {
       const out = formatMode0Output(d, { profile: "local_cli_agent", host, skillInstalled: true });

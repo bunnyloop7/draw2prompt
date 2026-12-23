@@ -62,7 +62,6 @@ impl std::fmt::Display for AppError {
 impl std::error::Error for AppError {}
 
 fn is_secret_token(token: &str) -> bool {
-    // `key=AIza...`, `?key=...&x`, `api_key:sk-...` — check every assignment/query segment too.
     token.split(['=', ':', '&', '?']).any(is_secret_segment)
 }
 
@@ -80,7 +79,6 @@ fn is_secret_segment(token: &str) -> bool {
 /// error payloads, logs or previews.
 pub fn mask_secrets(input: &str) -> String {
     let mut text = input.to_string();
-    // Private key blocks (may span many lines).
     while let Some(start) = text.find("-----BEGIN ") {
         let Some(rel_end) = text[start..].find("PRIVATE KEY-----") else { break };
         let after_header = start + rel_end + "PRIVATE KEY-----".len();
@@ -143,7 +141,6 @@ mod tests {
     fn masks_api_keys_bearer_tokens_and_private_keys() {
         let key = format!("sk-proj-{}", "a".repeat(30));
         let google = format!("AIza{}", "B".repeat(35));
-        // Built at runtime so the repository secret scanner does not flag this fixture.
         let kind = "RSA PRIVATE KEY";
         let pem = format!("-----BEGIN {kind}-----\nMIIabc\n-----END {kind}-----");
         let masked = mask_secrets(&format!(

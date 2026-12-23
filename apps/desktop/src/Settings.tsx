@@ -147,7 +147,6 @@ function Keychain({ d, host, presetId, blocked, invalidate }: {
       if (remove) await (host ? api.clearMode2ApiKey(host) : api.clearMode1ApiKey(presetId));
       else await (host ? api.saveMode2ApiKey(host, key) : api.saveMode1ApiKey(key, presetId));
     } finally {
-      // The credential may already have changed even if persisting verification failed.
       setPresent(undefined);
       setRevision(n => n + 1);
       await d.refresh();

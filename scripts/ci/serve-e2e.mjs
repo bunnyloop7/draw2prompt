@@ -1,5 +1,3 @@
-// Use built assets to exclude HMR and lazy dependency scans from browser checks.
-// The mocked entry never goes into desktop/dist.
 import path from "node:path";
 import { build, preview } from "vite";
 

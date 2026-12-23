@@ -14,11 +14,9 @@ import {
   pxToPct
 } from "./math.js";
 
-/** `geometry.v1.schema.json` limits (`global_memo` / shape `memo` maxLength, in code points). */
 export const GLOBAL_MEMO_MAX_LENGTH = 1000;
 export const SHAPE_MEMO_MAX_LENGTH = 500;
 
-/** Trimmed memo cut to `max` code points (never splitting a surrogate pair); empty -> null. */
 export function exportMemo(memo: string | null, max: number): string | null {
   const chars = Array.from(memo?.trim() ?? "");
   const text = (chars.length > max ? chars.slice(0, max).join("") : chars.join("")).trimEnd();

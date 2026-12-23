@@ -109,7 +109,6 @@ pub async fn start_monitor_capture(
         .await
         .map_err(|e| AppError::internal(format!("capture task: {e}")))??;
     let meta = lifecycle::store_screen_frame(&state, captured)?;
-    // The main-window editor displays this frame (also when the app was resident in the tray).
     if window.label() == MAIN_LABEL {
         lifecycle::show_main(&app);
     }
@@ -340,10 +339,6 @@ pub fn get_recent_session_summary(
         age_seconds: r.created_at.elapsed().as_secs(),
     }))
 }
-
-// ---------------------------------------------------------------------------
-// Overlay lifecycle (overlay window only)
-// ---------------------------------------------------------------------------
 
 /// The overlay may remember only the capture mode, never submit an entire settings object.
 #[tauri::command]

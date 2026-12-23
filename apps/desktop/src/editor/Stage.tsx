@@ -84,8 +84,6 @@ export function Stage({ frame: f, prefs: p, update, link, select, edit, ready, n
   }, [f, p]);
 
   useLayoutEffect(() => {
-    // Some WebKit ports quantize pointer coordinates. Keep the canvas origin
-    // on a CSS pixel even if flex centring left a fractional offset.
     const el = canvas.current!;
     function align() {
       el.style.transform = "";
@@ -103,8 +101,6 @@ export function Stage({ frame: f, prefs: p, update, link, select, edit, ready, n
   useLayoutEffect(() => {
     canvas.current?.focus({ preventScroll: true });
     if (!ready) return;
-    // The stage is painted synchronously above. A parked WebView may suspend rAF.
-    // In that case synchronously flush layout and the raster before acknowledging.
     let id = 0, done = false;
     const report = () => {
       if (done || !canvas.current?.getBoundingClientRect().width) return;

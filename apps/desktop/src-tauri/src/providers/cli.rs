@@ -241,7 +241,6 @@ fn resolve_cmd_shim(cmd: &Path, dir: &Path, dirs: &[PathBuf]) -> Result<Resolved
     if !canon_target.starts_with(&canon_dir) {
         return Err("shim target resolves outside the shim directory".into());
     }
-    // Display/consent identity without the Windows `\\?\` verbatim prefix.
     let canon_target = strip_verbatim_drive_prefix(canon_target);
     if is_exe(&canon_target) {
         return Ok(ResolvedCli { program: canon_target, entry_args: vec![], via_shim: Some(cmd.to_path_buf()) });
@@ -266,7 +265,6 @@ fn search_dirs() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect())
         .unwrap_or_default();
-    // Default location of the official native installers (e.g. Claude Code `install.ps1`).
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
     if let Some(home) = home {
         let local_bin = PathBuf::from(home).join(".local").join("bin");
@@ -274,7 +272,6 @@ fn search_dirs() -> Vec<PathBuf> {
             dirs.push(local_bin);
         }
     }
-    // Finder/Dock-launched macOS .app bundles do not inherit shell PATH entries from Homebrew.
     #[cfg(target_os = "macos")]
     for extra in ["/opt/homebrew/bin", "/usr/local/bin"] {
         let path = PathBuf::from(extra);
@@ -1066,7 +1063,6 @@ pub fn run_cli(run: &CliRun<'_>, cancel: &AtomicBool, expected: Option<&crate::s
         },
         cancel,
     );
-    // Check removal before reporting successful cleanup of the image and private session DB.
     let path = sandbox.path().to_owned();
     drop(sandbox);
     if path.try_exists().unwrap_or(true) {
@@ -1076,7 +1072,6 @@ pub fn run_cli(run: &CliRun<'_>, cancel: &AtomicBool, expected: Option<&crate::s
     let stdout = String::from_utf8_lossy(&out.stdout);
     let parsed = if v2 { opencode::parse(&stdout) } else { parse_cli_output(run.host, &stdout) };
     if !out.success {
-        // A failing run may still carry a structured error (truncation, tool use, reported error).
         if let Err(e) = parsed {
             if e.code != ErrorCode::ProviderFailed || e.detail.starts_with("CLI reported an error") {
                 return Err(e);
@@ -1242,8 +1237,6 @@ impl DoctorColor {
         if multi_cjk.iter().any(|k| lower.contains(k)) {
             return true;
         }
-        // Single CJK kanji matches only when not part of an unrelated Han compound word
-        // (e.g. "青です" or "赤" match, while "赤字", "青空", "青年", "緑茶" do not).
         let chars: Vec<char> = lower.chars().collect();
         for (i, &c) in chars.iter().enumerate() {
             if single_kanji.contains(&c) {
@@ -1391,7 +1384,6 @@ mod tests {
         let r = resolve_cli_in_dirs("claude", &[dir.clone()], true).unwrap();
         assert!(r.program.ends_with("claude.exe") && r.entry_args.is_empty());
 
-        // A native exe earlier on PATH wins over a later shim.
         let native = temp_dir("native");
         std::fs::write(native.join("claude.exe"), "MZ").unwrap();
         let r = resolve_cli_in_dirs("claude", &[native.clone(), dir.clone()], true).unwrap();
@@ -1425,7 +1417,6 @@ mod tests {
     fn all_four_adapters_are_runnable_experimental_and_kiro_and_generic_have_none() {
         for host in ALL {
             let spec = adapter_spec(host).unwrap();
-            // No Unsupported block for the 4 built-ins, and no `supported` claim without 7 evidences.
             assert_eq!(spec.support, AdapterSupportTier::Experimental, "{host:?}");
             assert!(!spec.key_env.is_empty() && !spec.help_args.is_empty());
         }
@@ -1438,7 +1429,6 @@ mod tests {
             .unwrap_err();
             assert_eq!(err.code, ErrorCode::CliUnsupported, "{omitted:?}");
         }
-        // Invalid model ids are refused before any executable is resolved or started.
         for host in ALL {
             let err = run_cli(
                 &CliRun { host, model_id: "--dangerously-skip-permissions", timeout: Duration::from_secs(1), png: &[], prompt: "x", api_key: None },
@@ -1494,7 +1484,6 @@ mod tests {
             for bad in ["dangerously", "trust-all-tools", "--auto", "allowedTools", "--yolo", "full-access"] {
                 assert!(!joined.contains(bad), "{host:?} argv has {bad}: {joined}");
             }
-            // User prompt never travels in argv (agy uses a fixed constant pointing to prompt.txt).
             assert!(args.iter().all(|a| a.len() < 64 || a == AGY_SANDBOX_INSTRUCTION), "{host:?}");
             assert!(isolation_flags(host, "1.19.6").unwrap().iter().all(|f| f.starts_with('-')));
             assert!(build_cli_args(host, "model;rm -rf /").is_err());
@@ -1581,13 +1570,11 @@ mod tests {
                  {{\"type\":\"item.completed\",\"item\":{{\"id\":\"m\",\"type\":\"agent_message\",\"text\":\"Blue.\"}}}}\n"
             )
         };
-        // Events a newer codex may add without running anything keep the answer (and are noted).
         for kind in ["plan_update", "context_compaction", "user_message", "turn_diff_summary"] {
             let a = parse_codex_jsonl(&with_item(kind)).unwrap_or_else(|e| panic!("{kind}: {e:?}"));
             assert_eq!(a.text, "Blue.");
             assert!(a.evidence.iter().any(|e| e.contains(kind)), "{kind} noted");
         }
-        // Every known tool item, renamed tool-like items and unreadable items discard it.
         let mut tools: Vec<&str> = CODEX_TOOL_ITEMS.to_vec();
         tools.extend(["exec_command_begin", "apply_patch", "browser_action", "mcp_resource_read", "remote_tool_result"]);
         for kind in tools {

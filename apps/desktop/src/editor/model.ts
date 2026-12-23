@@ -78,7 +78,6 @@ export function windowAt(m: Frame["meta"], p: RawPoint): CropPx | null {
 
 export function snapSource(frame: Frame, strengthPct: number): EdgeSnapSource {
   const [x, y, width, height] = frame.session.frame.crop_px;
-  // addStrokeShape reads the pixels only if the stroke is actually a closed lasso.
   return { width, height, strengthPct, get rgba() {
     return frame.source.getContext("2d")!.getImageData(x, y, width, height).data;
   } };
@@ -120,7 +119,6 @@ export function safeText(text: string) {
 export async function exportPng(frame: Frame, prefs: Preferences) {
   const s = frame.session;
   const [x, y, w, h] = s.frame.crop_px;
-  // WebKit on Windows may expose only HTML canvas. Both use the same renderer.
   const off = typeof OffscreenCanvas === "undefined" ? document.createElement("canvas") : new OffscreenCanvas(w, h);
   if (off instanceof HTMLCanvasElement) { off.width = w; off.height = h; }
   const ctx = off.getContext("2d")!;

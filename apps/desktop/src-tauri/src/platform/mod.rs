@@ -199,7 +199,6 @@ pub fn read_clipboard_image() -> Result<(u32, u32, Vec<u8>), AppError> {
             "clipboard image buffer size mismatch",
         ));
     }
-    // Clipboard bitmaps frequently carry garbage alpha; captures are treated as opaque.
     if rgba.chunks_exact(4).all(|p| p[3] == 0) {
         for p in rgba.chunks_exact_mut(4) {
             p[3] = 255;
@@ -220,20 +219,20 @@ pub fn build_dibv5(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
     let push_u32 = |v: &mut Vec<u8>, x: u32| v.extend_from_slice(&x.to_le_bytes());
     push_u32(&mut out, HEADER as u32);
     out.extend_from_slice(&(width as i32).to_le_bytes());
-    out.extend_from_slice(&(height as i32).to_le_bytes()); // positive = bottom-up
+    out.extend_from_slice(&(height as i32).to_le_bytes());
     out.extend_from_slice(&1u16.to_le_bytes());
     out.extend_from_slice(&32u16.to_le_bytes());
     push_u32(&mut out, BI_BITFIELDS);
     push_u32(&mut out, (w * h * 4) as u32);
-    out.extend_from_slice(&[0u8; 16]); // x/y pels per meter, clr used, clr important
+    out.extend_from_slice(&[0u8; 16]);
     push_u32(&mut out, 0x00FF_0000);
     push_u32(&mut out, 0x0000_FF00);
     push_u32(&mut out, 0x0000_00FF);
     push_u32(&mut out, 0xFF00_0000);
     push_u32(&mut out, LCS_SRGB);
-    out.extend_from_slice(&[0u8; 36 + 12]); // endpoints + gamma RGB
+    out.extend_from_slice(&[0u8; 36 + 12]);
     push_u32(&mut out, LCS_GM_IMAGES);
-    out.extend_from_slice(&[0u8; 12]); // profile data, profile size, reserved
+    out.extend_from_slice(&[0u8; 12]);
     debug_assert_eq!(out.len(), HEADER);
     for row in (0..h).rev() {
         let start = row * w * 4;
@@ -243,10 +242,6 @@ pub fn build_dibv5(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
     }
     out
 }
-
-// ---------------------------------------------------------------------------
-// Overlay window parking (pre-warm without throttling)
-// ---------------------------------------------------------------------------
 
 /// Keeps the overlay mapped but invisible and click-through so its webview is not throttled.
 pub fn park_overlay_window(window: &tauri::WebviewWindow) -> Result<(), AppError> {
@@ -307,10 +302,6 @@ pub fn reveal_overlay_window(window: &tauri::WebviewWindow) -> Result<(), AppErr
     Ok(())
 }
 
-// ---------------------------------------------------------------------------
-// Managed external processes (Mode 2): whole-tree termination is mandatory
-// ---------------------------------------------------------------------------
-
 pub struct ProcessSpec<'a> {
     pub program: &'a Path,
     pub args: &'a [String],
@@ -355,7 +346,6 @@ fn spawn_reader<R: Read + Send + 'static>(
                     let room = cap.saturating_sub(kept.len());
                     kept.extend_from_slice(&buf[..n.min(room)]);
                     if n > room {
-                        // Keep draining so the child never blocks on a full pipe.
                         overflow.store(true, Ordering::SeqCst);
                     }
                 }
@@ -550,9 +540,8 @@ mod tests {
 
     #[test]
     fn builds_bottom_up_bgra_dibv5_with_srgb_bitfields_header() {
-        // 2x2: row0 = red, green ; row1 = blue, white(alpha 128)
         let rgba = [
-            255, 0, 0, 255, 0, 255, 0, 255, //
+            255, 0, 0, 255, 0, 255, 0, 255,
             0, 0, 255, 255, 255, 255, 255, 128,
         ];
         let dib = build_dibv5(2, 2, &rgba);
@@ -568,7 +557,6 @@ mod tests {
         assert_eq!((u32_at(40), u32_at(44), u32_at(48), u32_at(52)), (0xFF0000, 0xFF00, 0xFF, 0xFF00_0000));
         assert_eq!(u32_at(56), 0x7352_4742, "LCS_sRGB");
         assert_eq!(u32_at(108), 4, "LCS_GM_IMAGES");
-        // First stored row is the bottom row (blue, white) in BGRA.
         assert_eq!(&dib[124..132], &[255, 0, 0, 255, 255, 255, 255, 128]);
         assert_eq!(&dib[132..140], &[0, 0, 255, 255, 0, 255, 0, 255]);
     }
@@ -624,7 +612,6 @@ mod tests {
     #[test]
     fn managed_process_round_trips_large_stdin_through_concurrent_pipes() {
         let (program, args) = echo_program();
-        // 200 KB of identical sorted lines: sort/cat output must equal the input.
         let line = "draw2prompt-managed-process-line\n";
         let input = line.repeat(200_000 / line.len());
         let env = base_env();
@@ -667,7 +654,6 @@ mod tests {
             &AtomicBool::new(false),
         )
         .unwrap_err();
-        // PROCESS_CLEANUP_FAILED would mean a grandchild survived the tree kill.
         assert_eq!(err.code, ErrorCode::ProviderTimeout, "{}", err.detail);
         assert!(start.elapsed() < Duration::from_secs(10));
     }
@@ -703,7 +689,7 @@ mod tests {
     #[test]
     fn managed_process_truncates_runaway_output() {
         let (program, args) = echo_program();
-        let input = format!("{}\n", "x".repeat(63)).repeat(8_192); // 512 KB of short lines
+        let input = format!("{}\n", "x".repeat(63)).repeat(8_192);
         let env = base_env();
         let cwd = std::env::temp_dir();
         let err = run_managed_process(

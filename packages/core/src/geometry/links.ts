@@ -84,10 +84,6 @@ function findSmallestTargetAtPoint(
   return bestId;
 }
 
-/**
- * Automatically links an arrow/line's start (from_ids) and end (to_ids) to the
- * smallest-area closed shape containing or within 12 logical px of each endpoint.
- */
 export function computeAutoTargetLinks(
   shape: EditableShape,
   allShapes: readonly EditableShape[],
@@ -115,7 +111,6 @@ export function computeAutoTargetLinks(
   };
 }
 
-/** Removes any dangling target IDs after shape deletion. */
 export function pruneDanglingLinks(shapes: EditableShape[]): EditableShape[] {
   const validIds = new Set(shapes.map((s) => s.id));
   return shapes.map((s) => {

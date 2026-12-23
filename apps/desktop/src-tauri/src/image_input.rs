@@ -186,7 +186,6 @@ mod tests {
         image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 95)
             .write_image(rgb.as_raw(), 32, 16, image::ExtendedColorType::Rgb8)
             .unwrap();
-        // APP1 Exif segment: little-endian TIFF, one IFD entry Orientation(0x0112)=6.
         let mut tiff = b"II*\0".to_vec();
         tiff.extend_from_slice(&8u32.to_le_bytes());
         tiff.extend_from_slice(&1u16.to_le_bytes());
@@ -205,7 +204,6 @@ mod tests {
         with_exif.extend_from_slice(&jpeg[2..]);
 
         let decoded = decode_still_image(&with_exif).unwrap();
-        // Rotate 90 CW: 32x16 becomes 16x32, the red left half becomes the top half.
         assert_eq!((decoded.width, decoded.height), (16, 32));
         let px = |x: u32, y: u32| {
             let o = ((y * decoded.width + x) * 4) as usize;
@@ -270,7 +268,7 @@ mod tests {
 
     #[test]
     fn decodes_first_frame_of_animated_webp() {
-        let mut vp8x = vec![0x02 | 0x10, 0, 0, 0]; // animation + alpha flags
+        let mut vp8x = vec![0x02 | 0x10, 0, 0, 0];
         vp8x.extend_from_slice(&u24(3));
         vp8x.extend_from_slice(&u24(3));
         let mut body = b"WEBP".to_vec();
@@ -299,7 +297,6 @@ mod tests {
     #[test]
     fn rejects_oversized_dimensions_from_header_before_decoding() {
         let mut png = encode_png(&RgbaImage::from_pixel(1, 1, Rgba([1, 2, 3, 255])));
-        // IHDR data starts at byte 16 (8 signature + 4 length + 4 type).
         png[16..20].copy_from_slice(&20_000u32.to_be_bytes());
         png[20..24].copy_from_slice(&20_000u32.to_be_bytes());
         let crc = crc32(&png[12..29]);

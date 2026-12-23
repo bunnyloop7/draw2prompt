@@ -192,7 +192,6 @@ pub fn capture_monitor_at_cursor() -> Result<CapturedMonitor, AppError> {
     })?;
     let display_frame = unsafe { display.frame() };
 
-    // Exclude this app's own windows (overlay/editor) from the capture.
     let own_pid = std::process::id() as i32;
     let all_windows = unsafe { content.windows() };
     let mut own: Vec<Retained<SCWindow>> = Vec::new();
@@ -233,7 +232,6 @@ pub fn capture_monitor_at_cursor() -> Result<CapturedMonitor, AppError> {
     let image = capture_image(&filter, &config)?;
     let (w, h, rgba) = cgimage_to_rgba(&image)?;
 
-    // Window hit-test rectangles in captured pixels (layer 0 = normal app windows).
     for (frame, title, layer, on_screen) in window_meta {
         if layer != 0 || !on_screen || title.trim().is_empty() {
             continue;
@@ -324,10 +322,6 @@ pub fn write_clipboard_png(png_bytes: &[u8]) -> Result<(), AppError> {
         Err(AppError::new(ErrorCode::ClipboardBusy, "NSPasteboard setData failed"))
     }
 }
-
-// ---------------------------------------------------------------------------
-// Overlay parking (alpha 0 keeps WKWebView compositing; click-through via Tauri)
-// ---------------------------------------------------------------------------
 
 pub fn park_ns_window(ns_window: *mut c_void) {
     if let Some(win) = unsafe { (ns_window as *const NSWindow).as_ref() } {

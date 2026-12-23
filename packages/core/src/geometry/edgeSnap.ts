@@ -2,9 +2,7 @@ import type { PointPx, RawPoint } from "../types.js";
 import { clamp } from "./math.js";
 
 export interface EdgeSnapOptions {
-  /** 0 (off) to 100 (strongest edge pull). Default: 50. */
   strengthPct: number;
-  /** Minimum Sobel gradient magnitude (0..255 scale) to consider a valid edge. Default: 28. */
   minGradient?: number;
 }
 
@@ -46,12 +44,6 @@ function sobelMagnitude(
   return Math.min(255, Math.hypot(gx, gy) / 4);
 }
 
-/**
- * Post-drag local Sobel edge snap for closed lassos.
- * - Maps strengthPct (0..100) explicitly to search radius (px), max pull ratio,
- *   and distance-penalty weight so "50%" has a deterministic definition.
- * - Strictly preserves points drawn while Alt/Option was held (altHeld === true).
- */
 export function snapLassoToEdges(
   rawPoints: readonly RawPoint[],
   rgba: Uint8ClampedArray,
@@ -65,8 +57,8 @@ export function snapLassoToEdges(
   }
 
   const t = strength / 100;
-  const searchRadius = Math.max(2, Math.round(4 + t * 12)); // 50% -> 10px, 100% -> 16px
-  const pullWeight = 0.25 + t * 0.65; // 50% -> 0.575, 100% -> 0.90
+  const searchRadius = Math.max(2, Math.round(4 + t * 12));
+  const pullWeight = 0.25 + t * 0.65;
   const minGrad = options.minGradient ?? 28;
 
   const snapped: PointPx[] = [];
@@ -93,7 +85,6 @@ export function snapLassoToEdges(
         if (dist > searchRadius) continue;
         const grad = sobelMagnitude(rgba, width, height, x, y);
         if (grad < minGrad) continue;
-        // Prefer strong edges close to the user's original hand-drawn path
         const proximity = 1 - (dist / (searchRadius + 1)) * (1 - 0.5 * t);
         const score = grad * proximity;
         if (score > bestScore) {

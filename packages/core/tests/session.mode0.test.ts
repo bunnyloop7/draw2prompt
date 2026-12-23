@@ -67,13 +67,9 @@ describe("session state, immutable numbering, target linking, undo/redo, IME", (
 
   it("auto-links from_ids/to_ids to smallest containing target and supports manual override", () => {
     let s = createCanvasSession("cap_links_1", baseFrame);
-    // Large outer box s1
     s = addStrokeShape(s, makeRect(50, 50, 400, 400));
-    // Smaller inner box s2
     s = addStrokeShape(s, makeRect(100, 100, 100, 100));
-    // Destination box s3
     s = addStrokeShape(s, makeRect(700, 100, 150, 150));
-    // Arrow from inside s2 to inside s3 -> should pick s2 (smaller than s1) and s3
     s = addStrokeShape(s, makeLine(150, 150, 760, 170));
 
     const arrow = s.shapes[3]!;
@@ -81,7 +77,6 @@ describe("session state, immutable numbering, target linking, undo/redo, IME", (
     expect(arrow.toIds).toEqual(["s3"]);
     expect(arrow.targetSource).toBe("auto");
 
-    // Manual override changes targetSource to "user"
     s = setManualShapeLinks(s, arrow.id, ["s1"], []);
     expect(s.shapes[3]?.fromIds).toEqual(["s1"]);
     expect(s.shapes[3]?.toIds).toEqual([]);
@@ -90,34 +85,29 @@ describe("session state, immutable numbering, target linking, undo/redo, IME", (
 
   it("keeps shape numbers immutable on delete, prunes dangling links, and restores via Undo/Redo", () => {
     let s = createCanvasSession("cap_undo_1", baseFrame);
-    s = addStrokeShape(s, makeRect(100, 100, 120, 120)); // s1, n=1
-    s = addStrokeShape(s, makeLine(150, 150, 500, 150)); // s2, n=2 (links to s1)
+    s = addStrokeShape(s, makeRect(100, 100, 120, 120));
+    s = addStrokeShape(s, makeLine(150, 150, 500, 150));
     s = updateShapeMemo(s, "s2", "오른쪽 이동");
     s = updateShapeSemantic(s, "s2", "subject_motion");
-    s = addRedactionBox(s, [1500, 20, 300, 80]); // r1
+    s = addRedactionBox(s, [1500, 20, 300, 80]);
 
-    // Delete s1 -> s2 stays n=2 and loses dangling link to s1
     s = { ...s, selectedShapeId: "s1", selectedRedactionId: null };
     s = deleteSelectedItem(s);
     expect(s.shapes.map((x) => x.n)).toEqual([2]);
     expect(s.shapes[0]?.fromIds).toEqual([]);
 
-    // Adding a new shape gets n=3 (never reuses 1)
     s = addStrokeShape(s, makeLine(200, 300, 400, 300));
     expect(s.shapes.map((x) => x.n)).toEqual([2, 3]);
 
-    // Undo restores before s3, then before s1 deletion
     s = undoSession(s);
     expect(s.shapes.map((x) => x.n)).toEqual([2]);
     s = undoSession(s);
     expect(s.shapes.map((x) => x.n)).toEqual([1, 2]);
     expect(s.shapes[1]?.fromIds).toEqual(["s1"]);
 
-    // Redo re-applies deletion
     s = redoSession(s);
     expect(s.shapes.map((x) => x.n)).toEqual([2]);
 
-    // Kind cycling via Tab preserves rawPoints
     s = cycleShapeKind(s, "s2");
     expect(s.shapes[0]?.kind).toBe("lasso");
 
@@ -127,41 +117,35 @@ describe("session state, immutable numbering, target linking, undo/redo, IME", (
 
   it("nudges selected shapes and redactions within crop bounds while preserving numbers, memos, manual links and undo", () => {
     let s = createCanvasSession("cap_nudge", { ...baseFrame, crop_px: [0, 0, 400, 300] });
-    s = addStrokeShape(s, makeRect(40, 50, 80, 60)); // s1
+    s = addStrokeShape(s, makeRect(40, 50, 80, 60));
     s = updateShapeMemo(s, "s1", "Button");
-    s = addStrokeShape(s, makeLine(80, 80, 240, 80)); // s2 (auto-linked from s1)
+    s = addStrokeShape(s, makeLine(80, 80, 240, 80));
     expect(s.shapes[1]?.fromIds).toEqual(["s1"]);
     const s2Before = structuredClone(s.shapes[1]!);
 
-    // Nudge arrow s2 right by 200px -> clamped so x=240 reaches cropW=400 (delta=160), leaving s1 so auto-link clears
     const movedArrow = moveSelectedItem(s, 200, 10);
     expect(movedArrow.shapes[1]?.n).toBe(2);
     expect(movedArrow.shapes[1]?.displayPointsPx).toEqual([[240, 90], [400, 90]]);
     expect(movedArrow.shapes[1]?.fromIds).toEqual([]);
-    // Already against the right edge -> further right nudge is a no-op (no undo entry)
     expect(moveSelectedItem(movedArrow, 10, 0)).toBe(movedArrow);
 
-    // Held repeat ticks with recordUndo: false coalesce into the preceding undo step
     const heldStep = moveSelectedItem(movedArrow, 0, 15, { recordUndo: false });
     expect(heldStep.shapes[1]?.displayPointsPx).toEqual([[240, 105], [400, 105]]);
     expect(undoSession(heldStep).shapes[1]).toEqual(s2Before);
 
-    // Manual link stays intact when moving the target shape
     let manual = setManualShapeLinks(s, "s2", ["s1"], []);
     manual = { ...manual, selectedShapeId: "s1" };
-    manual = moveSelectedItem(manual, -100, -100); // clamps to (0, 0)
+    manual = moveSelectedItem(manual, -100, -100);
     expect(manual.shapes[0]?.n).toBe(1);
     expect(manual.shapes[0]?.memo).toBe("Button");
     expect(manual.shapes[0]?.displayPointsPx[0]).toEqual([0, 0]);
     expect(manual.shapes[1]?.fromIds).toEqual(["s1"]);
     expect(manual.shapes[1]?.targetSource).toBe("user");
-    // Cycling kind after move rebuilds at the moved position (rawPoints moved too)
     const cycled = setShapeKind(manual, "s1", "ellipse");
     expect(Math.min(...cycled.shapes[0]!.displayPointsPx.map((p) => p[0]))).toBeCloseTo(0, 5);
 
-    // Redaction nudging clamps cleanly and keeps dimensions intact
     let red = addRedactionBox(s, [300, 200, 80, 60]);
-    red = moveSelectedItem(red, 50, 80); // max dx = 20, max dy = 40
+    red = moveSelectedItem(red, 50, 80);
     expect(red.redactions[0]?.bboxPx).toEqual([320, 240, 80, 60]);
     expect(undoSession(red).redactions[0]?.bboxPx).toEqual([300, 200, 80, 60]);
     expect(validateGeometryIntegrity(exportSessionGeometry(red))).toEqual([]);
@@ -224,16 +208,13 @@ describe("session state, immutable numbering, target linking, undo/redo, IME", (
     expect(s.globalMemo).toBe("keep fox  left ");
     expect(s.undoStack).toHaveLength(1);
 
-    // Confirm (Enter / blur): exactly one entry for the whole edit; spaces kept.
     s = commitGlobalMemo(s, "keep");
     expect(s.undoStack).toHaveLength(2);
     expect(s.globalMemo).toBe("keep fox  left ");
     expect(undoSession(s).globalMemo).toBe("keep");
     expect(redoSession(undoSession(s)).globalMemo).toBe("keep fox  left ");
-    // Unchanged edit: no entry.
     expect(commitGlobalMemo(s, "keep fox  left ")).toBe(s);
 
-    // Esc: back to the value the edit started from, no entry, redo kept.
     const undone = undoSession(s);
     let typing = undone;
     for (const key of "xyz") typing = setGlobalMemoDraft(typing, (typing.globalMemo ?? "") + key);
@@ -241,7 +222,6 @@ describe("session state, immutable numbering, target linking, undo/redo, IME", (
     expect(cancelled.globalMemo).toBe("keep");
     expect(cancelled.undoStack).toEqual(undone.undoStack);
     expect(cancelled.redoStack).toHaveLength(1);
-    // Clearing the memo is one entry, and an empty draft is null.
     const cleared = commitGlobalMemo(setGlobalMemoDraft(start, ""), "keep");
     expect(cleared.globalMemo).toBeNull();
     expect(undoSession(cleared).globalMemo).toBe("keep");
@@ -263,7 +243,6 @@ describe("session state, immutable numbering, target linking, undo/redo, IME", (
       )
     ).toBeNull();
 
-    // Korean keyboard layout sends key="ㄷ" with code="KeyE"
     expect(resolveShortcutCommand({ code: "KeyE", key: "ㄷ" }, "canvas")).toBe("open_editor");
     expect(resolveShortcutCommand({ code: "KeyM", key: "ㅡ" }, "canvas")).toBe(
       "edit_selected_memo"
@@ -301,7 +280,6 @@ describe("Mode 0 prompt formatting, security masking, and error catalog", () => 
 
     const doc = exportSessionGeometry(s);
 
-    // Default skillInstalled=false: no /drawprompt or $drawprompt prefix
     const koDefault = formatMode0Output(doc, {
       profile: "local_cli_agent",
       host: "claude_code",
@@ -314,7 +292,6 @@ describe("Mode 0 prompt formatting, security masking, and error catalog", () => 
     expect(koDefault).toContain("[가려진 영역]");
     expect(koDefault).toContain("[확인 필요]");
 
-    // skillInstalled=true + Codex + WSL path
     const codexWsl = formatMode0Output(doc, {
       profile: "local_cli_agent",
       host: "codex",
@@ -327,7 +304,6 @@ describe("Mode 0 prompt formatting, security masking, and error catalog", () => 
     expect(codexWsl).toContain("[Reference Image] /mnt/c/tmp/cap_fmt_1.png");
     expect(codexWsl).toContain("[Redactions] 1 sensitive region(s)");
 
-    // Video/image tool profile omits local path
     const videoPrompt = formatMode0Output(doc, {
       profile: "video_image_tool",
       language: "en",
@@ -362,7 +338,6 @@ describe("Mode 0 prompt formatting, security masking, and error catalog", () => 
 
     const doc = exportSessionGeometry(s);
 
-    // Default language (omitted) is English
     const defaultOut = formatMode0Output(doc, {
       profile: "local_cli_agent",
       imagePath: "C:\\tmp\\cap_fmt_i18n.png"
@@ -373,7 +348,6 @@ describe("Mode 0 prompt formatting, security masking, and error catalog", () => 
     expect(defaultOut).toContain("[Observed Geometry]");
     expect(defaultOut).toContain("[Needs Confirmation]");
 
-    // Chinese (zh)
     const zhOut = formatMode0Output(doc, {
       profile: "video_image_tool",
       language: "zh"
@@ -386,7 +360,6 @@ describe("Mode 0 prompt formatting, security masking, and error catalog", () => 
     expect(zhOut).toContain("[需要确认]");
     expect(zhOut).toContain("[执行条件]");
 
-    // Japanese (ja)
     const jaOut = formatMode0Output(doc, {
       profile: "video_image_tool",
       language: "ja"

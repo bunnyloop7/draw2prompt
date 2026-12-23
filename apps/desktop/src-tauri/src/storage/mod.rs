@@ -347,10 +347,6 @@ impl Default for SettingsV1 {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Internal (in-overlay) shortcut validation — mirrors packages/core/src/commands/shortcuts.ts
-// ---------------------------------------------------------------------------
-
 pub const CANVAS_COMMAND_IDS: &[&str] = &[
     "confirm_copy_primary",
     "confirm_copy_secondary",
@@ -501,10 +497,6 @@ pub fn validate_internal_shortcuts(overrides: &BTreeMap<String, Vec<String>>) ->
     }
     Ok(())
 }
-
-// ---------------------------------------------------------------------------
-// Settings load (migration / corruption recovery / newer-schema protection) and atomic save
-// ---------------------------------------------------------------------------
 
 /// Clamps values a hand-edited or older settings file may carry out of range.
 pub fn sanitize_settings(settings: &mut SettingsV1) {
@@ -838,7 +830,6 @@ impl TempCaptureStore {
             let modified = meta.modified().unwrap_or(UNIX_EPOCH);
             entries.push((path, modified, meta.len()));
         }
-        // Newest first
         entries.sort_by(|a, b| b.1.cmp(&a.1));
 
         let mut total_bytes: u64 = 0;
@@ -908,7 +899,6 @@ mod tests {
             .insert("open_editor".into(), vec!["Shift+KeyE".into()]);
 
         save_settings_atomic(&file, &settings).unwrap();
-        // Second save replaces the existing file in place (no delete-then-rename window).
         settings.edge_snap_strength_pct = 80;
         save_settings_atomic(&file, &settings).unwrap();
         let loaded = load_settings(&file).unwrap();
@@ -942,7 +932,6 @@ mod tests {
     #[test]
     fn failed_atomic_replace_keeps_previous_file_and_removes_temp() {
         let dir = temp_dir("atomic_fail");
-        // Target path is an existing non-empty directory: rename must fail.
         let target = dir.join("settings.json");
         fs::create_dir_all(target.join("child")).unwrap();
         let err = write_file_atomic(&target, b"{}").unwrap_err();
@@ -961,7 +950,6 @@ mod tests {
     fn migrates_legacy_settings_with_backup_and_fills_new_fields() {
         let dir = temp_dir("migrate");
         let file = dir.join("settings.json");
-        // Legacy file: no schema_version, no execution_policy/internal_shortcuts, odd values.
         let legacy = r#"{"last_capture_mode":"fullscreen","output_language":"ko","edge_snap_strength_pct":250,"global_shortcut":""}"#;
         fs::write(&file, legacy).unwrap();
         let loaded = load_settings_with_recovery(&file);
@@ -1021,7 +1009,6 @@ mod tests {
         assert!(validate_internal_shortcuts(&unbind_required).is_err());
         let unknown = BTreeMap::from([("format_disk".to_string(), vec!["KeyF".to_string()])]);
         assert!(validate_internal_shortcuts(&unknown).is_err());
-        // Unbinding an optional command is allowed.
         let unbind_optional = BTreeMap::from([("toggle_redact_tool".to_string(), vec![])]);
         assert!(validate_internal_shortcuts(&unbind_optional).is_ok());
     }

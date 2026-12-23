@@ -86,7 +86,6 @@ function lShapeLasso(x: number, y: number, size: number): RawPoint[] {
 }
 
 describe("classifyStroke 50+ deterministic fixture suite", () => {
-  // 1-6: Micro-strokes ignored at 1x, 1.5x, 2x DPI
   it.each([
     [1, 3],
     [1, 6],
@@ -99,7 +98,6 @@ describe("classifyStroke 50+ deterministic fixture suite", () => {
     expect(res.ignored).toBe(true);
   });
 
-  // 7-22: 8 directions x 2 aspect ratios (16:9 landscape & 9:16 portrait)
   const dirCases: Array<[Direction8, number, number]> = [
     ["right", 200, 0],
     ["down-right", 160, 160],
@@ -131,7 +129,6 @@ describe("classifyStroke 50+ deterministic fixture suite", () => {
     );
   }
 
-  // 23-30: Curved open arrows (C-curves, S-curves, arcs)
   it.each([
     ["cw-arc-180", 0, 180, "cw"],
     ["cw-arc-240", 20, 240, "cw"],
@@ -153,7 +150,6 @@ describe("classifyStroke 50+ deterministic fixture suite", () => {
     }
   );
 
-  // 31-38: Rectangles (clean, wide, tall, small, jittered, HiDPI)
   it.each([
     [100, 100, 200, 120, 0, 1],
     [50, 50, 360, 90, 0, 1],
@@ -173,7 +169,6 @@ describe("classifyStroke 50+ deterministic fixture suite", () => {
     }
   );
 
-  // 39-46: Circles and ellipses (clean, wide, tall, jittered, HiDPI)
   it.each([
     [300, 300, 90, 90, 0, 1],
     [400, 300, 160, 80, 0, 1],
@@ -192,7 +187,6 @@ describe("classifyStroke 50+ deterministic fixture suite", () => {
     }
   );
 
-  // 47-54: Irregular closed lassos (L-shapes, concave blobs, dense strokes -> <= 64 pts)
   it.each([
     [100, 100, 160, 1],
     [200, 150, 240, 1],
@@ -210,7 +204,6 @@ describe("classifyStroke 50+ deterministic fixture suite", () => {
     expect(res.displayPointsPx.length).toBeLessThanOrEqual(64);
   });
 
-  // 55: Lossless kind switching preserves rawPoints
   it("rebuilds geometry cleanly when switching kinds from rawPoints", () => {
     const raw = lShapeLasso(100, 100, 200);
     expect(rebuildPointsForKind(raw, "rect", 1).length).toBe(4);

@@ -788,12 +788,10 @@ test("editor · one undo step per global memo edit, Esc restores it, memo inputs
   await expect(input).not.toBeFocused();
   await expect(input).toHaveValue("fox  left ");
   expect((await geometry(page)).global_memo).toBe("fox  left");
-  // Ten keystrokes, one undo step.
   await page.keyboard.press("Control+z");
   await expect(input).toHaveValue("");
   await page.keyboard.press("Control+y");
   await expect(input).toHaveValue("fox  left ");
-  // Esc restores the value the edit started from and records nothing.
   await input.click();
   await input.pressSequentially("xyz");
   await input.press("Escape");
@@ -801,7 +799,6 @@ test("editor · one undo step per global memo edit, Esc restores it, memo inputs
   await expect(stage(page)).toBeVisible();
   await page.keyboard.press("Control+z");
   await expect(input).toHaveValue("");
-  // Leaving the field also confirms the edit as one step.
   await input.click();
   await input.pressSequentially("ab");
   await input.blur();
@@ -848,11 +845,9 @@ test("Mode 2 · switching CLI drops the model and opencode needs provider/model"
   await model.fill("opencode/big-pickle");
   await button(page, "Save").click();
   expect(await page.evaluate(() => window.bridge.settings.mode2)).toMatchObject({ active_cli: "opencode", model_id: "opencode/big-pickle" });
-  // The IPC itself drops a model carried over from the previous CLI.
   const saved = await page.evaluate(() => (window as any).__TAURI_INTERNALS__.invoke("update_mode2_config",
     { config: { active_cli: "antigravity", model_id: "opencode/big-pickle", timeout_ms: 30000 } }));
   expect(saved.mode2).toMatchObject({ active_cli: "antigravity", model_id: "" });
-  // Kiro stays available in Mode 0 host selector.
   await button(page, "Settings").click();
   await expect(page.locator("#hostSelect option[value=kiro]")).toHaveCount(1);
 });
@@ -1000,8 +995,6 @@ test("pixel snapshots · same crop and mask in browser and desktop", async ({pag
     await click(page,40,80);
     await expect(stage(page)).toHaveAttribute("width","320");
     expect(await pixel(page, 120,90)).toEqual([11,15,25,255]);
-    // Compare the physical pixels. Element screenshots may include a fractional
-    // CSS border pixel when platform fonts change the surrounding toolbar height.
     const png = await stage(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL().split(",")[1]);
     expect(Buffer.from(png, "base64")).toMatchSnapshot(app + "-mask.png", { maxDiffPixels: 0, threshold: 0 });
   }
@@ -1012,14 +1005,12 @@ test("editor · live selection readout and arrow-key nudging of shapes and redac
   await button(page, "Screen Capture").click();
   await expect(page.locator("#cropHint")).toBeVisible();
 
-  // Live selection readout appears during region drag and clears once the crop is confirmed
   const box = (await stage(page).boundingBox())!;
   const [cw, ch] = await stage(page).evaluate((c: HTMLCanvasElement) => [c.width, c.height]);
   const toScreen = (x: number, y: number): [number, number] => [box.x + x * box.width / cw, box.y + y * box.height / ch];
   await page.mouse.move(...toScreen(120, 80));
   await page.mouse.down();
   await page.mouse.move(...toScreen(420, 260));
-  // Live readout pill sits above top-left of selection (x=120..215, y=52..74): both dark pill and bright label text render
   await expect.poll(() => stage(page).evaluate((c: HTMLCanvasElement) => {
     const data = c.getContext("2d")!.getImageData(122, 54, 88, 18).data;
     let dark = 0, bright = 0;
@@ -1033,7 +1024,6 @@ test("editor · live selection readout and arrow-key nudging of shapes and redac
   await expect(page.locator("#cropHint")).toHaveCount(0);
   expect((await geometry(page)).frame.crop_px).toEqual([120, 80, 300, 180]);
 
-  // Draw an arrow, verify Shift+Arrow and Arrow nudge update geometry and preserve immutable #1 + undo
   await draw(page, [40, 40], [140, 40]);
   const before = (await geometry(page)).shapes[0];
   await page.keyboard.press("Shift+ArrowRight");
@@ -1042,7 +1032,6 @@ test("editor · live selection readout and arrow-key nudging of shapes and redac
   expect(after.n).toBe(1);
   expect(after.arrow.start[0]).toBeGreaterThan(before.arrow.start[0]);
   expect(after.arrow.start[1]).toBeGreaterThan(before.arrow.start[1]);
-  // Arrow keys inside the global memo input must not nudge the selected shape
   await page.locator("#globalMemoInput").click();
   await page.keyboard.press("Shift+ArrowRight");
   expect((await geometry(page)).shapes[0].arrow.start).toEqual(after.arrow.start);
@@ -1051,7 +1040,6 @@ test("editor · live selection readout and arrow-key nudging of shapes and redac
   await page.keyboard.press("Control+z");
   expect((await geometry(page)).shapes[0].arrow.start).toEqual(before.arrow.start);
 
-  // Selected redaction box also nudges cleanly and updates baked canvas pixels
   await page.keyboard.press("r");
   await draw(page, [20, 20], [80, 60]);
   const rBefore = (await geometry(page)).redactions[0].bbox;
@@ -1059,7 +1047,6 @@ test("editor · live selection readout and arrow-key nudging of shapes and redac
   const rAfter = (await geometry(page)).redactions[0].bbox;
   expect(rAfter[0]).toBeGreaterThan(rBefore[0]);
   expect(rAfter[2]).toBeCloseTo(rBefore[2], 1);
-  // Newly covered right strip (x=85, y=50, below arrow at y=40) is masked; vacated left strip (x=24, y=50) is unmasked
   expect(await pixel(page, 85, 50)).toEqual([11, 15, 25, 255]);
   expect(await pixel(page, 24, 50)).not.toEqual([11, 15, 25, 255]);
 });

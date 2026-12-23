@@ -17,21 +17,13 @@ export const SEMANTIC_COLORS: Record<SemanticRole, string> = {
 };
 
 export interface RenderOptions {
-  /** Render per-shape short memo labels directly onto the image (default: true). */
   renderMemoLabels?: boolean;
-  /** Optional selected shape ID for subtle highlight in interactive view. */
   selectedShapeId?: string | null;
-  /** Optional selected redaction ID for subtle highlight in interactive view. */
   selectedRedactionId?: string | null;
-  /** Render global memo footer pill on exported image (default: false). */
   globalMemo?: string | null;
-  /** Override base stroke width in output physical pixels. */
   strokeWidthPx?: number;
 }
 
-/**
- * Ensures arrows remain >= 3px visible even when resized down to 1024px long edge.
- */
 export function computeAdaptiveStrokeWidth(widthPx: number, heightPx: number): number {
   const longEdge = Math.max(widthPx, heightPx, 1);
   return Math.max(3, Math.round((longEdge / 1024) * 3.2));
@@ -45,7 +37,6 @@ function drawArrowHead(
 ): void {
   if (points.length < 2) return;
   const end = points[points.length - 1]!;
-  // Find a point slightly back along the stroke for stable tangent direction
   let prev = points[points.length - 2]!;
   for (let i = points.length - 2; i >= 0; i--) {
     const cand = points[i]!;
@@ -75,8 +66,6 @@ function drawArrowHead(
   ctx.restore();
 }
 
-// Rust can sanitize outgoing text but cannot remove a path already painted into a PNG.
-// Suppress the whole label on a path match, including filenames that contain spaces.
 const LOCAL_PATH = /(?:\b[a-z]:[\\/]|\\\\|\bfile:|~[\\/]|\/(?:Users|home|tmp|private|var|mnt|Volumes|root|opt|etc|usr|run|srv|data|Applications|Library|System)\/)/i;
 
 type Rect = [number, number, number, number];
@@ -289,10 +278,6 @@ export interface SelectionReadoutOptions {
   accentColor?: string;
 }
 
-/**
- * Draws a live pixel-dimension pill (`W × H px`) for an interactive crop or redaction drag.
- * Kept out of `renderAnnotations` so it never appears in exported PNGs.
- */
 export function renderSelectionReadout(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   region: CropPx,
@@ -335,10 +320,6 @@ export function renderSelectionReadout(
   ctx.restore();
 }
 
-/**
- * Canonical single renderer shared by live canvas display and offscreen PNG export.
- * Bakes opaque redactions first so redacted pixels are completely covered.
- */
 export function renderAnnotations(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   widthPx: number,
@@ -351,7 +332,6 @@ export function renderAnnotations(
     options.strokeWidthPx ?? computeAdaptiveStrokeWidth(widthPx, heightPx);
   const renderMemoLabels = options.renderMemoLabels ?? true;
 
-  // 1. Opaque redactions baked directly over underlying image pixels
   for (const r of redactions) {
     const [rx, ry, rw, rh] = r.bboxPx;
     ctx.save();
@@ -366,7 +346,6 @@ export function renderAnnotations(
     ctx.restore();
   }
 
-  // 2. Shapes (drawn before badges/memos so later strokes never cover earlier labels)
   const badges: Array<{ anchor: PointPx; shape: EditableShape; color: string }> = [];
   for (const shape of shapes) {
     const pts = shape.displayPointsPx;
@@ -425,7 +404,6 @@ export function renderAnnotations(
     badges.push({ anchor, shape, color });
   }
 
-  // 3. Number badges + optional memo labels placed into non-overlapping slots within bounds
   const occupied: Rect[] = [];
   for (const { anchor, shape, color } of badges) {
     drawBadgeAndMemo(

@@ -1,6 +1,5 @@
 import type { CanvasInputMode } from "../types.js";
 
-/** Canvas-mode commands whose key bindings users may customize. */
 export type CanvasCommandId =
   | "confirm_copy_primary"
   | "confirm_copy_secondary"
@@ -18,7 +17,6 @@ export type CanvasCommandId =
   | "set_semantic_default"
   | "toggle_redact_tool";
 
-/** Memo text-edit mode commands (fixed bindings: Enter / Esc / Mod+Enter). */
 export type TextEditCommandId = "confirm_text_edit" | "cancel_text_edit";
 
 export type CommandId = CanvasCommandId | TextEditCommandId;
@@ -41,7 +39,6 @@ export const CANVAS_COMMAND_IDS: readonly CanvasCommandId[] = [
   "toggle_redact_tool"
 ];
 
-/** Commands that must always keep at least one binding. */
 export const REQUIRED_CANVAS_COMMANDS: readonly CanvasCommandId[] = [
   "confirm_copy_primary",
   "cancel_overlay"
@@ -58,18 +55,10 @@ export interface KeyLikeEvent {
   keyCode?: number;
 }
 
-/**
- * IME composition guard covering both Chromium/WebView2 and WebKit (bug 165004).
- */
 export function isImeComposing(event: KeyLikeEvent): boolean {
   return Boolean(event.isComposing) || event.keyCode === 229;
 }
 
-/**
- * Binding grammar: `[Mod+][Shift+][Alt+]<KeyboardEvent.code>` where Mod means Ctrl (Windows)
- * or Cmd (macOS). Codes are physical (`event.code`) so Korean/Japanese/Chinese IME layouts
- * resolve identically. Mirrored by the Rust settings validator.
- */
 const CODE_RE =
   /^(?:Key[A-Z]|Digit[0-9]|Numpad[0-9]|Enter|NumpadEnter|Escape|Tab|Delete|Backspace|Space|Insert|Home|End|PageUp|PageDown|Arrow(?:Up|Down|Left|Right)|F(?:[1-9]|1[0-9]|2[0-4])|Minus|Equal|BracketLeft|BracketRight|Semicolon|Quote|Comma|Period|Slash|Backslash|Backquote)$/;
 
@@ -136,10 +125,6 @@ export interface ShortcutValidationIssue {
   conflictsWith?: CanvasCommandId;
 }
 
-/**
- * Merges user overrides (settings.internal_shortcuts) over defaults. Unknown commands and
- * invalid bindings are ignored so a corrupt override never disables canvas shortcuts.
- */
 export function resolveInternalShortcuts(
   overrides?: InternalShortcutOverrides | null
 ): InternalShortcutMap {
@@ -154,7 +139,6 @@ export function resolveInternalShortcuts(
           .filter((b): b is string => b !== null)
       )
     ];
-    // Required commands are never unbound; an override made only of invalid bindings keeps defaults.
     if (normalized.length === 0 && (REQUIRED_CANVAS_COMMANDS.includes(command) || bindings.length > 0)) {
       continue;
     }
@@ -225,12 +209,6 @@ function parsedBindings(map: InternalShortcutMap): ReadonlyArray<[CanvasCommandI
   return list;
 }
 
-/**
- * Resolves keyboard shortcuts using physical event.code so Korean/non-Latin IME
- * states do not break canvas shortcuts. Composition events never resolve to a command.
- * Text-edit mode uses fixed bindings: Enter confirms the memo, Esc cancels the edit,
- * Mod+Enter confirms and copies immediately.
- */
 export function resolveShortcutCommand(
   event: KeyLikeEvent,
   inputMode: CanvasInputMode,

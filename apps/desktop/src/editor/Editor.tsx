@@ -83,8 +83,6 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
     return next;
   }
 
-  // Swap the keyboard handler in the same commit as the frame. An Enter
-  // dispatched immediately after loading an image must never crop the old one.
   useLayoutEffect(() => {
     function keydown(e: KeyboardEvent) {
       if (busy || e.defaultPrevented) return;
@@ -95,7 +93,6 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
       const cmd = resolveShortcutCommand(e, "canvas", shortcuts);
       if (cmd) {
         if (e.repeat || editing) return;
-        // Keep native Tab navigation outside the canvas, including the toolbar and dialogs.
         if (e.code === "Tab" && (reviewing || f.selecting || !s.shapes.length ||
           (el !== document.body && !(el instanceof HTMLCanvasElement)))) return;
         e.preventDefault();
@@ -210,7 +207,6 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
           onFocus={e => { e.target.dataset.original = e.target.value; }}
           onChange={e => session(setGlobalMemoDraft(s, e.target.value))}
           onBlur={e => {
-            // Leaving the field confirms the edit: one undo entry for the whole edit.
             const original = e.currentTarget.dataset.original;
             delete e.currentTarget.dataset.original;
             if (original !== undefined) session(commitGlobalMemo(s, original));
@@ -221,7 +217,6 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
             e.preventDefault();
             const input = e.currentTarget, original = input.dataset.original ?? "";
             delete input.dataset.original;
-            // Esc restores the value the edit started from without an undo entry.
             const next = cmd === "cancel_text_edit" ? setGlobalMemoDraft(s, original) : commitGlobalMemo(s, original);
             session(next);
             input.blur();

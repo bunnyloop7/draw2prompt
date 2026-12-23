@@ -118,7 +118,6 @@ unsafe extern "system" fn enum_windows_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
         return 1;
     }
 
-    // Clip to active monitor bounds
     let left = rect.left.max(ctx.mon_rect.left);
     let top = rect.top.max(ctx.mon_rect.top);
     let right = rect.right.min(ctx.mon_rect.right);
@@ -186,7 +185,7 @@ pub fn capture_monitor_at_cursor() -> Result<CapturedMonitor, AppError> {
         bmi.bmiHeader = BITMAPINFOHEADER {
             biSize: size_of::<BITMAPINFOHEADER>() as u32,
             biWidth: width as i32,
-            biHeight: -(height as i32), // top-down DIB
+            biHeight: -(height as i32),
             biPlanes: 1,
             biBitCount: 32,
             biCompression: BI_RGB,
@@ -223,10 +222,10 @@ pub fn capture_monitor_at_cursor() -> Result<CapturedMonitor, AppError> {
             let src = std::slice::from_raw_parts(bits_ptr as *const u8, pixel_count * 4);
             for i in 0..pixel_count {
                 let o = i * 4;
-                rgba[o] = src[o + 2]; // R
-                rgba[o + 1] = src[o + 1]; // G
-                rgba[o + 2] = src[o]; // B
-                rgba[o + 3] = 255; // Opaque alpha
+                rgba[o] = src[o + 2];
+                rgba[o + 1] = src[o + 1];
+                rgba[o + 2] = src[o];
+                rgba[o + 3] = 255;
             }
         }
 
@@ -437,10 +436,6 @@ pub fn write_clipboard(payload: ClipboardPayload<'_>) -> Result<(), AppError> {
     Ok(())
 }
 
-// ---------------------------------------------------------------------------
-// Overlay cloaking
-// ---------------------------------------------------------------------------
-
 fn set_cloaked(hwnd: HWND, cloaked: bool) -> Result<(), AppError> {
     let value: BOOL = if cloaked { 1 } else { 0 };
     let hr = unsafe {
@@ -476,10 +471,6 @@ pub fn reveal_window(hwnd: HWND) -> Result<(), AppError> {
     }
     set_cloaked(hwnd, false)
 }
-
-// ---------------------------------------------------------------------------
-// Job Object process tree
-// ---------------------------------------------------------------------------
 
 pub struct ProcessTree {
     pub child: Child,

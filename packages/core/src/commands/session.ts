@@ -98,17 +98,14 @@ export function createCanvasSession(
   };
 }
 
-/** Crop-local RGBA pixels used for post-drag edge snap of closed lassos. */
 export interface EdgeSnapSource {
   rgba: Uint8ClampedArray;
   width: number;
   height: number;
-  /** 0..100; 0 disables snapping. */
   strengthPct: number;
 }
 
 export interface AddStrokeOptions {
-  /** When given, a closed lasso is edge-snapped in the same undo step as its creation. */
   edgeSnap?: EdgeSnapSource | null;
 }
 
@@ -215,7 +212,6 @@ export function setShapeKind(
         nextKind,
         state.frame.scale_factor
       ),
-      // Kind changes always rebuild from untouched rawPoints, so any snap is dropped.
       snapApplied: false
     };
     if (s.targetSource === "auto") {
@@ -250,10 +246,6 @@ export function cycleShapeKind(
   return setShapeKind(state, id, nextKind);
 }
 
-/**
- * Applies an edge-snapped polygon to a closed lasso as one undoable step. rawPoints are
- * never modified, so releasing the snap or undoing restores the hand-drawn path exactly.
- */
 export function applyEdgeSnapPoints(
   state: CanvasSessionState,
   shapeId: string,
@@ -280,7 +272,6 @@ export function applyEdgeSnapPoints(
   };
 }
 
-/** Runs the local Sobel snap on a lasso's rawPoints and applies it as one undoable step. */
 export function snapLassoShape(
   state: CanvasSessionState,
   shapeId: string,
@@ -294,10 +285,6 @@ export function snapLassoShape(
   return applyEdgeSnapPoints(state, shapeId, snapped);
 }
 
-/**
- * "Release snap" chip: restores displayPointsPx from rawPoints and marks the shape so later
- * automatic snaps are skipped. Undo re-applies the previous snapped polygon.
- */
 export function releaseEdgeSnap(
   state: CanvasSessionState,
   shapeId: string
@@ -395,15 +382,9 @@ export function setManualShapeLinks(
 }
 
 export interface MoveSelectedOptions {
-  /** Push an undo entry before moving (default: true). Pass false on held key-repeat ticks. */
   recordUndo?: boolean;
 }
 
-/**
- * Translates the currently selected shape or redaction box within crop bounds while
- * keeping its dimensions, immutable number, memo and manual links intact. Auto-linked
- * arrows/lines refresh their target links after the move.
- */
 export function moveSelectedItem(
   state: CanvasSessionState,
   dxPx: number,
@@ -534,10 +515,6 @@ export function setGlobalMemo(
   };
 }
 
-/**
- * Live edit of the global memo (every keystroke): no undo entry, spaces kept as typed.
- * End the edit with `commitGlobalMemo` (confirm / blur) or revert with the value it started from.
- */
 export function setGlobalMemoDraft(
   state: CanvasSessionState,
   memo: string | null
@@ -547,10 +524,6 @@ export function setGlobalMemoDraft(
   return { ...state, globalMemo: normalized };
 }
 
-/**
- * Ends a global memo edit that started from `before`: one undo entry restoring `before` when
- * the memo changed, none otherwise.
- */
 export function commitGlobalMemo(
   state: CanvasSessionState,
   before: string | null

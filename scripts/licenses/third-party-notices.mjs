@@ -23,7 +23,6 @@ const TARGETS = [
 ];
 const PLATFORM_ORDER = ["Windows", "macOS"];
 
-// Components that package metadata does not reveal.
 const MANUAL = [
   {
     name: "Microsoft WebView2 SDK loader (WebView2LoaderStatic.lib)",
@@ -112,7 +111,7 @@ function rustComponents() {
   for (const [key, plats] of platforms) {
     const p = packages.get(key);
     if (!p) throw new Error(`cargo metadata has no entry for ${key}`);
-    if (p.source == null) continue; // this workspace's own crate
+    if (p.source == null) continue;
     const dir = path.dirname(p.manifest_path);
     const files = licenseFilesIn(dir);
     if (p.license_file) {
@@ -165,7 +164,7 @@ function npmComponents() {
       if (lock.packages[from].optionalDependencies?.[name]) continue;
       throw new Error(`package-lock.json cannot resolve ${name} from ${from}`);
     }
-    if (lock.packages[key].link) key = lock.packages[key].resolved; // workspace package: our own code
+    if (lock.packages[key].link) key = lock.packages[key].resolved;
     if (seen.has(key)) continue;
     seen.add(key);
     queue.push(...depsOf(key));

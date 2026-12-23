@@ -123,8 +123,6 @@ export function useDesktop(overlay: boolean) {
       throw { code: "APPROVAL_REQUIRED" };
     }
     const host = b === "mode2" ? prefs.mode2.active_cli : null;
-    // A handoff can submit and receive its first progress event before React
-    // commits the frame. Bind events to the request before crossing IPC.
     const job = analysis.current = { seq, session: f.meta.session_id, backend: b, host };
     setProgress({ ...f.meta, backend: b, host, stage: "preparing", elapsed_ms: 0, timeout_ms: prefs[b].timeout_ms, error: null });
     try {
@@ -171,7 +169,6 @@ export function useDesktop(overlay: boolean) {
     notify("");
     setFrame(f);
     if (!overlay) void summaries().catch(fail);
-    // Only a freshly consumed, one-shot editor handoff may carry a submit intent.
     if (handoff && restored?.target && restored.session === f.session && !f.selecting) {
       const b = activeBackend(prefs, status);
       if (b === "mode0" || restored.target !== targetId(prefs, b)) throw { code: "APPROVAL_REQUIRED" };

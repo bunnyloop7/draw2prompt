@@ -228,8 +228,6 @@ pub fn parse_crop_and_redactions(geometry_json: &str) -> Result<(CropGeometry, V
         return Err(bad("crop_px outside the frame"));
     }
     let mut redactions = Vec::new();
-    // Geometry v1 requires an explicit array, even for an unmasked image.
-    // Treating a malformed list as empty could silently disclose pixels.
     let masks = v.get("redactions").and_then(|r| r.as_array()).ok_or_else(|| bad("redactions"))?;
     for r in masks {
         let bbox = r
@@ -245,7 +243,6 @@ pub fn parse_crop_and_redactions(geometry_json: &str) -> Result<(CropGeometry, V
             }
             out[i] = x;
         }
-        // The origin and extent are rounded independently to 0.01 percent.
         if out[2] <= 0.0 || out[3] <= 0.0 || out[0] >= 100.0 || out[1] >= 100.0
             || out[0] + out[2] > 100.01001 || out[1] + out[3] > 100.01001
         {
@@ -331,7 +328,6 @@ mod tests {
         assert!(assert_external_text_clean("leak /var/folders/x").is_err());
         assert!(assert_external_text_clean(&format!("x {TEMP_PNG_PATH_PLACEHOLDER}")).is_err());
 
-        // Punctuation-adjacent paths, expanded Unix roots, and secrets inside memos.
         let win_path = format!("path:C:\\{}\\alice\\a.png", "Users");
         let sample = format!(
             "{win_path} ref:/srv/app/cfg.toml /data/db.sqlite /Applications/Foo.app /Library/Keychains/login.keychain /System/Library/x url:https://example.com/home/ok"
@@ -414,7 +410,7 @@ mod tests {
             if x < 5 {
                 image::Rgba([200, 10, 10, 255])
             } else {
-                image::Rgba([10, 200, 10, 0]) // fully transparent but non-zero RGB
+                image::Rgba([10, 200, 10, 0])
             }
         });
         let input = png_with_text_chunk(&img);

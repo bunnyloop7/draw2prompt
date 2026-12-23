@@ -228,7 +228,6 @@ mod tests {
         c.attach();
         assert_eq!(c.phase(), OverlayPhase::Prewarmed);
         assert!(c.begin("t1", Instant::now(), OVERLAY_READY_TIMEOUT).is_ok());
-        // A second begin while preparing is refused (one handoff at a time).
         assert!(c.begin("t2", Instant::now(), OVERLAY_READY_TIMEOUT).is_err());
     }
 
@@ -244,7 +243,6 @@ mod tests {
         assert_eq!(c.report("t1", OverlayReadyStage::Composited, now), ReadyDecision::Reveal);
         assert!(c.mark_visible("t1"));
         assert_eq!(c.phase(), OverlayPhase::Visible);
-        // Duplicate composite report after reveal is ignored.
         assert_eq!(c.report("t1", OverlayReadyStage::Composited, now), ReadyDecision::Stale);
     }
 
@@ -260,10 +258,9 @@ mod tests {
         assert_eq!(c.phase(), OverlayPhase::Clearing);
         assert_eq!(c.current_token(), None);
         assert_eq!(c.report("t1", OverlayReadyStage::Composited, now), ReadyDecision::Stale);
-        // Next capture may start before the clear ack; reveal still waits for the new composite.
         c.begin("t2", now, OVERLAY_READY_TIMEOUT).unwrap();
         assert_eq!(c.phase(), OverlayPhase::Preparing);
-        c.report_cleared(); // late ack must not disturb the new handoff
+        c.report_cleared();
         assert_eq!(c.phase(), OverlayPhase::Preparing);
         c.report("t2", OverlayReadyStage::FrameDecoded, now);
         assert_eq!(c.report("t2", OverlayReadyStage::Composited, now), ReadyDecision::Reveal);

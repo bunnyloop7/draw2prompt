@@ -65,7 +65,6 @@ pub fn capture_hiding_own_windows(app: &AppHandle, restore_main: bool) -> Result
         .unwrap_or(false);
     if let (true, Some(w)) = (main_visible, main.as_ref()) {
         let _ = w.hide();
-        // Give the compositor a frame to drop the window before the screen is read.
         std::thread::sleep(Duration::from_millis(150));
     }
     let result = platform::capture_monitor_at_cursor();
@@ -235,7 +234,6 @@ fn route_to_overlay(
             .map(|mut i| i.overlay.check_timeout(&token, Instant::now()))
             .unwrap_or(false);
         if timed_out {
-            // The window never became visible (still cloaked), so nothing stale was shown.
             let _ = recreate_overlay(&app2);
             show_main(&app2);
             let _ = app2.emit_to(MAIN_LABEL, EVT_CAPTURE_READY, &payload);

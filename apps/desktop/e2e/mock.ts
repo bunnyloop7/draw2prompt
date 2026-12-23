@@ -1,4 +1,3 @@
-// Vite test entry. No mock code or test switch in the packaged app.
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import { TAURI_EVENTS as events, type BackendGateStatus, type Mode1ConfigInput,
@@ -68,7 +67,7 @@ function reset(g: BackendGateStatus) {
 function account(config: Pick<Mode1ConfigInput, "provider_kind" | "endpoint_url">) {
   return config.provider_kind + ":" + config.endpoint_url;
 }
-const keys = new Set<string>(); // Presence only. Never retain the value in bridge data or settings.
+const keys = new Set<string>();
 let approval: { host: string | null; nonce: string } | undefined;
 const catalogs: ModelListEntry[] = [
   { id: "opencode/vision", name: "Zen Vision", tier: "zen", supports_image: true },
@@ -221,7 +220,6 @@ mockIPC(async (cmd, args) => {
       return structuredClone(settings);
     case "update_mode2_config": {
       gate(a.config.active_cli);
-      // Like Rust: a CLI switch drops the previous CLI's model; opencode needs provider/model.
       const trimmed = a.config.model_id.trim();
       const model = a.config.active_cli !== settings.mode2.active_cli && trimmed === settings.mode2.model_id.trim() ? "" : trimmed;
       const base = model.replace(/#[A-Za-z0-9_-]+$/, "");
