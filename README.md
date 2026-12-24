@@ -2,6 +2,8 @@
 
 [English](#english) · [中文](#中文) · [日本語](#日本語) · [한국어](#한국어)
 
+[![Buy me a coffee](https://img.shields.io/badge/Buy_me_a_coffee-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/bunnyloop)
+
 > Circle the target, draw an arrow, copy a structured prompt + annotated PNG for your coding agent — offline by default.
 
 ![Draw two motion arrows on a paused frame, copy the prompt, and watch the coding agent edit the scene](docs/assets/fox-workflow.gif)
