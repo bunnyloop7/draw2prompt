@@ -211,11 +211,43 @@ export function computeExportDimensions(
     if (scale <= 1) return [w, h];
     return [Math.max(1, Math.round(w / scale)), Math.max(1, Math.round(h / scale))];
   }
-  const maxLongEdge = preset === "max_1568" ? 1568 : 2048;
+  if (preset === "vision_standard" || preset === "vision_high") {
+    const [maxLongEdge, maxTokens] = VISION_EXPORT_LIMITS[preset];
+    return fitVisionBudget(w, h, maxLongEdge, maxTokens);
+  }
+  const maxLongEdge = 2048;
   const longEdge = Math.max(w, h);
   if (longEdge <= maxLongEdge) return [w, h];
   const ratio = maxLongEdge / longEdge;
   return [Math.max(1, Math.round(w * ratio)), Math.max(1, Math.round(h * ratio))];
+}
+
+export const VISION_PATCH_PX = 28;
+export const VISION_EXPORT_LIMITS = {
+  vision_standard: [1568, 1568],
+  vision_high: [2576, 4784]
+} as const;
+
+export function visionTokenCount(width: number, height: number): number {
+  return Math.ceil(width / VISION_PATCH_PX) * Math.ceil(height / VISION_PATCH_PX);
+}
+
+function fitVisionBudget(w: number, h: number, maxLongEdge: number, maxTokens: number): ExportPx {
+  const portrait = h > w;
+  const long = portrait ? h : w;
+  const short = portrait ? w : h;
+  const sizeAt = (edge: number): ExportPx => {
+    const other = Math.max(1, Math.round((short * edge) / long));
+    return portrait ? [other, edge] : [edge, other];
+  };
+  let lo = 1;
+  let hi = Math.min(long, maxLongEdge);
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (visionTokenCount(...sizeAt(mid)) <= maxTokens) lo = mid;
+    else hi = mid - 1;
+  }
+  return sizeAt(lo);
 }
 
 export function computeArrowCurveApex(

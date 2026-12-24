@@ -483,6 +483,34 @@ mod tests {
     }
 
     #[test]
+    fn vision_preset_sizes_pass_export_checks_and_stay_redacted() {
+        for (crop, export) in [
+            ([1920u32, 1080u32], [1456u32, 819u32]),
+            ([3840, 2160], [1456, 819]),
+            ([3840, 2160], [2576, 1449]),
+            ([1080, 1920], [819, 1456]),
+            ([1092, 1092], [1092, 1092]),
+            ([1, 5000], [1, 1568]),
+            ([9000, 7], [2576, 2]),
+        ] {
+            let img = RgbaImage::from_fn(export[0], export[1], |_, _| image::Rgba([40, 160, 120, 255]));
+            let geo = format!(
+                r#"{{"frame":{{"source":"screen","width_px":{},"height_px":{},"crop_px":[0,0,{},{}],"export_px":[{},{}],"scale_factor":1}},"redactions":[{{"id":"r1","bbox":[10,10,50,50]}}]}}"#,
+                crop[0], crop[1], crop[0], crop[1], export[0], export[1]
+            );
+            let out = prepare_external_png(&png_with_text_chunk(&img), &geo).unwrap();
+            let dec = image::load_from_memory(&out).unwrap().to_rgba8();
+            assert_eq!(dec.dimensions(), (export[0], export[1]));
+            assert_eq!(dec.get_pixel(export[0] * 35 / 100, export[1] * 35 / 100).0, [0, 0, 0, 255], "{crop:?}");
+            if export[0] > 4 && export[1] > 4 {
+                assert_eq!(dec.get_pixel(export[0] - 1, export[1] - 1).0, [40, 160, 120, 255], "{crop:?}");
+            }
+        }
+        let skewed = r#"{"frame":{"width_px":1920,"height_px":1080,"crop_px":[0,0,1920,1080],"export_px":[1456,830]},"redactions":[]}"#;
+        assert!(parse_crop_and_redactions(skewed).is_err());
+    }
+
+    #[test]
     fn missing_or_invalid_redactions_never_mean_no_redactions() {
         let mut data = serde_json::json!({
             "frame": { "width_px": 8000, "height_px": 40, "crop_px": [0, 0, 8000, 40] }

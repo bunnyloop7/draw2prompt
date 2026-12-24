@@ -6,7 +6,8 @@ export type ExportPx = [number, number];
 export type ExportResolutionPreset =
   | "original"
   | "logical_1x"
-  | "max_1568"
+  | "vision_standard"
+  | "vision_high"
   | "max_2048";
 
 export interface RawPoint {

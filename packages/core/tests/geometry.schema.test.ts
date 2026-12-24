@@ -255,7 +255,7 @@ describe("geometry.v1.schema.json and canonical math", () => {
       shapes,
       redactions: [{ id: "r1", bboxPx: [100, 100, 200, 80] }],
       globalMemo: "Fixed camera",
-      exportResolutionPreset: "max_1568"
+      exportResolutionPreset: "vision_standard"
     });
     expect(doc.schema_version).toBe(2);
     expect(doc.frame.export_px).toEqual([1568, 784]);

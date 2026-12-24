@@ -73,8 +73,8 @@ pub enum ExportResolutionPreset {
     Original,
     #[serde(rename = "logical_1x")]
     Logical1x,
-    #[serde(rename = "max_1568")]
-    Max1568,
+    VisionStandard,
+    VisionHigh,
     #[serde(rename = "max_2048")]
     Max2048,
 }
@@ -87,7 +87,8 @@ impl<'de> Deserialize<'de> for ExportResolutionPreset {
         let val = serde_json::Value::deserialize(deserializer)?;
         Ok(match val.as_str() {
             Some("logical_1x") => Self::Logical1x,
-            Some("max_1568") => Self::Max1568,
+            Some("vision_standard" | "max_1568") => Self::VisionStandard,
+            Some("vision_high") => Self::VisionHigh,
             Some("max_2048") => Self::Max2048,
             _ => Self::Original,
         })
@@ -1098,6 +1099,30 @@ mod tests {
         let loaded2 = load_settings(&file).unwrap();
         assert_eq!(loaded2.export_resolution_preset, ExportResolutionPreset::Original);
         assert_eq!(loaded2.output_language, OutputLanguage::Ja);
+
+        let pre_release = r#"{"schema_version":1,"output_language":"zh","execution_policy":"fast_proceed","export_resolution_preset":"max_1568"}"#;
+        fs::write(&file, pre_release).unwrap();
+        let loaded3 = load_settings(&file).unwrap();
+        assert_eq!(loaded3.export_resolution_preset, ExportResolutionPreset::VisionStandard);
+        assert_eq!(loaded3.output_language, OutputLanguage::Zh);
+        assert_eq!(loaded3.execution_policy, ExecutionPolicy::FastProceed);
+        let rewritten = serde_json::to_value(&loaded3).unwrap();
+        assert_eq!(rewritten["export_resolution_preset"], "vision_standard");
+
+        for (raw, preset) in [
+            ("vision_standard", ExportResolutionPreset::VisionStandard),
+            ("vision_high", ExportResolutionPreset::VisionHigh),
+            ("logical_1x", ExportResolutionPreset::Logical1x),
+            ("max_2048", ExportResolutionPreset::Max2048),
+            ("original", ExportResolutionPreset::Original),
+        ] {
+            let json = serde_json::to_string(&preset).unwrap();
+            assert_eq!(json, format!("\"{raw}\""));
+            assert_eq!(serde_json::from_str::<ExportResolutionPreset>(&json).unwrap(), preset);
+        }
+        for odd in [r#""Max_1568""#, r#""vision""#, "null", "7", r#"{"preset":"vision_high"}"#] {
+            assert_eq!(serde_json::from_str::<ExportResolutionPreset>(odd).unwrap(), ExportResolutionPreset::Original);
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 

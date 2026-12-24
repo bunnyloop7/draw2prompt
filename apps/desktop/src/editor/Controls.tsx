@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { LANGUAGE_OPTIONS, resolveInternalShortcuts, type CaptureRegionMode, type OutputLanguage } from "@draw2prompt/core";
+import { computeExportDimensions, LANGUAGE_OPTIONS, resolveInternalShortcuts, type CaptureRegionMode, type CropPx, type OutputLanguage } from "@draw2prompt/core";
 import type { DefaultEnterBackend } from "../tauriApi";
 import { hosts, type ChangePrefs, type Preferences } from "./model";
 import { messages } from "./messages";
@@ -122,9 +122,13 @@ export function StatusBar({ prefs: p, backend, destination, change, selecting, h
   </div>;
 }
 
-export function OutputOptions({ prefs: p, change }: { prefs: Preferences; change: ChangePrefs }) {
+export function OutputOptions({ prefs: p, change, frame }: {
+  prefs: Preferences; change: ChangePrefs; frame?: { crop_px: CropPx; scale_factor: number | null }
+}) {
   const t = messages(p.output_language);
   const host = p.active_host;
+  const size = (preset: Preferences["export_resolution_preset"]) => frame
+    ? " · " + computeExportDimensions(frame.crop_px, frame.scale_factor, preset).join(" × ") + " px" : "";
   return <div className="fields">
     <label>{t.hostLabel}<select data-tip={t.tip.host} id="hostSelect" value={host}
       onChange={e => change({ active_host: e.target.value as Preferences["active_host"] })}>
@@ -144,10 +148,11 @@ export function OutputOptions({ prefs: p, change }: { prefs: Preferences; change
       onChange={e => change({ wsl_path_conversion: e.target.checked })}/>{t.wslPathLabel}</label>
     <label>{t.exportResLabel}<select data-tip={t.tip.exportRes} id="exportResSelect" value={p.export_resolution_preset}
       onChange={e => change({ export_resolution_preset: e.target.value as Preferences["export_resolution_preset"] })}>
-      <option value="original">{t.resOriginal}</option>
-      <option value="logical_1x">{t.resLogical1x}</option>
-      <option value="max_1568">{t.resMax1568}</option>
-      <option value="max_2048">{t.resMax2048}</option>
+      <option value="original">{t.resOriginal}{size("original")}</option>
+      <option value="logical_1x">{t.resLogical1x}{size("logical_1x")}</option>
+      <option value="vision_standard">{t.resVisionStandard}{size("vision_standard")}</option>
+      <option value="vision_high">{t.resVisionHigh}{size("vision_high")}</option>
+      <option value="max_2048">{t.resMax2048}{size("max_2048")}</option>
     </select></label>
   </div>;
 }

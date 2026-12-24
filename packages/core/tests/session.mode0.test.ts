@@ -330,7 +330,7 @@ describe("Mode 0 prompt formatting, security masking, and error catalog", () => 
     });
     expect(codexWsl.startsWith("$drawprompt\ndrawprompt-format: 1")).toBe(true);
 
-    const v2Scaled = formatMode0Output(exportSessionGeometry(s, "max_1568"), {
+    const v2Scaled = formatMode0Output(exportSessionGeometry(s, "vision_standard"), {
       profile: "local_cli_agent",
       host: "codex",
       language: "en",
@@ -494,7 +494,7 @@ describe("Mode 0 prompt formatting, security masking, and error catalog", () => 
 
     expect(computeExportDimensions([0, 0, 3136, 1568], 2, "original")).toEqual([3136, 1568]);
     expect(computeExportDimensions([0, 0, 3136, 1568], 2, "logical_1x")).toEqual([1568, 784]);
-    expect(computeExportDimensions([0, 0, 3136, 1568], 1, "max_1568")).toEqual([1568, 784]);
+    expect(computeExportDimensions([0, 0, 3136, 1568], 1, "vision_standard")).toEqual([1568, 784]);
     expect(computeExportDimensions([0, 0, 3136, 1568], 1, "max_2048")).toEqual([2048, 1024]);
     const snapped = snapPoint45([0, 0], [100, 10]);
     expect(snapped[1]).toBeCloseTo(0, 5);

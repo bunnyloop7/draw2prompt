@@ -338,7 +338,7 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
       <details open><summary data-tip={t.mode0PreviewTitle + " · " + t.tip.toggle}>{t.mode0PreviewTitle}</summary><pre id="promptPreview">{formatted(s, p, "preview")}</pre></details>
       <details><summary data-tip={t.geometryJsonTitle + " · " + t.tip.toggle}>{t.geometryJsonTitle}</summary><pre id="jsonPreview">{JSON.stringify(exportSessionGeometry(s, p.export_resolution_preset),
         (key, value) => (key === "memo" || key === "global_memo") && typeof value === "string" ? safeText(value) : value, 2)}</pre></details>
-      <details open={!!download} inert={busy || reviewing}><summary data-tip={t.outputProfileSettingsTitle + " · " + t.tip.toggle}>{t.outputProfileSettingsTitle}</summary><OutputOptions prefs={p} change={change}/></details>
+      <details open={!!download} inert={busy || reviewing}><summary data-tip={t.outputProfileSettingsTitle + " · " + t.tip.toggle}>{t.outputProfileSettingsTitle}</summary><OutputOptions prefs={p} change={change} frame={s.frame}/></details>
     </aside>}
     {editing && <div role="dialog" aria-label={t.memo} className="dialog memo-popover" style={popoverPos}>
       <h3><Icon name="memo"/>{t.memo} #{selected?.n}</h3>

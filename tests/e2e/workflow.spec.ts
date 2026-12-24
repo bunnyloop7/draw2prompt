@@ -1023,6 +1023,58 @@ test("pixel snapshots · same crop and mask in browser and desktop", async ({pag
   }
 });
 
+test("export · vision presets list the real output size and keep redactions opaque in the PNG", async ({page}) => {
+  await page.goto(harness);
+  const base64 = await page.evaluate(() => {
+    const c = document.createElement("canvas");
+    c.width = 3840; c.height = 2160;
+    const ctx = c.getContext("2d")!;
+    ctx.fillStyle = "#329678"; ctx.fillRect(0,0,3840,2160);
+    ctx.fillStyle = "#e7d6a8"; ctx.fillRect(1920,0,1920,2160);
+    return c.toDataURL().split(",")[1];
+  });
+  await page.locator("#fileInput").setInputFiles({ name: "uhd.png", mimeType: "image/png", buffer: Buffer.from(base64,"base64") });
+  await expect(stage(page)).toHaveAttribute("width","3840");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#cropHint")).toHaveCount(0);
+  const select = page.locator("#exportResSelect");
+  for (const [lang, name] of [["zh","视觉标准（1568 px / 1568 令牌）"], ["ja","ビジョン標準（1568 px / 1568 トークン）"],
+    ["ko","비전 표준 (1568 px / 1568 토큰)"], ["en","Vision standard (1568 px / 1568 tokens)"]]) {
+    await page.locator("#topbarLangSelect").selectOption(lang);
+    await expect(select.locator("option[value=vision_standard]")).toHaveText(name + " · 1456 × 819 px");
+  }
+  await expect(select.locator("option[value=vision_high]")).toContainText("2576 × 1449 px");
+  await expect(select.locator("option[value=original]")).toContainText("3840 × 2160 px");
+  await expect(select.locator("option[value=max_2048]")).toContainText("2048 × 1152 px");
+  await page.keyboard.press("r");
+  await draw(page, [1500,700], [2400,1400]);
+  expect((await geometry(page)).redactions).toHaveLength(1);
+  for (const [preset, w, h] of [["vision_standard",1456,819], ["vision_high",2576,1449]] as const) {
+    await select.selectOption(preset);
+    expect((await geometry(page)).frame.export_px).toEqual([w, h]);
+    const download = page.waitForEvent("download");
+    await page.locator("#downloadPngBtn").click();
+    const bytes = await readFile((await (await download).path())!);
+    const sample = (x: number, y: number) => page.evaluate(async ({ b64, x, y }) => {
+      const bmp = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), ch => ch.charCodeAt(0))], { type: "image/png" }));
+      const canvas = document.createElement("canvas");
+      canvas.width = bmp.width; canvas.height = bmp.height;
+      const ctx = canvas.getContext("2d")!;
+      ctx.drawImage(bmp, 0, 0);
+      const result = [bmp.width, bmp.height, ...ctx.getImageData(x, y, 1, 1).data];
+      bmp.close();
+      return result;
+    }, { b64: bytes.toString("base64"), x: Math.round(x * w / 3840), y: Math.round(y * h / 2160) });
+    for (const [x, y] of [[1520,720], [1700,850], [2380,1380], [1950,1050]]) {
+      const [pw, ph, ...rgba] = await sample(x, y);
+      expect([pw, ph]).toEqual([w, h]);
+      expectMaskedRgba(rgba);
+    }
+    const [, , ...outside] = await sample(3200, 1800);
+    expect(outside[0]).toBeGreaterThan(200);
+  }
+});
+
 test("editor · live selection readout and arrow-key nudging of shapes and redactions", async ({ page }) => {
   await start(page);
   await button(page, "Screen Capture").click();
