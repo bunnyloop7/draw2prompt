@@ -610,11 +610,12 @@ test("help · localized hover, keyboard focus, disabled tools and viewport edges
   await start(page, "&mode=fullscreen");
   await coverage(page);
   await tip(page, button(page, "Settings"), "change output");
-  await page.keyboard.press("Tab");
+  const tab = info.project.name === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+  await page.keyboard.press(tab);
   await expect(page.locator("#topbarLangSelect")).toBeFocused();
   await expect(page.getByRole("tooltip")).toContainText("Memos stay as written");
   await page.mouse.move(1, 1);
-  await page.keyboard.press("Tab");
+  await page.keyboard.press(tab);
   await expect(page.getByRole("tooltip")).toContainText("change output");
   await tip(page, button(page, "Screen Capture"), "monitor", "Control+Shift+Alt+D");
   await button(page, "Screen Capture").click();
