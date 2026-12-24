@@ -65,6 +65,35 @@ pub enum ExecutionPolicy {
     FastProceed,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS, Default)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/types/generated/")]
+pub enum ExportResolutionPreset {
+    #[default]
+    Original,
+    #[serde(rename = "logical_1x")]
+    Logical1x,
+    #[serde(rename = "max_1568")]
+    Max1568,
+    #[serde(rename = "max_2048")]
+    Max2048,
+}
+
+impl<'de> Deserialize<'de> for ExportResolutionPreset {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let val = serde_json::Value::deserialize(deserializer)?;
+        Ok(match val.as_str() {
+            Some("logical_1x") => Self::Logical1x,
+            Some("max_1568") => Self::Max1568,
+            Some("max_2048") => Self::Max2048,
+            _ => Self::Original,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../../src/types/generated/")]
@@ -312,6 +341,7 @@ pub struct SettingsV1 {
     pub skill_installed_by_host: HashMap<String, bool>,
     pub render_memo_labels_on_image: bool,
     pub wsl_path_conversion: bool,
+    pub export_resolution_preset: ExportResolutionPreset,
     pub edge_snap_strength_pct: u8,
     pub launch_on_startup: bool,
     pub default_enter_backend: DefaultEnterBackend,
@@ -338,6 +368,7 @@ impl Default for SettingsV1 {
             skill_installed_by_host: HashMap::new(),
             render_memo_labels_on_image: true,
             wsl_path_conversion: false,
+            export_resolution_preset: ExportResolutionPreset::Original,
             edge_snap_strength_pct: 50,
             launch_on_startup: false,
             default_enter_backend: DefaultEnterBackend::Mode0,
@@ -365,8 +396,11 @@ pub const CANVAS_COMMAND_IDS: &[&str] = &[
     "set_semantic_2",
     "set_semantic_3",
     "set_semantic_4",
+    "set_semantic_5",
     "set_semantic_default",
     "toggle_redact_tool",
+    "toggle_pin_tool",
+    "pick_color",
 ];
 
 pub const REQUIRED_CANVAS_COMMANDS: &[&str] = &["confirm_copy_primary", "cancel_overlay"];
@@ -386,8 +420,11 @@ pub fn default_internal_shortcuts() -> BTreeMap<&'static str, Vec<&'static str>>
         ("set_semantic_2", vec!["Digit2"]),
         ("set_semantic_3", vec!["Digit3"]),
         ("set_semantic_4", vec!["Digit4"]),
+        ("set_semantic_5", vec!["Digit5"]),
         ("set_semantic_default", vec!["Digit0"]),
         ("toggle_redact_tool", vec!["KeyR"]),
+        ("toggle_pin_tool", vec!["KeyP"]),
+        ("pick_color", vec!["KeyC"]),
     ])
 }
 
@@ -522,7 +559,25 @@ pub fn sanitize_settings(settings: &mut SettingsV1) {
         settings.global_shortcut = SettingsV1::default().global_shortcut;
     }
     if validate_internal_shortcuts(&settings.internal_shortcuts).is_err() {
-        settings.internal_shortcuts.clear();
+        let mut user_keys: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for bindings in settings.internal_shortcuts.values() {
+            for b in bindings {
+                if let Some(n) = normalize_key_binding(b) {
+                    user_keys.insert(n);
+                }
+            }
+        }
+        for (cmd, defaults) in default_internal_shortcuts() {
+            if !settings.internal_shortcuts.contains_key(cmd)
+                && !REQUIRED_CANVAS_COMMANDS.contains(&cmd)
+                && defaults.iter().any(|d| user_keys.contains(*d))
+            {
+                settings.internal_shortcuts.insert(cmd.to_string(), Vec::new());
+            }
+        }
+        if validate_internal_shortcuts(&settings.internal_shortcuts).is_err() {
+            settings.internal_shortcuts.clear();
+        }
     }
     if matches!(settings.mode2.active_cli, AgentHostId::Kiro | AgentHostId::Generic) {
         settings.mode2.active_cli = AgentHostId::ClaudeCode;
@@ -1024,6 +1079,26 @@ mod tests {
         // Unbinding an optional command is allowed.
         let unbind_optional = BTreeMap::from([("toggle_redact_tool".to_string(), vec![])]);
         assert!(validate_internal_shortcuts(&unbind_optional).is_ok());
+    }
+
+    #[test]
+    fn loads_v1_settings_without_export_preset_or_with_unknown_preset_and_preserves_user_shortcuts() {
+        let dir = temp_dir("compat");
+        let file = dir.join("settings.json");
+        let old_v1 = r#"{"schema_version":1,"output_language":"ko","internal_shortcuts":{"open_editor":["KeyP"]}}"#;
+        fs::write(&file, old_v1).unwrap();
+        let loaded = load_settings(&file).unwrap();
+        assert_eq!(loaded.export_resolution_preset, ExportResolutionPreset::Original);
+        assert_eq!(loaded.output_language, OutputLanguage::Ko);
+        assert_eq!(loaded.internal_shortcuts.get("open_editor"), Some(&vec!["KeyP".to_string()]));
+        assert_eq!(loaded.internal_shortcuts.get("toggle_pin_tool"), Some(&Vec::<String>::new()));
+
+        let unknown_preset = r#"{"schema_version":1,"output_language":"ja","export_resolution_preset":"future_8k"}"#;
+        fs::write(&file, unknown_preset).unwrap();
+        let loaded2 = load_settings(&file).unwrap();
+        assert_eq!(loaded2.export_resolution_preset, ExportResolutionPreset::Original);
+        assert_eq!(loaded2.output_language, OutputLanguage::Ja);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

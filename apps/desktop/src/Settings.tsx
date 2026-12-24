@@ -23,7 +23,8 @@ function Shortcuts({ d }: { d: Desktop }) {
     open_editor: t.editorTab, edit_selected_memo: t.memo, cycle_last_shape_kind: t.cycle, delete_selected: t.deleteBtn,
     undo: t.undo, redo: t.redo, set_semantic_default: t.semanticNames.unspecified, set_semantic_1: t.semanticNames.target,
     set_semantic_2: t.semanticNames.subject_motion, set_semantic_3: t.semanticNames.camera_motion,
-    set_semantic_4: t.semanticNames.composition, toggle_redact_tool: t.redact
+    set_semantic_4: t.semanticNames.composition, set_semantic_5: t.semanticNames.keep_fixed,
+    toggle_redact_tool: t.redact, toggle_pin_tool: t.pin, pick_color: t.pickColor
   };
   return <>
     <h2>{t.global}</h2>

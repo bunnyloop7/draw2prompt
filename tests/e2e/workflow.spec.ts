@@ -92,6 +92,15 @@ async function lasso(page: Page, x: number, y: number) {
   await page.keyboard.press("Control+z");
 }
 
+function expectMaskedRgba(rgba: number[]) {
+  expect(rgba[3]).toBe(255);
+  expect(rgba[0]).toBeLessThanOrEqual(160);
+  expect(rgba[1]).toBeLessThanOrEqual(170);
+  expect(rgba[2]).toBeLessThanOrEqual(190);
+  expect(rgba).not.toEqual([50, 150, 120, 255]);
+  expect(rgba).not.toEqual([231, 214, 168, 255]);
+}
+
 test("harness · crop, Sobel, IME, immutable links, redaction export and locales", async ({ page }, info) => {
   await page.goto(harness);
   await expect(page.locator("#topbarLangSelect")).toHaveValue("en");
@@ -122,7 +131,7 @@ test("harness · crop, Sobel, IME, immutable links, redaction export and locales
   expect((await geometry(page)).global_memo).toBe("Move fox  right");
   await page.keyboard.press("r");
   await draw(page, [865,15],[1260,95]);
-  expect(await pixel(page, 950,50)).toEqual([11,15,25,255]);
+  expectMaskedRgba(await pixel(page, 950,50));
   expect((await geometry(page)).redactions).toHaveLength(1);
   await capture(page, info, "harness");
   const download = page.waitForEvent("download");
@@ -131,7 +140,7 @@ test("harness · crop, Sobel, IME, immutable links, redaction export and locales
   expect(file.suggestedFilename()).toMatch(/\.png$/);
   await page.locator("#fileInput").setInputFiles((await file.path())!);
   await expect.poll(async () => (await geometry(page)).shapes.length).toBe(0);
-  expect(await pixel(page, 950,50)).toEqual([11,15,25,255]);
+  expectMaskedRgba(await pixel(page, 950,50));
   for (const lang of ["zh","ja","ko","en"]) {
     await page.locator("#topbarLangSelect").selectOption(lang);
     await expect(page.locator("html")).toHaveAttribute("lang",lang);
@@ -187,7 +196,9 @@ test("overlay · attach, window clip, pixel bake, clear and fresh handoff", asyn
   await page.keyboard.press("Enter");
   await expect.poll(() => calls(page)).toContain("overlay_report_cleared");
   await expect(stage(page)).toHaveCount(0);
-  expect(await pngPixel(page, "local", 75, 75)).toEqual([400,260,11,15,25,255]);
+  const localPx = await pngPixel(page, "local", 75, 75);
+  expect(localPx.slice(0, 2)).toEqual([400, 260]);
+  expectMaskedRgba(localPx.slice(2));
   await page.evaluate(() => window.bridge.prepare("next"));
   await page.locator("#captureModeSelect").selectOption("fullscreen");
   await expect.poll(() => calls(page)).toContain("overlay_set_capture_mode");
@@ -280,7 +291,9 @@ test("Mode 1 · sequential approval, real canvas export, gate, conflict review a
   await assertBlocked(page, "mode1");
   await button(page,"Mode 1 · API").click();
   await consent(page);
-  expect(await pngPixel(page,"preview",290,120)).toEqual([640,360,11,15,25,255]);
+  const previewPx = await pngPixel(page,"preview",290,120);
+  expect(previewPx.slice(0, 2)).toEqual([640, 360]);
+  expectMaskedRgba(previewPx.slice(2));
   await capture(page, info, "consent");
   await button(page,"Settings").click();
   await page.locator('[name=default_enter_backend]').selectOption("mode1");
@@ -294,7 +307,9 @@ test("Mode 1 · sequential approval, real canvas export, gate, conflict review a
   expect(request.external_text).not.toContain("__TEMP_PNG_PATH__");
   expect(request.external_text).not.toContain("[Reference Image]");
   expect(request.mode0_text).toContain("__TEMP_PNG_PATH__");
-  expect(await pngPixel(page,"request",290,120)).toEqual([640,360,11,15,25,255]);
+  const reqPx = await pngPixel(page,"request",290,120);
+  expect(reqPx.slice(0, 2)).toEqual([640, 360]);
+  expectMaskedRgba(reqPx.slice(2));
   await page.evaluate(() => window.bridge.finish(true));
   await expect(page.getByRole("alert")).toContainText("CLIPBOARD_CONFLICT");
   await expect(page.locator(".analysis h3")).toHaveText("Clipboard changed during analysis");
@@ -999,7 +1014,7 @@ test("pixel snapshots · same crop and mask in browser and desktop", async ({pag
     await draw(page,[80,40],[240,140]);
     await click(page,40,80);
     await expect(stage(page)).toHaveAttribute("width","320");
-    expect(await pixel(page, 120,90)).toEqual([11,15,25,255]);
+    expectMaskedRgba(await pixel(page, 120,90));
     // Compare the physical pixels. Element screenshots may include a fractional
     // CSS border pixel when platform fonts change the surrounding toolbar height.
     const png = await stage(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL().split(",")[1]);
@@ -1060,6 +1075,86 @@ test("editor · live selection readout and arrow-key nudging of shapes and redac
   expect(rAfter[0]).toBeGreaterThan(rBefore[0]);
   expect(rAfter[2]).toBeCloseTo(rBefore[2], 1);
   // Newly covered right strip (x=85, y=50, below arrow at y=40) is masked; vacated left strip (x=24, y=50) is unmasked
-  expect(await pixel(page, 85, 50)).toEqual([11, 15, 25, 255]);
-  expect(await pixel(page, 24, 50)).not.toEqual([11, 15, 25, 255]);
+  expectMaskedRgba(await pixel(page, 85, 50));
+  expect(await pixel(page, 24, 50)).toEqual([50, 150, 120, 255]);
+});
+
+test("v1.1 + v1.2 · direct manipulation, recrop undo, inline popover, pin, keep_fixed, export preset and Ctrl+V", async ({ page }) => {
+  await start(page, "&mode=fullscreen");
+  await button(page, "Screen Capture").click();
+  await expect(stage(page)).toBeVisible();
+  await coverage(page);
+
+  // Pin tool (P) + keep_fixed role (5)
+  await page.keyboard.press("p");
+  await click(page, 100, 100);
+  expect((await geometry(page)).schema_version).toBe(2);
+  expect((await geometry(page)).shapes[0]).toMatchObject({ n: 1, kind: "point" });
+
+  // Inline memo popover opens without blocking scrim and stays IME-safe
+  await page.keyboard.press("m");
+  await expect(page.locator(".memo-popover")).toBeVisible();
+  await expect(page.locator(".scrim")).toHaveCount(0);
+  await memo(page);
+  expect((await geometry(page)).shapes[0].memo).toBe("한글 메모");
+
+  // Keep-fixed rectangle (5) + direct drag move + resize handle
+  await page.keyboard.press("5");
+  await draw(page, [220, 80], [380, 80], [380, 200], [220, 200], [220, 82]);
+  expect((await geometry(page)).shapes[1]).toMatchObject({ n: 2, kind: "rect", semantic: "keep_fixed" });
+  const rectBefore = (await geometry(page)).shapes[1].bbox;
+  await draw(page, [300, 140], [340, 160]);
+  const rectMoved = (await geometry(page)).shapes[1].bbox;
+  expect(rectMoved[0]).toBeGreaterThan(rectBefore[0]);
+  expect(rectMoved[1]).toBeGreaterThan(rectBefore[1]);
+  // Resize bottom-right handle
+  const brX = Math.round(((rectMoved[0] + rectMoved[2]) / 100) * 640);
+  const brY = Math.round(((rectMoved[1] + rectMoved[3]) / 100) * 360);
+  await draw(page, [brX, brY], [brX + 40, brY + 30]);
+  const rectResized = (await geometry(page)).shapes[1].bbox;
+  expect(rectResized[2]).toBeGreaterThan(rectMoved[2]);
+
+  // Curved arrow + endpoint handle drag
+  await page.keyboard.press("2");
+  await draw(page, [100, 100], [200, 20], [300, 100]);
+  expect((await geometry(page)).shapes[2]).toMatchObject({ n: 3, kind: "arrow", from_ids: ["s1"] });
+  await expect(page.locator("#promptPreview")).toContainText("drawprompt-format: 2");
+  await expect(page.locator("#promptPreview")).toContainText("curved via");
+  await expect(page.locator("#promptPreview")).toContainText("keep fixed");
+  const endBefore = (await geometry(page)).shapes[2].arrow.end;
+  await draw(page, [300, 100], [420, 140]);
+  expect((await geometry(page)).shapes[2].arrow.end[0]).toBeGreaterThan(endBefore[0]);
+
+  // Re-crop drops out-of-bounds pin #1 and clipped arrow #3, preserves immutable #2, and single Undo restores all
+  await page.locator("#recropAdjustBtn").click();
+  await draw(page, [200, 40], [600, 320]);
+  expect((await geometry(page)).shapes.map((s: any) => s.n)).toEqual([2]);
+  await page.keyboard.press("Control+z");
+  expect((await geometry(page)).shapes.map((s: any) => s.n)).toEqual([1, 2, 3]);
+  expect((await geometry(page)).frame.crop_px).toEqual([0, 0, 640, 360]);
+
+  // Color picker (C) copies sRGB HEX via Rust IPC
+  await stage(page).hover({ position: { x: 40, y: 40 } });
+  await page.keyboard.press("c");
+  await expect.poll(() => calls(page)).toContain("copy_plain_text");
+  expect(await page.evaluate(() => window.bridge.data.copiedText)).toMatch(/^#[0-9A-F]{6}$/);
+
+  // Loupe & Zoom toggles work cleanly
+  await page.locator("#loupeBtn").click();
+  await expect(page.locator("#loupeBtn")).toHaveAttribute("aria-pressed", "true");
+  await page.locator("#zoomInBtn").click();
+  await expect(page.locator("#zoomFitBtn")).toContainText("125%");
+  await page.locator("#zoomFitBtn").click();
+  await expect(page.locator("#zoomFitBtn")).toContainText("100%");
+  await page.locator("#loupeBtn").click();
+
+  // Ctrl+V inside globalMemoInput does NOT trigger clipboard image capture; outside input DOES
+  const clipBefore = (await calls(page)).filter(c => c === "open_clipboard_image_session").length;
+  await page.locator("#globalMemoInput").click();
+  await page.keyboard.press("Control+v");
+  expect((await calls(page)).filter(c => c === "open_clipboard_image_session")).toHaveLength(clipBefore);
+  await page.locator("#globalMemoInput").press("Escape");
+  await stage(page).focus();
+  await page.keyboard.press("Control+v");
+  await expect.poll(async () => (await calls(page)).filter(c => c === "open_clipboard_image_session").length).toBe(clipBefore + 1);
 });

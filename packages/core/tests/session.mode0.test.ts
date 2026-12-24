@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  addPinShape,
   addRedactionBox,
   addStrokeShape,
   commitGlobalMemo,
+  computeArrowCurveApex,
+  computeExportDimensions,
   createCanvasSession,
   cycleShapeKind,
   DEFAULT_LANGUAGE,
@@ -14,13 +17,17 @@ import {
   isImeComposing,
   LANGUAGE_OPTIONS,
   maskSensitiveText,
+  moveSelectedEndpoint,
   moveSelectedItem,
+  recropSessionWithReport,
   redoSession,
+  resizeSelectedItem,
   resolveShortcutCommand,
   setGlobalMemo,
   setGlobalMemoDraft,
   setManualShapeLinks,
   setShapeKind,
+  snapPoint45,
   SUPPORTED_LANGUAGES,
   toWslPath,
   UI_MESSAGES,
@@ -287,7 +294,7 @@ describe("session state, immutable numbering, target linking, undo/redo, IME", (
 });
 
 describe("Mode 0 prompt formatting, security masking, and error catalog", () => {
-  it("formats Mode 0 with drawprompt-format: 1, default skillInstalled=false, host prefixes, WSL path, and ko/en", () => {
+  it("keeps drawprompt-format: 1 for v1-compatible docs and emits format: 2 when v2 features are used", () => {
     let s = createCanvasSession("cap_fmt_1", {
       source: "screen",
       width_px: 1920,
@@ -301,7 +308,6 @@ describe("Mode 0 prompt formatting, security masking, and error catalog", () => 
 
     const doc = exportSessionGeometry(s);
 
-    // Default skillInstalled=false: no /drawprompt or $drawprompt prefix
     const koDefault = formatMode0Output(doc, {
       profile: "local_cli_agent",
       host: "claude_code",
@@ -314,7 +320,6 @@ describe("Mode 0 prompt formatting, security masking, and error catalog", () => 
     expect(koDefault).toContain("[가려진 영역]");
     expect(koDefault).toContain("[확인 필요]");
 
-    // skillInstalled=true + Codex + WSL path
     const codexWsl = formatMode0Output(doc, {
       profile: "local_cli_agent",
       host: "codex",
@@ -324,6 +329,14 @@ describe("Mode 0 prompt formatting, security masking, and error catalog", () => 
       wslPath: true
     });
     expect(codexWsl.startsWith("$drawprompt\ndrawprompt-format: 1")).toBe(true);
+
+    const v2Scaled = formatMode0Output(exportSessionGeometry(s, "max_1568"), {
+      profile: "local_cli_agent",
+      host: "codex",
+      language: "en",
+      skillInstalled: true
+    });
+    expect(v2Scaled.startsWith("$drawprompt\ndrawprompt-format: 2")).toBe(true);
     expect(codexWsl).toContain("[Reference Image] /mnt/c/tmp/cap_fmt_1.png");
     expect(codexWsl).toContain("[Redactions] 1 sensitive region(s)");
 
@@ -421,5 +434,69 @@ describe("Mode 0 prompt formatting, security masking, and error catalog", () => 
       expect(ui.semanticButtons.target.length).toBeGreaterThan(0);
     }
     expect(getUiMessages(undefined)).toBe(UI_MESSAGES.en);
+  });
+
+  it("supports direct resize, endpoint drag, pin shapes, keep_fixed, recrop undo, curved arrows and export presets", () => {
+    const baseFrame = {
+      source: "screen" as const,
+      width_px: 2000,
+      height_px: 1000,
+      crop_px: [100, 100, 1000, 600] as [number, number, number, number],
+      scale_factor: 2
+    };
+    let s = createCanvasSession("cap_v2_ops", baseFrame);
+    s = addPinShape(s, [120, 150]);
+    s = updateShapeMemo(s, "s1", "Click here");
+    expect(s.shapes[0]?.kind).toBe("point");
+    expect(cycleShapeKind(s, "s1")).toBe(s);
+
+    s = { ...s, activeSemantic: "keep_fixed" };
+    s = addStrokeShape(s, makeRect(200, 100, 200, 150));
+    expect(s.shapes[1]?.semantic).toBe("keep_fixed");
+    s = resizeSelectedItem(s, [220, 120, 300, 200]);
+    expect(s.shapes[1]?.displayPointsPx[0]).toEqual([220, 120]);
+    expect(s.shapes[1]?.displayPointsPx[2]).toEqual([520, 320]);
+    expect(undoSession(s).shapes[1]?.displayPointsPx[0]).toEqual([200, 100]);
+
+    const curvedPts: RawPoint[] = [
+      { x: 120, y: 150 },
+      { x: 300, y: 30 },
+      { x: 500, y: 150 }
+    ];
+    s = { ...s, activeSemantic: "subject_motion" };
+    s = addStrokeShape(s, curvedPts);
+    expect(s.shapes[2]?.fromIds).toEqual(["s1"]);
+    const apex = computeArrowCurveApex(exportSessionGeometry(s).shapes[2]!.points, s.frame.crop_px);
+    expect(apex).not.toBeNull();
+    expect(formatMode0Output(exportSessionGeometry(s, "logical_1x"), { profile: "local_cli_agent", language: "en" }))
+      .toContain("curved via");
+    expect(formatMode0Output(exportSessionGeometry(s, "logical_1x"), { profile: "local_cli_agent", language: "en" }))
+      .toContain("Export 500 × 300 px");
+    expect(formatMode0Output(exportSessionGeometry(s), { profile: "local_cli_agent", language: "ko" }))
+      .toContain("고정·변경 금지");
+    expect(formatMode0Output(exportSessionGeometry(s), { profile: "local_cli_agent", language: "ko" }))
+      .toContain("지점:");
+
+    s = moveSelectedEndpoint(s, "end", [700, 250]);
+    expect(s.shapes[2]?.displayPointsPx.at(-1)).toEqual([700, 250]);
+    expect(undoSession(s).shapes[2]?.displayPointsPx.at(-1)).toEqual([500, 150]);
+
+    s = addRedactionBox(s, [50, 50, 120, 100]);
+    const recropped = recropSessionWithReport(s, [200, 100, 900, 600]);
+    expect(recropped.droppedShapes).toBe(0);
+    expect(recropped.state.redactions[0]?.bboxPx).toEqual([0, 50, 70, 100]);
+    const tight = recropSessionWithReport(recropped.state, [500, 100, 600, 600]);
+    expect(tight.droppedShapes).toBe(2);
+    expect(tight.state.shapes.map((sh) => sh.n)).toEqual([2]);
+    const restored = undoSession(tight.state);
+    expect(restored.frame.crop_px).toEqual([200, 100, 900, 600]);
+    expect(restored.shapes.map((sh) => sh.n)).toEqual([1, 2, 3]);
+
+    expect(computeExportDimensions([0, 0, 3136, 1568], 2, "original")).toEqual([3136, 1568]);
+    expect(computeExportDimensions([0, 0, 3136, 1568], 2, "logical_1x")).toEqual([1568, 784]);
+    expect(computeExportDimensions([0, 0, 3136, 1568], 1, "max_1568")).toEqual([1568, 784]);
+    expect(computeExportDimensions([0, 0, 3136, 1568], 1, "max_2048")).toEqual([2048, 1024]);
+    const snapped = snapPoint45([0, 0], [100, 10]);
+    expect(snapped[1]).toBeCloseTo(0, 5);
   });
 });

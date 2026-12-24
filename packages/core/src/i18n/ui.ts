@@ -181,21 +181,24 @@ export const UI_MESSAGES: Record<OutputLanguage, UiMessages> = {
       target: "1 Target",
       subject_motion: "2 Subject Motion",
       camera_motion: "3 Camera",
-      composition: "4 Composition"
+      composition: "4 Composition",
+      keep_fixed: "5 Keep Fixed"
     },
     semanticNames: {
       unspecified: "Default",
       target: "Target",
       subject_motion: "Subject Motion",
       camera_motion: "Camera",
-      composition: "Composition"
+      composition: "Composition",
+      keep_fixed: "Keep Fixed"
     },
     shapeKinds: {
       arrow: "Arrow",
       lasso: "Lasso",
       line: "Line",
       rect: "Rectangle",
-      ellipse: "Ellipse"
+      ellipse: "Ellipse",
+      point: "Pin"
     },
     edgeSnapBtn: (pct) => `Local Edge Snap (${pct}%)`,
 
@@ -227,7 +230,7 @@ export const UI_MESSAGES: Record<OutputLanguage, UiMessages> = {
     toLinkNone: "No end link",
     toLinkTarget: (n) => `To #${n}`,
     mode0PreviewTitle: "Mode 0 Output Preview",
-    geometryJsonTitle: "Geometry JSON v1",
+    geometryJsonTitle: "Geometry JSON v2",
 
     settingsProfileCardTitle: "Output Profile · Agent · Language",
     edgeSnapStrengthLabel: (pct) => `Edge Snap Strength (${pct}%)`,
@@ -301,21 +304,24 @@ export const UI_MESSAGES: Record<OutputLanguage, UiMessages> = {
       target: "1 目标区域",
       subject_motion: "2 主体移动",
       camera_motion: "3 镜头",
-      composition: "4 目标构图"
+      composition: "4 目标构图",
+      keep_fixed: "5 保持不变"
     },
     semanticNames: {
       unspecified: "默认",
       target: "目标区域",
       subject_motion: "主体移动",
       camera_motion: "镜头",
-      composition: "目标构图"
+      composition: "目标构图",
+      keep_fixed: "保持不变"
     },
     shapeKinds: {
       arrow: "箭头",
       lasso: "套索",
       line: "线段",
       rect: "矩形",
-      ellipse: "椭圆"
+      ellipse: "椭圆",
+      point: "标点"
     },
     edgeSnapBtn: (pct) => `局部边缘吸附 (${pct}%)`,
 
@@ -347,7 +353,7 @@ export const UI_MESSAGES: Record<OutputLanguage, UiMessages> = {
     toLinkNone: "无终点关联",
     toLinkTarget: (n) => `终点 #${n}`,
     mode0PreviewTitle: "Mode 0 输出预览",
-    geometryJsonTitle: "Geometry JSON v1",
+    geometryJsonTitle: "Geometry JSON v2",
 
     settingsProfileCardTitle: "输出配置 · 代理 · 语言",
     edgeSnapStrengthLabel: (pct) => `边缘吸附强度 (${pct}%)`,
@@ -420,21 +426,24 @@ export const UI_MESSAGES: Record<OutputLanguage, UiMessages> = {
       target: "1 対象指定",
       subject_motion: "2 被写体移動",
       camera_motion: "3 カメラ",
-      composition: "4 目標構図"
+      composition: "4 目標構図",
+      keep_fixed: "5 固定"
     },
     semanticNames: {
       unspecified: "既定",
       target: "対象指定",
       subject_motion: "被写体移動",
       camera_motion: "カメラ",
-      composition: "目標構図"
+      composition: "目標構図",
+      keep_fixed: "固定"
     },
     shapeKinds: {
       arrow: "矢印",
       lasso: "投げ縄",
       line: "線",
       rect: "矩形",
-      ellipse: "楕円"
+      ellipse: "楕円",
+      point: "ピン"
     },
     edgeSnapBtn: (pct) => `局所エッジスナップ (${pct}%)`,
 
@@ -466,7 +475,7 @@ export const UI_MESSAGES: Record<OutputLanguage, UiMessages> = {
     toLinkNone: "終点リンクなし",
     toLinkTarget: (n) => `終点 #${n}`,
     mode0PreviewTitle: "Mode 0 出力プレビュー",
-    geometryJsonTitle: "Geometry JSON v1",
+    geometryJsonTitle: "Geometry JSON v2",
 
     settingsProfileCardTitle: "出力プロファイル ・ エージェント ・ 言語",
     edgeSnapStrengthLabel: (pct) => `エッジスナップ強度 (${pct}%)`,
@@ -539,21 +548,24 @@ export const UI_MESSAGES: Record<OutputLanguage, UiMessages> = {
       target: "1 대상 지정",
       subject_motion: "2 피사체 이동",
       camera_motion: "3 카메라",
-      composition: "4 목표 구도"
+      composition: "4 목표 구도",
+      keep_fixed: "5 고정"
     },
     semanticNames: {
       unspecified: "기본",
       target: "대상 지정",
       subject_motion: "피사체 이동",
       camera_motion: "카메라",
-      composition: "목표 구도"
+      composition: "목표 구도",
+      keep_fixed: "고정"
     },
     shapeKinds: {
       arrow: "화살표",
       lasso: "라쏘",
       line: "머리 없는 선",
       rect: "사각형",
-      ellipse: "원"
+      ellipse: "원",
+      point: "핀"
     },
     edgeSnapBtn: (pct) => `국소 에지 스냅 (${pct}%)`,
 
@@ -585,7 +597,7 @@ export const UI_MESSAGES: Record<OutputLanguage, UiMessages> = {
     toLinkNone: "도착 연결 없음",
     toLinkTarget: (n) => `도착 #${n}`,
     mode0PreviewTitle: "Mode 0 출력 미리보기",
-    geometryJsonTitle: "Geometry JSON v1",
+    geometryJsonTitle: "Geometry JSON v2",
 
     settingsProfileCardTitle: "출력 프로파일 · 에이전트 · 언어",
     edgeSnapStrengthLabel: (pct) => `에지 스냅 강도 (${pct}%)`,

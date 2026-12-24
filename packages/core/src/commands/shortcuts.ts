@@ -15,8 +15,11 @@ export type CanvasCommandId =
   | "set_semantic_2"
   | "set_semantic_3"
   | "set_semantic_4"
+  | "set_semantic_5"
   | "set_semantic_default"
-  | "toggle_redact_tool";
+  | "toggle_redact_tool"
+  | "toggle_pin_tool"
+  | "pick_color";
 
 /** Memo text-edit mode commands (fixed bindings: Enter / Esc / Mod+Enter). */
 export type TextEditCommandId = "confirm_text_edit" | "cancel_text_edit";
@@ -37,8 +40,11 @@ export const CANVAS_COMMAND_IDS: readonly CanvasCommandId[] = [
   "set_semantic_2",
   "set_semantic_3",
   "set_semantic_4",
+  "set_semantic_5",
   "set_semantic_default",
-  "toggle_redact_tool"
+  "toggle_redact_tool",
+  "toggle_pin_tool",
+  "pick_color"
 ];
 
 /** Commands that must always keep at least one binding. */
@@ -121,8 +127,11 @@ export const DEFAULT_INTERNAL_SHORTCUTS: InternalShortcutMap = {
   set_semantic_2: ["Digit2"],
   set_semantic_3: ["Digit3"],
   set_semantic_4: ["Digit4"],
+  set_semantic_5: ["Digit5"],
   set_semantic_default: ["Digit0"],
-  toggle_redact_tool: ["KeyR"]
+  toggle_redact_tool: ["KeyR"],
+  toggle_pin_tool: ["KeyP"],
+  pick_color: ["KeyC"]
 };
 
 function isCanvasCommand(id: string): id is CanvasCommandId {

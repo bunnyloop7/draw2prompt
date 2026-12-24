@@ -3,6 +3,8 @@ import type {
   BBoxPct,
   CropPx,
   Direction8,
+  ExportPx,
+  ExportResolutionPreset,
   GridCell,
   PointPct,
   PointPx,
@@ -194,6 +196,73 @@ function rdpPass(points: readonly PointPx[], epsilon: number): PointPx[] {
     return [...left.slice(0, -1), ...right];
   }
   return [first, last];
+}
+
+export function computeExportDimensions(
+  crop: CropPx,
+  scaleFactor: number | null,
+  preset: ExportResolutionPreset = "original"
+): ExportPx {
+  const w = Math.max(1, Math.round(crop[2]));
+  const h = Math.max(1, Math.round(crop[3]));
+  if (preset === "original") return [w, h];
+  if (preset === "logical_1x") {
+    const scale = scaleFactor && scaleFactor > 1 ? scaleFactor : 1;
+    if (scale <= 1) return [w, h];
+    return [Math.max(1, Math.round(w / scale)), Math.max(1, Math.round(h / scale))];
+  }
+  const maxLongEdge = preset === "max_1568" ? 1568 : 2048;
+  const longEdge = Math.max(w, h);
+  if (longEdge <= maxLongEdge) return [w, h];
+  const ratio = maxLongEdge / longEdge;
+  return [Math.max(1, Math.round(w * ratio)), Math.max(1, Math.round(h * ratio))];
+}
+
+export function computeArrowCurveApex(
+  pointsPct: readonly PointPct[],
+  crop: CropPx
+): PointPct | null {
+  if (pointsPct.length < 3) return null;
+  const ptsPx = pointsPct.map((p) => pctToPx(p, crop));
+  const start = ptsPx[0]!;
+  const end = ptsPx[ptsPx.length - 1]!;
+  const chord = Math.hypot(end[0] - start[0], end[1] - start[1]);
+  const diag = Math.hypot(crop[2], crop[3]);
+  if (chord < 8 || diag < 1) return null;
+
+  let maxDist = 0;
+  let apexIdx = -1;
+  for (let i = 1; i < ptsPx.length - 1; i++) {
+    const d = pointToSegmentDist(ptsPx[i]!, start, end);
+    if (d > maxDist) {
+      maxDist = d;
+      apexIdx = i;
+    }
+  }
+  if (apexIdx < 0) return null;
+  if (maxDist / chord < 0.12 || maxDist / diag < 0.025) return null;
+  return pointsPct[apexIdx]!;
+}
+
+export function snapPoint45(origin: PointPx, current: PointPx): PointPx {
+  const dx = current[0] - origin[0];
+  const dy = current[1] - origin[1];
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) return current;
+  const angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+  return [origin[0] + Math.cos(angle) * len, origin[1] + Math.sin(angle) * len];
+}
+
+export function snapRectSquare(
+  origin: PointPx,
+  current: PointPx
+): [number, number, number, number] {
+  const dx = current[0] - origin[0];
+  const dy = current[1] - origin[1];
+  const side = Math.max(Math.abs(dx), Math.abs(dy));
+  const sx = dx < 0 ? origin[0] - side : origin[0];
+  const sy = dy < 0 ? origin[1] - side : origin[1];
+  return [sx, sy, side, side];
 }
 
 export function rdpSimplify(

@@ -1,8 +1,12 @@
 import type {
   EditableRedaction,
   EditableShape,
+  ExportResolutionPreset,
+  GeometryDocument,
   GeometryDocumentV1,
+  GeometryDocumentV2,
   GeometryFrame,
+  GeometryFrameV2,
   GeometryRedaction,
   GeometryShape
 } from "../types.js";
@@ -10,6 +14,7 @@ import {
   bboxPxToPct,
   computeArrowMetrics,
   computeBBoxPx,
+  computeExportDimensions,
   computeGridCell,
   pxToPct
 } from "./math.js";
@@ -31,17 +36,11 @@ export interface BuildGeometryInput {
   shapes: readonly EditableShape[];
   redactions: readonly EditableRedaction[];
   globalMemo: string | null;
+  exportResolutionPreset?: ExportResolutionPreset;
 }
 
-export function buildGeometryDocumentV1(
-  input: BuildGeometryInput
-): GeometryDocumentV1 {
+function buildShapesAndRedactions(input: BuildGeometryInput) {
   const crop = input.frame.crop_px;
-  const frame: GeometryFrame = {
-    ...input.frame,
-    scale_factor: input.frame.source === "screen" ? input.frame.scale_factor : null
-  };
-
   const shapes: GeometryShape[] = input.shapes.map((s) => {
     const pointsPct = s.displayPointsPx.map((pt) => pxToPct(pt, crop));
     const bboxPx = computeBBoxPx(s.displayPointsPx);
@@ -76,7 +75,17 @@ export function buildGeometryDocumentV1(
   }));
 
   const trimmedGlobal = exportMemo(input.globalMemo, GLOBAL_MEMO_MAX_LENGTH);
+  return { shapes, redactions, global_memo: trimmedGlobal };
+}
 
+export function buildGeometryDocumentV1(
+  input: BuildGeometryInput
+): GeometryDocumentV1 {
+  const frame: GeometryFrame = {
+    ...input.frame,
+    scale_factor: input.frame.source === "screen" ? input.frame.scale_factor : null
+  };
+  const { shapes, redactions, global_memo } = buildShapesAndRedactions(input);
   return {
     schema: "draw2prompt/geometry",
     schema_version: 1,
@@ -84,7 +93,34 @@ export function buildGeometryDocumentV1(
     frame,
     shapes,
     redactions,
-    global_memo: trimmedGlobal
+    global_memo
+  };
+}
+
+export function buildGeometryDocumentV2(
+  input: BuildGeometryInput
+): GeometryDocumentV2 {
+  const scaleFactor =
+    input.frame.source === "screen" ? input.frame.scale_factor : null;
+  const exportPx = computeExportDimensions(
+    input.frame.crop_px,
+    scaleFactor,
+    input.exportResolutionPreset ?? "original"
+  );
+  const frame: GeometryFrameV2 = {
+    ...input.frame,
+    scale_factor: scaleFactor,
+    export_px: exportPx
+  };
+  const { shapes, redactions, global_memo } = buildShapesAndRedactions(input);
+  return {
+    schema: "draw2prompt/geometry",
+    schema_version: 2,
+    capture_id: input.captureId,
+    frame,
+    shapes,
+    redactions,
+    global_memo
   };
 }
 
@@ -94,7 +130,7 @@ export interface IntegrityIssue {
 }
 
 export function validateGeometryIntegrity(
-  doc: GeometryDocumentV1
+  doc: GeometryDocument
 ): IntegrityIssue[] {
   const issues: IntegrityIssue[] = [];
   const [cx, cy, cw, ch] = doc.frame.crop_px;
@@ -103,6 +139,15 @@ export function validateGeometryIntegrity(
       path: "frame.crop_px",
       message: "crop_px exceeds frame width_px/height_px bounds"
     });
+  }
+  if ("export_px" in doc.frame) {
+    const [ew, eh] = doc.frame.export_px;
+    if (ew < 1 || eh < 1 || ew > cw || eh > ch) {
+      issues.push({
+        path: "frame.export_px",
+        message: "export_px must be within 1..crop_px bounds"
+      });
+    }
   }
   if (doc.frame.source !== "screen" && doc.frame.scale_factor !== null) {
     issues.push({

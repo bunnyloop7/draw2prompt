@@ -1,9 +1,11 @@
 import type {
   ActiveTool,
   CanvasInputMode,
+  CropPx,
   EditableRedaction,
   EditableShape,
-  GeometryDocumentV1,
+  ExportResolutionPreset,
+  GeometryDocumentV2,
   GeometryFrame,
   PointPx,
   RawPoint,
@@ -12,11 +14,12 @@ import type {
 } from "../types.js";
 import { classifyStroke, rebuildPointsForKind } from "../geometry/classify.js";
 import { snapLassoToEdges } from "../geometry/edgeSnap.js";
-import { buildGeometryDocumentV1 } from "../geometry/export.js";
+import { buildGeometryDocumentV2 } from "../geometry/export.js";
 import { computeAutoTargetLinks, pruneDanglingLinks } from "../geometry/links.js";
 import { clamp, computeBBoxPx } from "../geometry/math.js";
 
 interface SessionSnapshot {
+  cropPx: CropPx;
   shapes: EditableShape[];
   redactions: EditableRedaction[];
   globalMemo: string | null;
@@ -51,6 +54,7 @@ const KIND_CYCLE_ORDER: readonly ShapeKind[] = [
 
 function cloneSnapshot(state: CanvasSessionState): SessionSnapshot {
   return {
+    cropPx: [...state.frame.crop_px] as CropPx,
     shapes: state.shapes.map((s) => ({
       ...s,
       rawPoints: s.rawPoints.map((p) => ({ ...p })),
@@ -174,6 +178,44 @@ export function addStrokeShape(
   };
 }
 
+export function addPinShape(
+  state: CanvasSessionState,
+  pointPx: PointPx
+): CanvasSessionState {
+  const [, , cropW, cropH] = state.frame.crop_px;
+  if (cropW <= 0 || cropH <= 0) return state;
+  const x = clamp(pointPx[0], 0, cropW);
+  const y = clamp(pointPx[1], 0, cropH);
+  const n = state.nextShapeNumber;
+  const id = `s${n}`;
+  const pinShape: EditableShape = {
+    id,
+    n,
+    kind: "point",
+    semantic: state.activeSemantic,
+    semanticSource: state.activeSemantic === "unspecified" ? "inferred" : "user",
+    rawPoints: [{ x, y }],
+    displayPointsPx: [[x, y]],
+    fromIds: [],
+    toIds: [],
+    targetSource: "auto",
+    memo: null,
+    snapDisabled: false,
+    snapApplied: false
+  };
+
+  const { undoStack, redoStack } = pushUndo(state);
+  return {
+    ...state,
+    shapes: [...state.shapes, pinShape],
+    selectedShapeId: id,
+    selectedRedactionId: null,
+    nextShapeNumber: n + 1,
+    undoStack,
+    redoStack
+  };
+}
+
 export function addRedactionBox(
   state: CanvasSessionState,
   bboxPx: [number, number, number, number]
@@ -203,6 +245,9 @@ export function setShapeKind(
 ): CanvasSessionState {
   const target = state.shapes.find((s) => s.id === shapeId);
   if (!target || target.kind === nextKind) return state;
+  if ((target.kind === "point" && target.rawPoints.length < 2) || nextKind === "point") {
+    return state;
+  }
 
   const { undoStack, redoStack } = pushUndo(state);
   const updatedList = state.shapes.map((s) => {
@@ -244,7 +289,7 @@ export function cycleShapeKind(
   const id = shapeId ?? state.selectedShapeId ?? state.shapes[state.shapes.length - 1]?.id;
   if (!id) return state;
   const shape = state.shapes.find((s) => s.id === id);
-  if (!shape) return state;
+  if (!shape || shape.kind === "point") return state;
   const idx = KIND_CYCLE_ORDER.indexOf(shape.kind);
   const nextKind = KIND_CYCLE_ORDER[(idx + 1) % KIND_CYCLE_ORDER.length]!;
   return setShapeKind(state, id, nextKind);
@@ -491,6 +536,266 @@ export function moveSelectedItem(
   return state;
 }
 
+export function resizeSelectedItem(
+  state: CanvasSessionState,
+  nextBBoxPx: [number, number, number, number],
+  options: MoveSelectedOptions = {}
+): CanvasSessionState {
+  const [, , cropW, cropH] = state.frame.crop_px;
+  if (cropW <= 0 || cropH <= 0) return state;
+  const scale = state.frame.scale_factor && state.frame.scale_factor > 0 ? state.frame.scale_factor : 1;
+  const minSize = 4 * scale;
+  const x1 = clamp(nextBBoxPx[0], 0, cropW);
+  const y1 = clamp(nextBBoxPx[1], 0, cropH);
+  const x2 = clamp(nextBBoxPx[0] + nextBBoxPx[2], 0, cropW);
+  const y2 = clamp(nextBBoxPx[1] + nextBBoxPx[3], 0, cropH);
+  const rx = Math.min(x1, x2);
+  const ry = Math.min(y1, y2);
+  const rw = Math.abs(x2 - x1);
+  const rh = Math.abs(y2 - y1);
+  if (rw < minSize || rh < minSize) return state;
+  const recordUndo = options.recordUndo ?? true;
+
+  if (state.selectedShapeId) {
+    const id = state.selectedShapeId;
+    const target = state.shapes.find((s) => s.id === id);
+    if (!target || (target.kind !== "rect" && target.kind !== "ellipse")) return state;
+
+    const rawCorners: RawPoint[] = [
+      { x: rx, y: ry },
+      { x: rx + rw, y: ry },
+      { x: rx + rw, y: ry + rh },
+      { x: rx, y: ry + rh }
+    ];
+    const nextDisplay = rebuildPointsForKind(rawCorners, target.kind, state.frame.scale_factor);
+    const resizedShapes = state.shapes.map((s) =>
+      s.id === id
+        ? {
+            ...s,
+            rawPoints: rawCorners,
+            displayPointsPx: nextDisplay,
+            snapApplied: false
+          }
+        : s
+    );
+    const finalShapes = resizedShapes.map((s) => {
+      if (s.targetSource !== "auto" || (s.kind !== "arrow" && s.kind !== "line")) return s;
+      const links = computeAutoTargetLinks(s, resizedShapes, state.frame.scale_factor);
+      return { ...s, fromIds: links.fromIds, toIds: links.toIds };
+    });
+    const history = recordUndo
+      ? pushUndo(state)
+      : { undoStack: state.undoStack, redoStack: state.redoStack };
+    return { ...state, shapes: finalShapes, ...history };
+  }
+
+  if (state.selectedRedactionId) {
+    const id = state.selectedRedactionId;
+    const target = state.redactions.find((r) => r.id === id);
+    if (!target) return state;
+    const history = recordUndo
+      ? pushUndo(state)
+      : { undoStack: state.undoStack, redoStack: state.redoStack };
+    return {
+      ...state,
+      redactions: state.redactions.map((r) =>
+        r.id === id ? { ...r, bboxPx: [rx, ry, rw, rh] } : r
+      ),
+      ...history
+    };
+  }
+
+  return state;
+}
+
+export function moveSelectedEndpoint(
+  state: CanvasSessionState,
+  end: "start" | "end",
+  nextPtPx: PointPx,
+  options: MoveSelectedOptions = {}
+): CanvasSessionState {
+  if (!state.selectedShapeId) return state;
+  const [, , cropW, cropH] = state.frame.crop_px;
+  if (cropW <= 0 || cropH <= 0) return state;
+  const id = state.selectedShapeId;
+  const target = state.shapes.find((s) => s.id === id);
+  if (!target || (target.kind !== "arrow" && target.kind !== "line") || target.displayPointsPx.length < 2) {
+    return state;
+  }
+
+  const nx = clamp(nextPtPx[0], 0, cropW);
+  const ny = clamp(nextPtPx[1], 0, cropH);
+  const pts = target.displayPointsPx;
+  const oldPt = end === "start" ? pts[0]! : pts[pts.length - 1]!;
+  const otherPt = end === "start" ? pts[pts.length - 1]! : pts[0]!;
+  const scale = state.frame.scale_factor && state.frame.scale_factor > 0 ? state.frame.scale_factor : 1;
+  if (Math.hypot(nx - otherPt[0], ny - otherPt[1]) < 4 * scale) return state;
+
+  const dx = nx - oldPt[0];
+  const dy = ny - oldPt[1];
+  if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6) return state;
+
+  const deform = (list: readonly PointPx[]): PointPx[] => {
+    const last = Math.max(1, list.length - 1);
+    return list.map(([px, py], i) => {
+      const w = end === "start" ? 1 - i / last : i / last;
+      return [clamp(px + dx * w, 0, cropW), clamp(py + dy * w, 0, cropH)];
+    });
+  };
+
+  const nextDisplay = deform(pts);
+  const rawLast = Math.max(1, target.rawPoints.length - 1);
+  const nextRaw: RawPoint[] = target.rawPoints.map((p, i) => {
+    const w = end === "start" ? 1 - i / rawLast : i / rawLast;
+    return { ...p, x: clamp(p.x + dx * w, 0, cropW), y: clamp(p.y + dy * w, 0, cropH) };
+  });
+
+  const movedShapes = state.shapes.map((s) =>
+    s.id === id ? { ...s, displayPointsPx: nextDisplay, rawPoints: nextRaw } : s
+  );
+  const finalShapes = movedShapes.map((s) => {
+    if (s.id !== id || s.targetSource !== "auto") return s;
+    const links = computeAutoTargetLinks(s, movedShapes, state.frame.scale_factor);
+    return { ...s, fromIds: links.fromIds, toIds: links.toIds };
+  });
+  const recordUndo = options.recordUndo ?? true;
+  const history = recordUndo
+    ? pushUndo(state)
+    : { undoStack: state.undoStack, redoStack: state.redoStack };
+  return { ...state, shapes: finalShapes, ...history };
+}
+
+export interface RecropResult {
+  state: CanvasSessionState;
+  droppedShapes: number;
+  droppedRedactions: number;
+}
+
+export function recropSessionWithReport(
+  state: CanvasSessionState,
+  nextCropPx: CropPx
+): RecropResult {
+  const nx = Math.max(0, Math.min(state.frame.width_px - 2, Math.floor(nextCropPx[0])));
+  const ny = Math.max(0, Math.min(state.frame.height_px - 2, Math.floor(nextCropPx[1])));
+  const nw = Math.max(2, Math.min(state.frame.width_px - nx, Math.ceil(nextCropPx[2])));
+  const nh = Math.max(2, Math.min(state.frame.height_px - ny, Math.ceil(nextCropPx[3])));
+  const normalized: CropPx = [nx, ny, nw, nh];
+  const [ox, oy, ow, oh] = state.frame.crop_px;
+  if (nx === ox && ny === oy && nw === ow && nh === oh) {
+    return { state, droppedShapes: 0, droppedRedactions: 0 };
+  }
+
+  const dx = ox - nx;
+  const dy = oy - ny;
+  let droppedShapes = 0;
+  let droppedRedactions = 0;
+
+  const keptShapes: EditableShape[] = [];
+  for (const s of state.shapes) {
+    const shifted = s.displayPointsPx.map(([x, y]) => [x + dx, y + dy] as PointPx);
+    if (s.kind === "point") {
+      const pt = shifted[0];
+      if (!pt || pt[0] < 0 || pt[0] > nw || pt[1] < 0 || pt[1] > nh) {
+        droppedShapes++;
+        continue;
+      }
+      keptShapes.push({
+        ...s,
+        displayPointsPx: [[pt[0], pt[1]]],
+        rawPoints: [{ x: pt[0], y: pt[1] }]
+      });
+      continue;
+    }
+
+    if (s.kind === "arrow" || s.kind === "line") {
+      const start = shifted[0];
+      const end = shifted[shifted.length - 1];
+      const inBounds = (p?: PointPx) =>
+        Boolean(p && p[0] >= 0 && p[0] <= nw && p[1] >= 0 && p[1] <= nh);
+      if (!inBounds(start) || !inBounds(end)) {
+        droppedShapes++;
+        continue;
+      }
+    }
+    const [bx, by, bw, bh] = computeBBoxPx(shifted);
+    const overlaps = bx + bw > 0 && bx < nw && by + bh > 0 && by < nh;
+    if (!overlaps) {
+      droppedShapes++;
+      continue;
+    }
+    const clampedPts: PointPx[] = shifted.map(([x, y]) => [clamp(x, 0, nw), clamp(y, 0, nh)]);
+    const clampedRaw: RawPoint[] = s.rawPoints.map((p) => ({
+      ...p,
+      x: clamp(p.x + dx, 0, nw),
+      y: clamp(p.y + dy, 0, nh)
+    }));
+    const displayPointsPx =
+      s.kind === "rect" || s.kind === "ellipse"
+        ? rebuildPointsForKind(
+            clampedPts.map(([x, y]) => ({ x, y })),
+            s.kind,
+            state.frame.scale_factor
+          )
+        : clampedPts;
+    keptShapes.push({
+      ...s,
+      displayPointsPx,
+      rawPoints: clampedRaw
+    });
+  }
+
+  const pruned = pruneDanglingLinks(keptShapes);
+  const relinkedShapes = pruned.map((s) => {
+    if (s.targetSource !== "auto" || (s.kind !== "arrow" && s.kind !== "line")) return s;
+    const links = computeAutoTargetLinks(s, pruned, state.frame.scale_factor);
+    return { ...s, fromIds: links.fromIds, toIds: links.toIds };
+  });
+
+  const keptRedactions: EditableRedaction[] = [];
+  for (const r of state.redactions) {
+    const x1 = clamp(r.bboxPx[0] + dx, 0, nw);
+    const y1 = clamp(r.bboxPx[1] + dy, 0, nh);
+    const x2 = clamp(r.bboxPx[0] + r.bboxPx[2] + dx, 0, nw);
+    const y2 = clamp(r.bboxPx[1] + r.bboxPx[3] + dy, 0, nh);
+    if (x2 - x1 < 1 || y2 - y1 < 1) {
+      droppedRedactions++;
+      continue;
+    }
+    keptRedactions.push({ ...r, bboxPx: [x1, y1, x2 - x1, y2 - y1] });
+  }
+
+  const keptShapeIds = new Set(relinkedShapes.map((s) => s.id));
+  const keptRedactionIds = new Set(keptRedactions.map((r) => r.id));
+  const { undoStack, redoStack } = pushUndo(state);
+  return {
+    state: {
+      ...state,
+      frame: { ...state.frame, crop_px: normalized },
+      shapes: relinkedShapes,
+      redactions: keptRedactions,
+      selectedShapeId:
+        state.selectedShapeId && keptShapeIds.has(state.selectedShapeId)
+          ? state.selectedShapeId
+          : null,
+      selectedRedactionId:
+        state.selectedRedactionId && keptRedactionIds.has(state.selectedRedactionId)
+          ? state.selectedRedactionId
+          : null,
+      undoStack,
+      redoStack
+    },
+    droppedShapes,
+    droppedRedactions
+  };
+}
+
+export function recropSession(
+  state: CanvasSessionState,
+  nextCropPx: CropPx
+): CanvasSessionState {
+  return recropSessionWithReport(state, nextCropPx).state;
+}
+
 export function deleteSelectedItem(state: CanvasSessionState): CanvasSessionState {
   if (state.selectedShapeId) {
     const id = state.selectedShapeId;
@@ -567,6 +872,7 @@ export function undoSession(state: CanvasSessionState): CanvasSessionState {
   const current = cloneSnapshot(state);
   return {
     ...state,
+    frame: { ...state.frame, crop_px: prev.cropPx },
     shapes: prev.shapes,
     redactions: prev.redactions,
     globalMemo: prev.globalMemo,
@@ -583,6 +889,7 @@ export function redoSession(state: CanvasSessionState): CanvasSessionState {
   const current = cloneSnapshot(state);
   return {
     ...state,
+    frame: { ...state.frame, crop_px: next.cropPx },
     shapes: next.shapes,
     redactions: next.redactions,
     globalMemo: next.globalMemo,
@@ -594,13 +901,15 @@ export function redoSession(state: CanvasSessionState): CanvasSessionState {
 }
 
 export function exportSessionGeometry(
-  state: CanvasSessionState
-): GeometryDocumentV1 {
-  return buildGeometryDocumentV1({
+  state: CanvasSessionState,
+  exportResolutionPreset: ExportResolutionPreset = "original"
+): GeometryDocumentV2 {
+  return buildGeometryDocumentV2({
     captureId: state.captureId,
     frame: state.frame,
     shapes: state.shapes,
     redactions: state.redactions,
-    globalMemo: state.globalMemo
+    globalMemo: state.globalMemo,
+    exportResolutionPreset
   });
 }

@@ -1,9 +1,10 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
-  cycleShapeKind, deleteSelectedItem, exportSessionGeometry, GLOBAL_MEMO_MAX_LENGTH, moveSelectedItem, redoSession, releaseEdgeSnap,
-  resolveInternalShortcuts, resolveShortcutCommand, SEMANTIC_COLORS, setGlobalMemoDraft, commitGlobalMemo, setManualShapeLinks,
-  setShapeKind, SHAPE_MEMO_MAX_LENGTH, snapLassoShape, undoSession, updateShapeMemo, updateShapeSemantic, type CanvasSessionState,
-  type SemanticRole, type ShapeKind
+  clamp, computeBBoxPx, cycleShapeKind, deleteSelectedItem, exportSessionGeometry, GLOBAL_MEMO_MAX_LENGTH,
+  moveSelectedItem, redoSession, releaseEdgeSnap, resolveInternalShortcuts, resolveShortcutCommand,
+  SEMANTIC_COLORS, setGlobalMemoDraft, commitGlobalMemo, setManualShapeLinks, setShapeKind,
+  SHAPE_MEMO_MAX_LENGTH, snapLassoShape, undoSession, updateShapeMemo, updateShapeSemantic,
+  type CanvasSessionState, type SemanticRole, type ShapeKind
 } from "@draw2prompt/core";
 import { actionLabel, Icon, keyLabel, OutputOptions, shortcutLabel } from "./Controls";
 import { crop, formatted, safeText, snapSource, type ChangePrefs, type Frame, type Preferences } from "./model";
@@ -12,7 +13,7 @@ import { messages } from "./messages";
 import type { DefaultEnterBackend } from "../tauriApi";
 
 const roles = Object.keys(SEMANTIC_COLORS) as SemanticRole[];
-const kinds: ShapeKind[] = ["arrow", "lasso", "line", "rect", "ellipse"];
+const kinds: Exclude<ShapeKind, "point">[] = ["arrow", "lasso", "line", "rect", "ellipse"];
 interface Props {
   frame: Frame;
   prefs: Preferences;
@@ -30,21 +31,37 @@ interface Props {
   noWindow: () => void;
   extra?: ReactNode;
   download?: () => void;
+  notify?: (text: string) => void;
+  copyColor?: (hex: string) => void;
 }
 
 export function Editor({ frame: f, prefs: p, update, change, backend, overlay, copy, cancel, expand,
-  ready, noWindow, busy, reviewing, fallback, extra, download }: Props) {
+  ready, noWindow, busy, reviewing, fallback, extra, download, notify, copyColor }: Props) {
   const s = f.session, t = messages(p.output_language);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const [popoverPos, setPopoverPos] = useState<CSSProperties>();
   const [link, setLink] = useState<"from" | "to" | null>(null);
   const [strength, setStrength] = useState<number>();
+  const [recropping, setRecropping] = useState(false);
+  const [showLoupe, setShowLoupe] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState<[number, number]>([0, 0]);
+  const [localToast, setLocalToast] = useState("");
   const globalInput = useRef<HTMLInputElement>(null);
+  const cursorHexRef = useRef<string | null>(null);
   const selected = s.shapes.find(shape => shape.id === s.selectedShapeId);
   const shortcuts = resolveInternalShortcuts(p.internal_shortcuts);
   const dimensions = s.frame.crop_px.slice(2).join(" × ");
   const bind = (id: keyof typeof shortcuts) => keyLabel(p, id);
   const keys = (id: keyof typeof shortcuts) => shortcuts[id].map(shortcutLabel).join(" / ");
+  const toast = (msg: string) => {
+    if (notify) notify(msg);
+    else {
+      setLocalToast(msg);
+      window.setTimeout(() => setLocalToast(prev => prev === msg ? "" : prev), 2600);
+    }
+  };
   const session = (next: CanvasSessionState) => {
     setLink(null);
     update({ ...f, session: next });
@@ -61,12 +78,33 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
 
   function edit(id: string) {
     setLink(null);
-    setDraft(s.shapes.find(shape => shape.id === id)?.memo ?? "");
+    const shape = s.shapes.find(item => item.id === id);
+    setDraft(shape?.memo ?? "");
+    const canvasEl = document.getElementById("stageCanvas") as HTMLCanvasElement | null;
+    if (canvasEl && shape && shape.displayPointsPx.length > 0) {
+      const rect = canvasEl.getBoundingClientRect();
+      const [bx, by, bw, bh] = computeBBoxPx(shape.displayPointsPx);
+      const sx = rect.left + ((bx + bw / 2) * rect.width) / Math.max(1, canvasEl.width);
+      const sy = rect.top + ((by + bh) * rect.height) / Math.max(1, canvasEl.height) + 12;
+      const popW = Math.min(340, window.innerWidth - 16);
+      const popH = 112;
+      const left = clamp(sx - popW / 2, 8, Math.max(8, window.innerWidth - popW - 8));
+      const top = sy + popH <= window.innerHeight - 8
+        ? clamp(sy, 8, Math.max(8, window.innerHeight - popH - 8))
+        : clamp(rect.top + (by * rect.height) / Math.max(1, canvasEl.height) - popH - 12, 8, Math.max(8, window.innerHeight - popH - 8));
+      setPopoverPos({ left, top, width: popW });
+    } else {
+      setPopoverPos(undefined);
+    }
     setEditing(id);
   }
 
   function submit(next: Frame, secondary: boolean) {
     if (busy) return;
+    if (recropping) {
+      setRecropping(false);
+      return;
+    }
     if (next.selecting) {
       change({ last_capture_mode: "fullscreen" });
       update(crop(next, [0, 0, next.source.width, next.source.height]));
@@ -75,6 +113,14 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
 
   function draw(role: SemanticRole) { session({ ...s, activeSemantic: role, activeTool: "draw" }); }
   function redact() { session({ ...s, activeTool: s.activeTool === "redact" ? "draw" : "redact" }); }
+  function pin() { session({ ...s, activeTool: s.activeTool === "pin" ? "draw" : "pin" }); }
+  function pickColor() {
+    const hex = cursorHexRef.current;
+    if (!hex) return;
+    if (copyColor) copyColor(hex);
+    else void navigator.clipboard?.writeText(hex).catch(() => {});
+    toast(`${hex} ${t.colorCopied}`);
+  }
   function applyMemo() {
     if (!editing) return f;
     const next = { ...f, session: updateShapeMemo(s, editing, draft) };
@@ -83,8 +129,6 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
     return next;
   }
 
-  // Swap the keyboard handler in the same commit as the frame. An Enter
-  // dispatched immediately after loading an image must never crop the old one.
   useLayoutEffect(() => {
     function keydown(e: KeyboardEvent) {
       if (busy || e.defaultPrevented) return;
@@ -95,8 +139,7 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
       const cmd = resolveShortcutCommand(e, "canvas", shortcuts);
       if (cmd) {
         if (e.repeat || editing) return;
-        // Keep native Tab navigation outside the canvas, including the toolbar and dialogs.
-        if (e.code === "Tab" && (reviewing || f.selecting || !s.shapes.length ||
+        if (e.code === "Tab" && (reviewing || f.selecting || recropping || !s.shapes.length ||
           (el !== document.body && !(el instanceof HTMLCanvasElement)))) return;
         e.preventDefault();
         if (reviewing) {
@@ -105,20 +148,23 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
           return;
         }
         if (cmd === "cancel_overlay") {
-          if (link) setLink(null);
+          if (recropping) setRecropping(false);
+          else if (link) setLink(null);
           else cancel(f);
         } else if (cmd === "open_editor") {
           if (expand) expand(f);
           else document.querySelector<HTMLElement>(".layers")?.focus();
         } else if (cmd === "confirm_copy_primary" || cmd === "confirm_copy_secondary") {
           submit(f, cmd === "confirm_copy_secondary");
-        } else if (!f.selecting) {
+        } else if (!f.selecting && !recropping) {
           switch (cmd) {
             case "undo": session(undoSession(s)); break;
             case "redo": session(redoSession(s)); break;
             case "cycle_last_shape_kind": session(cycleShapeKind(s)); break;
             case "delete_selected": session(deleteSelectedItem(s)); break;
             case "toggle_redact_tool": redact(); break;
+            case "toggle_pin_tool": pin(); break;
+            case "pick_color": pickColor(); break;
             case "edit_selected_memo":
               if (selected) edit(selected.id);
               else globalInput.current?.focus();
@@ -128,11 +174,12 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
             case "set_semantic_2": draw("subject_motion"); break;
             case "set_semantic_3": draw("camera_motion"); break;
             case "set_semantic_4": draw("composition"); break;
+            case "set_semantic_5": draw("keep_fixed"); break;
           }
         }
         return;
       }
-      if (!editing && !reviewing && !f.selecting && (s.selectedShapeId || s.selectedRedactionId) &&
+      if (!editing && !reviewing && !f.selecting && !recropping && (s.selectedShapeId || s.selectedRedactionId) &&
         !e.ctrlKey && !e.metaKey && !e.altKey &&
         (el === document.body || el instanceof HTMLCanvasElement)) {
         const dir = e.code === "ArrowLeft" ? [-1, 0] : e.code === "ArrowRight" ? [1, 0]
@@ -158,19 +205,37 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
         data-keys={keys(i ? ("set_semantic_" + i) as keyof typeof shortcuts : "set_semantic_default")}>
         <i style={{ background: SEMANTIC_COLORS[role] }}/>{t.semanticNames[role]}
       </button>)}
+      <button id="pinBtn" aria-pressed={s.activeTool === "pin"} data-tip={t.tip.pin} data-keys={keys("toggle_pin_tool")} onClick={pin}>
+        <Icon name="pin"/>{t.pin}</button>
       <button id="redactBtn" aria-pressed={s.activeTool === "redact"} data-tip={t.tip.redact} data-keys={keys("toggle_redact_tool")} onClick={redact}>
         <Icon name="redact"/>{t.redact}</button>
+      <button id="recropAdjustBtn" aria-pressed={recropping} data-tip={t.tip.recropAdjust} onClick={() => {
+        setRecropping(!recropping);
+        setZoom(1);
+        setPan([0, 0]);
+      }}><Icon name="crop"/>{t.recropAdjust}</button>
+      <button id="loupeBtn" aria-pressed={showLoupe} data-tip={t.tip.loupe} onClick={() => setShowLoupe(!showLoupe)}>
+        <Icon name="loupe"/>{t.loupe}</button>
+      <button id="zoomOutBtn" data-tip={t.tip.zoomOut} aria-label={t.zoomOut} disabled={zoom <= 0.5 || recropping}
+        onClick={() => setZoom(clamp(Math.round(zoom / 1.25 * 100) / 100, 0.5, 6))}><Icon name="zoomOut"/></button>
+      <button id="zoomFitBtn" data-tip={t.tip.zoomFit} disabled={zoom === 1 && pan[0] === 0 && pan[1] === 0}
+        onClick={() => { setZoom(1); setPan([0, 0]); }}>{Math.round(zoom * 100)}%</button>
+      <button id="zoomInBtn" data-tip={t.tip.zoomIn} aria-label={t.zoomIn} disabled={zoom >= 6 || recropping}
+        onClick={() => setZoom(clamp(Math.round(zoom * 1.25 * 100) / 100, 0.5, 6))}><Icon name="zoomIn"/></button>
       <button id="undoBtn" data-tip={t.tip.undo} data-keys={keys("undo")} aria-label={t.undo} disabled={!s.undoStack.length} onClick={() => session(undoSession(s))}><Icon name="undo"/></button>
       <button id="redoBtn" data-tip={t.tip.redo} data-keys={keys("redo")} aria-label={t.redo} disabled={!s.redoStack.length} onClick={() => session(redoSession(s))}><Icon name="redo"/></button>
     </>}
     {expand && <button data-tip={t.tip.expand} data-keys={keys("open_editor")} onClick={() => expand(f)}><Icon name="edit"/>{t.editorTab} <kbd>{bind("open_editor")}</kbd></button>}
-    <button data-tip={download ? t.tip.toggleCrop : t.tip.close} data-keys={keys("cancel_overlay")} aria-label={t.cancel} onClick={() => cancel(f)}><Icon name="close"/></button>
+    <button data-tip={download ? t.tip.toggleCrop : t.tip.close} data-keys={keys("cancel_overlay")} aria-label={t.cancel} onClick={() => {
+      if (recropping) setRecropping(false);
+      else cancel(f);
+    }}><Icon name="close"/></button>
   </div>;
 
-  const chips = !f.selecting && (selected || s.selectedRedactionId) && <div id="chipBar" className="chips row">
+  const chips = !f.selecting && !recropping && (selected || s.selectedRedactionId) && <div id="chipBar" className="chips row">
     {selected && <>
       <b>#{selected.n}</b>
-      {kinds.map(kind => <button key={kind} data-kind={kind} data-tip={t.shapeKinds[kind] + " · " + t.tip.kind}
+      {selected.kind !== "point" && kinds.map(kind => <button key={kind} data-kind={kind} data-tip={t.shapeKinds[kind] + " · " + t.tip.kind}
         data-keys={keys("cycle_last_shape_kind")} aria-label={t.shapeKinds[kind]}
         aria-pressed={selected.kind === kind} onClick={() => session(setShapeKind(s, selected.id, kind))}>
         <Icon name={kind}/>{selected.kind === kind && t.shapeKinds[kind]}</button>)}
@@ -200,9 +265,16 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
     <div className="board" inert={busy || reviewing}>
       {actions}
       <Stage frame={f} prefs={p} update={update} link={link ? selected?.id : undefined} edit={edit}
-        select={select} ready={ready} noWindow={noWindow}/>
+        select={select} ready={ready} noWindow={noWindow} recropping={recropping}
+        onRecropDone={dropped => {
+          setRecropping(false);
+          setZoom(1);
+          setPan([0, 0]);
+          if (dropped > 0) toast(t.recropDropped);
+        }}
+        showLoupe={showLoupe} zoom={zoom} pan={pan} setZoom={setZoom} setPan={setPan} cursorHexRef={cursorHexRef}/>
       {chips}
-      {!f.selecting && <div className="bottom row">
+      {!f.selecting && !recropping && <div className="bottom row">
         <input ref={globalInput} id="globalMemoInput" placeholder={t.globalMemoPlaceholder}
           aria-label={t.globalMemoPlaceholder} data-tip={t.globalMemoPlaceholder + " · " + t.tip.editMemo}
           data-keys={!selected ? keys("edit_selected_memo") : undefined} value={s.globalMemo ?? ""}
@@ -210,7 +282,6 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
           onFocus={e => { e.target.dataset.original = e.target.value; }}
           onChange={e => session(setGlobalMemoDraft(s, e.target.value))}
           onBlur={e => {
-            // Leaving the field confirms the edit: one undo entry for the whole edit.
             const original = e.currentTarget.dataset.original;
             delete e.currentTarget.dataset.original;
             if (original !== undefined) session(commitGlobalMemo(s, original));
@@ -221,7 +292,6 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
             e.preventDefault();
             const input = e.currentTarget, original = input.dataset.original ?? "";
             delete input.dataset.original;
-            // Esc restores the value the edit started from without an undo entry.
             const next = cmd === "cancel_text_edit" ? setGlobalMemoDraft(s, original) : commitGlobalMemo(s, original);
             session(next);
             input.blur();
@@ -266,11 +336,11 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
         <small>{t.snapHint}</small>
       </section>
       <details open><summary data-tip={t.mode0PreviewTitle + " · " + t.tip.toggle}>{t.mode0PreviewTitle}</summary><pre id="promptPreview">{formatted(s, p, "preview")}</pre></details>
-      <details><summary data-tip={t.geometryJsonTitle + " · " + t.tip.toggle}>{t.geometryJsonTitle}</summary><pre id="jsonPreview">{JSON.stringify(exportSessionGeometry(s),
+      <details><summary data-tip={t.geometryJsonTitle + " · " + t.tip.toggle}>{t.geometryJsonTitle}</summary><pre id="jsonPreview">{JSON.stringify(exportSessionGeometry(s, p.export_resolution_preset),
         (key, value) => (key === "memo" || key === "global_memo") && typeof value === "string" ? safeText(value) : value, 2)}</pre></details>
       <details open={!!download} inert={busy || reviewing}><summary data-tip={t.outputProfileSettingsTitle + " · " + t.tip.toggle}>{t.outputProfileSettingsTitle}</summary><OutputOptions prefs={p} change={change}/></details>
     </aside>}
-    {editing && <div className="scrim"><div role="dialog" aria-label={t.memo} className="dialog">
+    {editing && <div role="dialog" aria-label={t.memo} className="dialog memo-popover" style={popoverPos}>
       <h3><Icon name="memo"/>{t.memo} #{selected?.n}</h3>
       <input autoFocus id="shapeMemo" data-tip={t.memo + " · " + t.tip.editMemo} value={draft} maxLength={SHAPE_MEMO_MAX_LENGTH} placeholder={t.shapeMemoPlaceholder(selected?.n ?? 0)}
         onChange={e => setDraft(e.target.value)} onKeyDown={e => {
@@ -285,6 +355,7 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
         }}/>
       <div className="row"><button data-tip={t.tip.cancelMemo} data-keys="Esc" onClick={() => setEditing(null)}>{t.cancel}</button>
         <button className="primary" data-tip={t.tip.saveMemo} data-keys="Enter" onClick={applyMemo}>{t.save} <kbd>Enter</kbd></button></div>
-    </div></div>}
+    </div>}
+    {localToast && <div className="toast" role="status">{localToast}</div>}
   </main>;
 }

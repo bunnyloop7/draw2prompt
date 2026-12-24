@@ -2,6 +2,7 @@ import type {
   CropPx,
   EditableRedaction,
   EditableShape,
+  ExportPx,
   PointPx,
   SemanticRole
 } from "../types.js";
@@ -13,20 +14,37 @@ export const SEMANTIC_COLORS: Record<SemanticRole, string> = {
   target: "#2563eb",
   subject_motion: "#f59e0b",
   camera_motion: "#10b981",
-  composition: "#8b5cf6"
+  composition: "#8b5cf6",
+  keep_fixed: "#06b6d4"
 };
 
+export type HandleId =
+  | "nw"
+  | "n"
+  | "ne"
+  | "e"
+  | "se"
+  | "s"
+  | "sw"
+  | "w"
+  | "start"
+  | "end";
+
+export interface SelectionHandle {
+  id: HandleId;
+  x: number;
+  y: number;
+  cursor: string;
+}
+
 export interface RenderOptions {
-  /** Render per-shape short memo labels directly onto the image (default: true). */
   renderMemoLabels?: boolean;
-  /** Optional selected shape ID for subtle highlight in interactive view. */
   selectedShapeId?: string | null;
-  /** Optional selected redaction ID for subtle highlight in interactive view. */
   selectedRedactionId?: string | null;
-  /** Render global memo footer pill on exported image (default: false). */
   globalMemo?: string | null;
-  /** Override base stroke width in output physical pixels. */
   strokeWidthPx?: number;
+  showHandles?: boolean;
+  showRedactionPattern?: boolean;
 }
 
 /**
@@ -59,7 +77,6 @@ function drawArrowHead(
   const spread = Math.PI / 6;
 
   ctx.save();
-  ctx.fillStyle = color;
   ctx.beginPath();
   ctx.moveTo(end[0], end[1]);
   ctx.lineTo(
@@ -71,6 +88,11 @@ function drawArrowHead(
     end[1] - headLen * Math.sin(angle + spread)
   );
   ctx.closePath();
+  ctx.lineWidth = Math.max(2, strokeWidth * 0.65);
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = "rgba(11, 15, 25, 0.85)";
+  ctx.stroke();
+  ctx.fillStyle = color;
   ctx.fill();
   ctx.restore();
 }
@@ -335,10 +357,210 @@ export function renderSelectionReadout(
   ctx.restore();
 }
 
-/**
- * Canonical single renderer shared by live canvas display and offscreen PNG export.
- * Bakes opaque redactions first so redacted pixels are completely covered.
- */
+export function getSelectionHandles(
+  shapes: readonly EditableShape[],
+  redactions: readonly EditableRedaction[],
+  selectedShapeId?: string | null,
+  selectedRedactionId?: string | null
+): SelectionHandle[] {
+  const boxHandles = (bx: number, by: number, bw: number, bh: number): SelectionHandle[] => [
+    { id: "nw", x: bx, y: by, cursor: "nwse-resize" },
+    { id: "n", x: bx + bw / 2, y: by, cursor: "ns-resize" },
+    { id: "ne", x: bx + bw, y: by, cursor: "nesw-resize" },
+    { id: "e", x: bx + bw, y: by + bh / 2, cursor: "ew-resize" },
+    { id: "se", x: bx + bw, y: by + bh, cursor: "nwse-resize" },
+    { id: "s", x: bx + bw / 2, y: by + bh, cursor: "ns-resize" },
+    { id: "sw", x: bx, y: by + bh, cursor: "nesw-resize" },
+    { id: "w", x: bx, y: by + bh / 2, cursor: "ew-resize" }
+  ];
+
+  if (selectedShapeId) {
+    const shape = shapes.find((s) => s.id === selectedShapeId);
+    if (!shape || shape.displayPointsPx.length === 0) return [];
+    if (shape.kind === "rect" || shape.kind === "ellipse") {
+      const [bx, by, bw, bh] = computeBBoxPx(shape.displayPointsPx);
+      return boxHandles(bx, by, bw, bh);
+    }
+    if ((shape.kind === "arrow" || shape.kind === "line") && shape.displayPointsPx.length >= 2) {
+      const start = shape.displayPointsPx[0]!;
+      const end = shape.displayPointsPx[shape.displayPointsPx.length - 1]!;
+      return [
+        { id: "start", x: start[0], y: start[1], cursor: "grab" },
+        { id: "end", x: end[0], y: end[1], cursor: "grab" }
+      ];
+    }
+  }
+  if (selectedRedactionId) {
+    const red = redactions.find((r) => r.id === selectedRedactionId);
+    if (red) {
+      const [bx, by, bw, bh] = red.bboxPx;
+      return boxHandles(bx, by, bw, bh);
+    }
+  }
+  return [];
+}
+
+const REDACT_GLYPHS: Record<string, readonly number[]> = {
+  R: [0x1e, 0x11, 0x11, 0x1e, 0x14, 0x12, 0x11],
+  E: [0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x1f],
+  D: [0x1e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1e],
+  A: [0x0e, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11],
+  C: [0x0e, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0e],
+  T: [0x1f, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04]
+};
+
+export function renderRedactions(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  strokeWidth: number,
+  redactions: readonly EditableRedaction[],
+  options: Pick<RenderOptions, "selectedRedactionId" | "showRedactionPattern"> = {}
+): void {
+  const showPattern = options.showRedactionPattern ?? true;
+  for (const r of redactions) {
+    const rx = Math.floor(r.bboxPx[0]);
+    const ry = Math.floor(r.bboxPx[1]);
+    const rw = Math.max(1, Math.ceil(r.bboxPx[2]));
+    const rh = Math.max(1, Math.ceil(r.bboxPx[3]));
+    ctx.save();
+    ctx.fillStyle = "#0b0f19";
+    ctx.fillRect(rx, ry, rw, rh);
+    if (showPattern && rw >= 12 && rh >= 12) {
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(rx, ry, rw, 1);
+      ctx.fillRect(rx, ry + rh - 1, rw, 1);
+      ctx.fillRect(rx, ry, 1, rh);
+      ctx.fillRect(rx + rw - 1, ry, 1, rh);
+
+      const dot = 2;
+      const period = 16;
+      ctx.fillStyle = "#1b2537";
+      for (let py = 2; py < rh - 2; py += 4) {
+        for (let px = 2; px < rw - 2; px += 4) {
+          if ((px + py) % period === 0) {
+            ctx.fillRect(rx + px, ry + py, Math.min(dot, rw - 2 - px), Math.min(dot, rh - 2 - py));
+          }
+        }
+      }
+
+      const word = "REDACTED";
+      const scale = rw >= 140 && rh >= 36 ? 2 : 1;
+      const wordW = word.length * 6 * scale - scale;
+      const wordH = 7 * scale;
+      if (rw >= wordW + 12 && rh >= wordH + 10) {
+        const startX = rx + Math.floor((rw - wordW) / 2);
+        const startY = ry + Math.floor((rh - wordH) / 2);
+        ctx.fillStyle = "#0b0f19";
+        ctx.fillRect(startX - 3, startY - 2, wordW + 6, wordH + 4);
+        ctx.fillStyle = "#94a3b8";
+        for (let ci = 0; ci < word.length; ci++) {
+          const rows = REDACT_GLYPHS[word[ci]!]!;
+          const gx = startX + ci * 6 * scale;
+          for (let row = 0; row < 7; row++) {
+            const bits = rows[row]!;
+            for (let col = 0; col < 5; col++) {
+              if ((bits >> (4 - col)) & 1) {
+                ctx.fillRect(gx + col * scale, startY + row * scale, scale, scale);
+              }
+            }
+          }
+        }
+      }
+    }
+    if (options.selectedRedactionId === r.id) {
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = Math.max(2, strokeWidth * 0.7);
+      ctx.setLineDash([6, 4]);
+      ctx.strokeRect(rx, ry, rw, rh);
+    }
+    ctx.restore();
+  }
+}
+
+export function renderLoupe(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  source: CanvasImageSource,
+  sourceOffset: [number, number],
+  cursorPx: PointPx,
+  rgb: [number, number, number],
+  canvasWidth: number,
+  canvasHeight: number
+): void {
+  if (canvasWidth < 120 || canvasHeight < 120) return;
+  const grid = 9;
+  const half = Math.floor(grid / 2);
+  const cell = 11;
+  const size = grid * cell;
+  const labelH = 36;
+  const pad = 16;
+  const boxW = Math.max(size + 8, 138);
+  const boxH = size + labelH + 10;
+
+  let bx = cursorPx[0] + pad;
+  let by = cursorPx[1] + pad;
+  if (bx + boxW > canvasWidth - 6) bx = cursorPx[0] - pad - boxW;
+  if (by + boxH > canvasHeight - 6) by = cursorPx[1] - pad - boxH;
+  bx = clamp(bx, 6, Math.max(6, canvasWidth - boxW - 6));
+  by = clamp(by, 6, Math.max(6, canvasHeight - boxH - 6));
+
+  const imgX = bx + Math.floor((boxW - size) / 2);
+  const imgY = by + 4;
+  const srcX = Math.floor(sourceOffset[0] + cursorPx[0]) - half;
+  const srcY = Math.floor(sourceOffset[1] + cursorPx[1]) - half;
+  const hex =
+    "#" +
+    rgb
+      .map((c) => Math.max(0, Math.min(255, Math.round(c))).toString(16).padStart(2, "0"))
+      .join("")
+      .toUpperCase();
+
+  ctx.save();
+  ctx.fillStyle = "rgba(15, 23, 42, 0.94)";
+  ctx.beginPath();
+  ctx.roundRect(bx, by, boxW, boxH, 8);
+  ctx.fill();
+  ctx.strokeStyle = "#64e4ca";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  ctx.save();
+  ctx.beginPath();
+  if (typeof ctx.rect === "function") ctx.rect(imgX, imgY, size, size);
+  if (typeof ctx.clip === "function") ctx.clip();
+  ctx.fillStyle = "#0b0f19";
+  ctx.fillRect(imgX, imgY, size, size);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(source, srcX, srcY, grid, grid, imgX, imgY, size, size);
+  ctx.strokeStyle = "rgba(255,255,255,0.16)";
+  ctx.lineWidth = 1;
+  for (let i = 1; i < grid; i++) {
+    ctx.beginPath();
+    ctx.moveTo(imgX + i * cell, imgY);
+    ctx.lineTo(imgX + i * cell, imgY + size);
+    ctx.moveTo(imgX, imgY + i * cell);
+    ctx.lineTo(imgX + size, imgY + i * cell);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = "#64e4ca";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(imgX + half * cell, imgY + half * cell, cell, cell);
+  ctx.restore();
+
+  const textY = imgY + size + 13;
+  ctx.fillStyle = hex;
+  ctx.fillRect(bx + 8, textY - 6, 12, 12);
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(bx + 8, textY - 6, 12, 12);
+  ctx.fillStyle = "#f8fafc";
+  ctx.font = "600 11px ui-monospace, Consolas, system-ui, sans-serif";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(`${hex} sRGB`, bx + 26, textY);
+  ctx.fillStyle = "#94a3b8";
+  ctx.fillText(`${Math.round(cursorPx[0])}, ${Math.round(cursorPx[1])} px`, bx + 8, textY + 15);
+  ctx.restore();
+}
+
 export function renderAnnotations(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   widthPx: number,
@@ -350,40 +572,52 @@ export function renderAnnotations(
   const strokeWidth =
     options.strokeWidthPx ?? computeAdaptiveStrokeWidth(widthPx, heightPx);
   const renderMemoLabels = options.renderMemoLabels ?? true;
+  const haloWidth = Math.max(2, strokeWidth * 0.8);
 
-  // 1. Opaque redactions baked directly over underlying image pixels
-  for (const r of redactions) {
-    const [rx, ry, rw, rh] = r.bboxPx;
-    ctx.save();
-    ctx.fillStyle = "#0b0f19";
-    ctx.fillRect(rx, ry, rw, rh);
-    if (options.selectedRedactionId === r.id) {
-      ctx.strokeStyle = "#38bdf8";
-      ctx.lineWidth = Math.max(2, strokeWidth * 0.7);
-      ctx.setLineDash([6, 4]);
-      ctx.strokeRect(rx, ry, rw, rh);
-    }
-    ctx.restore();
-  }
+  renderRedactions(ctx, strokeWidth, redactions, options);
 
-  // 2. Shapes (drawn before badges/memos so later strokes never cover earlier labels)
   const badges: Array<{ anchor: PointPx; shape: EditableShape; color: string }> = [];
   for (const shape of shapes) {
     const pts = shape.displayPointsPx;
-    if (pts.length < 2) continue;
+    if (pts.length < 1) continue;
+    if (shape.kind !== "point" && pts.length < 2) continue;
     const color = SEMANTIC_COLORS[shape.semantic];
     const isSelected = options.selectedShapeId === shape.id;
+    const mainWidth = isSelected ? strokeWidth * 1.35 : strokeWidth;
 
     ctx.save();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = isSelected ? strokeWidth * 1.35 : strokeWidth;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
+
+    if (shape.kind === "point") {
+      const [px, py] = pts[0]!;
+      const r = Math.max(6, strokeWidth * 2);
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(11, 15, 25, 0.85)";
+      ctx.lineWidth = mainWidth + haloWidth;
+      ctx.stroke();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = mainWidth;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(px, py, Math.max(2.5, strokeWidth * 0.7), 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.restore();
+      badges.push({ anchor: [px + r + 8, py - r - 6], shape, color });
+      continue;
+    }
 
     if (shape.kind === "rect") {
       const [bx, by, bw, bh] = computeBBoxPx(pts);
       ctx.fillStyle = `${color}1f`;
       ctx.fillRect(bx, by, bw, bh);
+      ctx.strokeStyle = "rgba(11, 15, 25, 0.82)";
+      ctx.lineWidth = mainWidth + haloWidth;
+      ctx.strokeRect(bx, by, bw, bh);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = mainWidth;
       ctx.strokeRect(bx, by, bw, bh);
     } else if (shape.kind === "ellipse") {
       const [bx, by, bw, bh] = computeBBoxPx(pts);
@@ -391,6 +625,11 @@ export function renderAnnotations(
       ctx.ellipse(bx + bw / 2, by + bh / 2, bw / 2, bh / 2, 0, 0, Math.PI * 2);
       ctx.fillStyle = `${color}1f`;
       ctx.fill();
+      ctx.strokeStyle = "rgba(11, 15, 25, 0.82)";
+      ctx.lineWidth = mainWidth + haloWidth;
+      ctx.stroke();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = mainWidth;
       ctx.stroke();
     } else if (shape.kind === "lasso") {
       ctx.beginPath();
@@ -401,6 +640,11 @@ export function renderAnnotations(
       ctx.closePath();
       ctx.fillStyle = `${color}24`;
       ctx.fill();
+      ctx.strokeStyle = "rgba(11, 15, 25, 0.82)";
+      ctx.lineWidth = mainWidth + haloWidth;
+      ctx.stroke();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = mainWidth;
       ctx.stroke();
     } else {
       ctx.beginPath();
@@ -408,9 +652,14 @@ export function renderAnnotations(
       for (let i = 1; i < pts.length; i++) {
         ctx.lineTo(pts[i]![0], pts[i]![1]);
       }
+      ctx.strokeStyle = "rgba(11, 15, 25, 0.82)";
+      ctx.lineWidth = mainWidth + haloWidth;
+      ctx.stroke();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = mainWidth;
       ctx.stroke();
       if (shape.kind === "arrow") {
-        drawArrowHead(ctx, pts, strokeWidth, color);
+        drawArrowHead(ctx, pts, mainWidth, color);
       }
     }
     ctx.restore();
@@ -425,7 +674,6 @@ export function renderAnnotations(
     badges.push({ anchor, shape, color });
   }
 
-  // 3. Number badges + optional memo labels placed into non-overlapping slots within bounds
   const occupied: Rect[] = [];
   for (const { anchor, shape, color } of badges) {
     drawBadgeAndMemo(
@@ -442,6 +690,96 @@ export function renderAnnotations(
       occupied
     );
   }
+
+  if (options.showHandles) {
+    const handles = getSelectionHandles(
+      shapes,
+      redactions,
+      options.selectedShapeId,
+      options.selectedRedactionId
+    );
+    const hr = Math.max(5, strokeWidth * 1.6);
+    for (const h of handles) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(h.x, h.y, hr, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.lineWidth = Math.max(2, strokeWidth * 0.55);
+      ctx.strokeStyle = "#0ea5e9";
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+}
+
+export function renderExportCanvas(
+  source: CanvasImageSource,
+  cropPx: CropPx,
+  exportPx: ExportPx,
+  shapes: readonly EditableShape[],
+  redactions: readonly EditableRedaction[],
+  options: Pick<RenderOptions, "renderMemoLabels" | "showRedactionPattern"> = {},
+  createCanvas: (w: number, h: number) => OffscreenCanvas | HTMLCanvasElement = (w, h) => {
+    if (typeof OffscreenCanvas !== "undefined") return new OffscreenCanvas(w, h);
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    return c;
+  }
+): OffscreenCanvas | HTMLCanvasElement {
+  const [cx, cy, cw, ch] = cropPx;
+  const [ew, eh] = exportPx;
+  const rawCanvas = createCanvas(cw, ch);
+  const rawCtx = rawCanvas.getContext("2d") as
+    | CanvasRenderingContext2D
+    | OffscreenCanvasRenderingContext2D;
+  rawCtx.drawImage(source, cx, cy, cw, ch, 0, 0, cw, ch);
+  renderRedactions(rawCtx, computeAdaptiveStrokeWidth(cw, ch), redactions, {
+    showRedactionPattern: false
+  });
+
+  if (ew === cw && eh === ch) {
+    renderAnnotations(rawCtx, cw, ch, shapes, redactions, {
+      renderMemoLabels: options.renderMemoLabels,
+      showRedactionPattern: options.showRedactionPattern,
+      showHandles: false
+    });
+    return rawCanvas;
+  }
+
+  const outCanvas = createCanvas(ew, eh);
+  const outCtx = outCanvas.getContext("2d") as
+    | CanvasRenderingContext2D
+    | OffscreenCanvasRenderingContext2D;
+  outCtx.imageSmoothingEnabled = true;
+  if ("imageSmoothingQuality" in outCtx) {
+    outCtx.imageSmoothingQuality = "high";
+  }
+  outCtx.drawImage(rawCanvas as CanvasImageSource, 0, 0, cw, ch, 0, 0, ew, eh);
+
+  const sx = ew / cw;
+  const sy = eh / ch;
+  const scaledShapes: EditableShape[] = shapes.map((s) => ({
+    ...s,
+    displayPointsPx: s.displayPointsPx.map(([px, py]) => [px * sx, py * sy] as PointPx)
+  }));
+  const scaledRedactions: EditableRedaction[] = redactions.map((r) => {
+    const x0 = Math.max(0, Math.floor(r.bboxPx[0] * sx));
+    const y0 = Math.max(0, Math.floor(r.bboxPx[1] * sy));
+    const x1 = Math.min(ew, Math.ceil((r.bboxPx[0] + r.bboxPx[2]) * sx));
+    const y1 = Math.min(eh, Math.ceil((r.bboxPx[1] + r.bboxPx[3]) * sy));
+    return {
+      ...r,
+      bboxPx: [x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0)]
+    };
+  });
+  renderAnnotations(outCtx, ew, eh, scaledShapes, scaledRedactions, {
+    renderMemoLabels: options.renderMemoLabels,
+    showRedactionPattern: options.showRedactionPattern,
+    showHandles: false
+  });
+  return outCanvas;
 }
 
 export async function exportOffscreenPngBlob(

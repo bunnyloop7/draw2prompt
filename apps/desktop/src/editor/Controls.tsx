@@ -24,7 +24,12 @@ const paths = {
   copy: "M8 8h12v13H8zM4 16V3h11",
   close: "M6 6l12 12M6 18 18 6",
   back: "M20 12H4m7-7-7 7 7 7",
-  edit: "M4 16 16 4l4 4L8 20H4zm9-9 4 4"
+  edit: "M4 16 16 4l4 4L8 20H4zm9-9 4 4",
+  pin: "M12 21s-6-5.5-6-10.5a6 6 0 1 1 12 0C18 15.5 12 21 12 21zm0-8.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
+  loupe: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm5 12 5 5",
+  crop: "M6 2v14a2 2 0 0 0 2 2h14M2 6h14a2 2 0 0 1 2 2v14",
+  zoomIn: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm5 12 5 5M8 11h6m-3-3v6",
+  zoomOut: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm5 12 5 5M8 11h6"
 };
 export function Icon({ name }: { name: keyof typeof paths }) {
   return <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
@@ -137,5 +142,12 @@ export function OutputOptions({ prefs: p, change }: { prefs: Preferences; change
       onChange={e => change({ render_memo_labels_on_image: e.target.checked })}/>{t.renderMemoLabelsLabel}</label>
     <label><input type="checkbox" data-tip={t.tip.wsl} id="wslToggle" checked={p.wsl_path_conversion}
       onChange={e => change({ wsl_path_conversion: e.target.checked })}/>{t.wslPathLabel}</label>
+    <label>{t.exportResLabel}<select data-tip={t.tip.exportRes} id="exportResSelect" value={p.export_resolution_preset}
+      onChange={e => change({ export_resolution_preset: e.target.value as Preferences["export_resolution_preset"] })}>
+      <option value="original">{t.resOriginal}</option>
+      <option value="logical_1x">{t.resLogical1x}</option>
+      <option value="max_1568">{t.resMax1568}</option>
+      <option value="max_2048">{t.resMax2048}</option>
+    </select></label>
   </div>;
 }

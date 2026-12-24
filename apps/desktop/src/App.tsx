@@ -68,6 +68,39 @@ export function App() {
   const lang = normalizeLanguage(p?.output_language);
   const t = messages(lang);
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
+  useEffect(() => {
+    if (overlay) return;
+    function onPaste(e: ClipboardEvent) {
+      if (d.busy || d.progress || d.panel || d.review || e.defaultPrevented) return;
+      const el = e.target;
+      if (el instanceof HTMLElement && el.matches("input,select,textarea,[contenteditable=true]")) return;
+      const file = [...(e.clipboardData?.files ?? [])].find(item => item.type.startsWith("image/"));
+      e.preventDefault();
+      if (file) openFile(file);
+      else act(() => d.capture(api.openClipboardImage));
+    }
+    function onKeydown(e: KeyboardEvent) {
+      if (d.busy || d.progress || d.panel || d.review || e.defaultPrevented) return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "v") return;
+      const el = e.target;
+      if (el instanceof HTMLElement && el.matches("input,select,textarea,[contenteditable=true]")) return;
+      e.preventDefault();
+      act(() => d.capture(api.openClipboardImage));
+    }
+    let unlistenDrop: (() => void) | undefined;
+    void getCurrentWindow().onDragDropEvent(event => {
+      if (event.payload.type !== "drop" || d.busy || d.progress || d.panel || d.review) return;
+      const first = event.payload.paths.find(item => /\.(png|jpe?g|webp|bmp)$/i.test(item));
+      if (first) act(() => d.capture(() => api.openStillImagePath(first)));
+    }).then(off => { unlistenDrop = off; }).catch(() => {});
+    window.addEventListener("paste", onPaste);
+    window.addEventListener("keydown", onKeydown);
+    return () => {
+      unlistenDrop?.();
+      window.removeEventListener("paste", onPaste);
+      window.removeEventListener("keydown", onKeydown);
+    };
+  }, [overlay, d.busy, d.progress, d.panel, d.review]);
   const problem = error && ERROR_CATALOG[error][lang];
   const feedback = problem ? <div role="alert" className="alert">
     <div><b>{error}</b> {problem.cause} {problem.nextAction} {problem.retryMeaningful ? t.retry : t.resolve}</div>
@@ -89,7 +122,8 @@ export function App() {
     destination={transfer === "mode0" ? undefined : p[transfer].model_id || t.defaultModel}/>;
   const editor = f && <Editor key={f.meta.frame_token} frame={f} prefs={p} overlay={overlay}
     update={d.setFrame} change={d.save} backend={backend} busy={d.busy || !!d.progress} reviewing={!!d.review}
-    fallback={() => act(() => d.copy(f, false, true))}
+    fallback={() => act(() => d.copy(f, false, true))} notify={d.notify}
+    copyColor={hex => void api.copyPlainText(hex).catch(d.fail)}
     cancel={d.cancel} expand={overlay ? d.expand : undefined} extra={overlay ? null : <Review d={d}/>}
     copy={(frame, secondary) => act(() => d.copy(frame, secondary))}
     noWindow={() => { choose("region"); d.notify(t.noWindow); }}
@@ -100,17 +134,27 @@ export function App() {
     {editor}{feedback}
   </Overlay>;
 
+  function openFile(file: File) {
+    act(() => d.capture(async () => {
+      if (file.size > 50 * 1024 * 1024) throw { code: "IMAGE_INVALID_OR_TOO_LARGE" };
+      return api.openStillImageBytes(new Uint8Array(await file.arrayBuffer()));
+    }));
+  }
+
   const open = <div className="row sources">
     <button className="primary" data-tip={t.tip.capture} data-keys={p.global_shortcut} onClick={() => act(() => d.capture(api.startMonitorCapture))}>
       <Icon name="capture"/>{t.screenCapture}</button>
     {mode}
     <button data-tip={t.tip.clipboard} onClick={() => act(() => d.capture(api.openClipboardImage))}><Icon name="paste"/>{t.openClipboard}</button>
-    <FileButton label={t.openFile} tip={t.tip.file} open={file => act(() => d.capture(async () => {
-      if (file.size > 50 * 1024 * 1024) throw { code: "IMAGE_INVALID_OR_TOO_LARGE" };
-      return api.openStillImageBytes(new Uint8Array(await file.arrayBuffer()));
-    }))}/>
+    <FileButton label={t.openFile} tip={t.tip.file} open={openFile}/>
   </div>;
-  return <div className="app desktop">
+  return <div className="app desktop"
+    onDragOver={e => { if (!d.busy && !d.progress && !d.panel && !d.review && [...(e.dataTransfer?.items ?? [])].some(i => i.kind === "file")) e.preventDefault(); }}
+    onDrop={e => {
+      if (d.busy || d.progress || d.panel || d.review) return;
+      const file = [...(e.dataTransfer?.files ?? [])].find(item => item.type.startsWith("image/"));
+      if (file) { e.preventDefault(); openFile(file); }
+    }}>
     <Tooltip/>
     <header inert={!!d.progress || !!d.review}>
       <Brand/>

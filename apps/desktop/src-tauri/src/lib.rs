@@ -206,6 +206,8 @@ pub fn run() {
             ipc::get_frame_rgba_binary,
             ipc::open_clipboard_image_session,
             ipc::open_still_image_bytes,
+            ipc::open_still_image_path,
+            ipc::copy_plain_text,
             ipc::commit_mode0_copy,
             ipc::get_last_result_summary,
             ipc::recopy_last_result,

@@ -1,10 +1,11 @@
 import type { EditableShape, PointPx, ShapeKind } from "../types.js";
 import { clamp, computeBBoxPx, polygonAreaPx } from "./math.js";
 
-const CLOSED_TARGET_KINDS: ReadonlySet<ShapeKind> = new Set([
+const TARGET_KINDS: ReadonlySet<ShapeKind> = new Set([
   "rect",
   "ellipse",
-  "lasso"
+  "lasso",
+  "point"
 ]);
 
 function pointInPolygon(pt: PointPx, poly: readonly PointPx[]): boolean {
@@ -43,6 +44,7 @@ function minDistToPolygonEdges(pt: PointPx, poly: readonly PointPx[]): number {
 }
 
 function shapeAreaPx(shape: EditableShape): number {
+  if (shape.kind === "point") return 0;
   if (shape.kind === "rect") {
     const [, , w, h] = computeBBoxPx(shape.displayPointsPx);
     return w * h;
@@ -60,6 +62,11 @@ function pointMatchesTarget(
   marginPx: number
 ): boolean {
   const poly = target.displayPointsPx;
+  if (target.kind === "point") {
+    const center = poly[0];
+    if (!center) return false;
+    return Math.hypot(pt[0] - center[0], pt[1] - center[1]) <= marginPx;
+  }
   if (poly.length < 3) return false;
   if (pointInPolygon(pt, poly)) return true;
   return minDistToPolygonEdges(pt, poly) <= marginPx;
@@ -73,7 +80,7 @@ function findSmallestTargetAtPoint(
   let bestId: string | null = null;
   let bestArea = Infinity;
   for (const cand of candidates) {
-    if (!CLOSED_TARGET_KINDS.has(cand.kind)) continue;
+    if (!TARGET_KINDS.has(cand.kind)) continue;
     if (!pointMatchesTarget(pt, cand, marginPx)) continue;
     const area = shapeAreaPx(cand);
     if (area < bestArea) {

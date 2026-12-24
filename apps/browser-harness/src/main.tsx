@@ -14,8 +14,8 @@ function initial(): Preferences {
     output_language: normalizeLanguage(new URLSearchParams(location.search).get("lang") ?? localStorage.getItem(langKey)),
     last_capture_mode: localStorage.getItem(modeKey) === "fullscreen" ? "fullscreen" : "region",
     active_profile: "local_cli_agent", active_host: "codex", execution_policy: "confirm_first",
-    render_memo_labels_on_image: true, wsl_path_conversion: false, skill_installed_by_host: {},
-    edge_snap_strength_pct: 50, internal_shortcuts: {}
+    render_memo_labels_on_image: true, wsl_path_conversion: false, export_resolution_preset: "original",
+    skill_installed_by_host: {}, edge_snap_strength_pct: 50, internal_shortcuts: {}
   };
 }
 
@@ -136,7 +136,12 @@ function Harness() {
 
   function change(patch: Partial<Preferences>) { set(prev => ({ ...prev, ...patch })); }
 
-  return <div className="app harness">
+  return <div className="app harness"
+    onDragOver={e => { if ([...(e.dataTransfer?.items ?? [])].some(i => i.kind === "file")) e.preventDefault(); }}
+    onDrop={e => {
+      const file = [...(e.dataTransfer?.files ?? [])].find(item => item.type.startsWith("image/"));
+      if (file) { e.preventDefault(); void open(file, "file"); }
+    }}>
     <Tooltip/>
     <header><Brand/><div className="row">
       <FileButton label={t.openImage} tip={t.tip.file} open={file => void open(file, "file")}/>

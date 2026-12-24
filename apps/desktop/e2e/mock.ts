@@ -16,7 +16,8 @@ const settings = {
   schema_version: 1, active_host: "codex", output_language: "en", active_profile: "local_cli_agent",
   execution_policy: "confirm_first", last_capture_mode: params.get("mode") ?? "region",
   internal_shortcuts: {}, global_shortcut: "Control+Shift+Alt+D", skill_installed_by_host: {},
-  render_memo_labels_on_image: true, wsl_path_conversion: false, edge_snap_strength_pct: 50, launch_on_startup: false,
+  render_memo_labels_on_image: true, wsl_path_conversion: false, export_resolution_preset: "original",
+  edge_snap_strength_pct: 50, launch_on_startup: false,
   default_enter_backend: params.get("backend") ?? "mode0",
   mode1: { provider_kind: "openai_compatible" as const, endpoint_url: "http://127.0.0.1:11434/v1/chat/completions",
     model_id: "vision", is_local_server: true, timeout_ms: 30000, verification: {} },
@@ -145,6 +146,8 @@ mockIPC(async (cmd, args) => {
     case "start_monitor_capture": return { ...meta };
     case "open_clipboard_image_session": return { ...meta, source: "clipboard" };
     case "open_still_image_bytes": return { ...meta, source: "file" };
+    case "open_still_image_path": bridge.data = { droppedPath: a.path }; return { ...meta, source: "file" };
+    case "copy_plain_text": bridge.data = { copiedText: a.text }; return;
     case "get_frame_rgba_binary": {
       const pixels = new Uint8ClampedArray(640 * 360 * 4);
       for (let i = 0; i < pixels.length; i += 4) {
