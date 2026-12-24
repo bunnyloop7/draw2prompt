@@ -2,6 +2,12 @@ export type PointPx = [number, number];
 export type PointPct = [number, number];
 export type BBoxPct = [number, number, number, number];
 export type CropPx = [number, number, number, number];
+export type ExportPx = [number, number];
+export type ExportResolutionPreset =
+  | "original"
+  | "logical_1x"
+  | "max_1568"
+  | "max_2048";
 
 export interface RawPoint {
   x: number;
@@ -10,13 +16,14 @@ export interface RawPoint {
 }
 
 export type FrameSource = "screen" | "clipboard" | "file";
-export type ShapeKind = "arrow" | "line" | "rect" | "ellipse" | "lasso";
+export type ShapeKind = "arrow" | "line" | "rect" | "ellipse" | "lasso" | "point";
 export type SemanticRole =
   | "unspecified"
   | "target"
   | "subject_motion"
   | "camera_motion"
-  | "composition";
+  | "composition"
+  | "keep_fixed";
 export type SemanticSource = "user" | "inferred";
 export type TargetSource = "auto" | "user";
 export type RotationDir = "cw" | "ccw" | null;
@@ -80,6 +87,10 @@ export interface GeometryRedaction {
   bbox: BBoxPct;
 }
 
+export interface GeometryFrameV2 extends GeometryFrame {
+  export_px: ExportPx;
+}
+
 export interface GeometryDocumentV1 {
   schema: "draw2prompt/geometry";
   schema_version: 1;
@@ -89,6 +100,18 @@ export interface GeometryDocumentV1 {
   redactions: GeometryRedaction[];
   global_memo: string | null;
 }
+
+export interface GeometryDocumentV2 {
+  schema: "draw2prompt/geometry";
+  schema_version: 2;
+  capture_id: string;
+  frame: GeometryFrameV2;
+  shapes: GeometryShape[];
+  redactions: GeometryRedaction[];
+  global_memo: string | null;
+}
+
+export type GeometryDocument = GeometryDocumentV1 | GeometryDocumentV2;
 
 export interface EditableShape {
   id: string;
@@ -117,7 +140,7 @@ export interface EditableRedaction {
 
 export type CanvasInputMode = "canvas" | "text_edit";
 export type CaptureRegionMode = "region" | "window" | "fullscreen";
-export type ActiveTool = "draw" | "redact";
+export type ActiveTool = "draw" | "redact" | "pin";
 
 export type OutputProfileId =
   | "local_cli_agent"

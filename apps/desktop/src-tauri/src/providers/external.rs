@@ -200,6 +200,7 @@ pub struct CropGeometry {
     pub frame_w: u32,
     pub frame_h: u32,
     pub crop: [u32; 4],
+    pub export: [u32; 2],
 }
 
 /// Reads `frame.width_px/height_px/crop_px` and `redactions[].bbox` (percent of the crop).
@@ -227,6 +228,28 @@ pub fn parse_crop_and_redactions(geometry_json: &str) -> Result<(CropGeometry, V
     {
         return Err(bad("crop_px outside the frame"));
     }
+    let export = match frame.get("export_px") {
+        Some(raw) => {
+            let arr = raw
+                .as_array()
+                .filter(|a| a.len() == 2)
+                .ok_or_else(|| bad("frame.export_px"))?;
+            let ew = num(&arr[0]).ok_or_else(|| bad("frame.export_px values"))?;
+            let eh = num(&arr[1]).ok_or_else(|| bad("frame.export_px values"))?;
+            if ew == 0 || eh == 0 || ew > crop[2] || eh > crop[3] {
+                return Err(bad("export_px outside crop_px bounds"));
+            }
+            let lhs = (ew as u64) * (crop[3] as u64);
+            let rhs = (eh as u64) * (crop[2] as u64);
+            let diff = lhs.abs_diff(rhs);
+            let tol = (crop[2].max(crop[3]) as u64).saturating_mul(2);
+            if diff > tol {
+                return Err(bad("export_px aspect ratio does not match crop_px"));
+            }
+            [ew, eh]
+        }
+        None => [crop[2], crop[3]],
+    };
     let mut redactions = Vec::new();
     // Geometry v1 requires an explicit array, even for an unmasked image.
     // Treating a malformed list as empty could silently disclose pixels.
@@ -253,22 +276,19 @@ pub fn parse_crop_and_redactions(geometry_json: &str) -> Result<(CropGeometry, V
         }
         redactions.push(out);
     }
-    Ok((CropGeometry { frame_w, frame_h, crop }, redactions))
+    Ok((CropGeometry { frame_w, frame_h, crop, export }, redactions))
 }
 
-/// Builds the only PNG that may leave the machine: exactly the `crop_px` size (no pixels outside
-/// the crop), every redaction re-baked as opaque black, alpha flattened onto white (hidden RGB
-/// under transparent pixels cannot leak) and re-encoded without any metadata chunks (EXIF/text/ICC).
 pub fn prepare_external_png(annotated_png: &[u8], geometry_json: &str) -> Result<Vec<u8>, AppError> {
     let (geo, redactions) = parse_crop_and_redactions(geometry_json)?;
     let img = image::load_from_memory_with_format(annotated_png, image::ImageFormat::Png)
         .map_err(|e| AppError::new(ErrorCode::ImageInvalidOrTooLarge, format!("invalid annotated PNG: {e}")))?
         .to_rgba8();
     let (w, h) = img.dimensions();
-    if (w, h) != (geo.crop[2], geo.crop[3]) {
+    if (w, h) != (geo.export[0], geo.export[1]) {
         return Err(AppError::new(
             ErrorCode::ImageInvalidOrTooLarge,
-            format!("annotated PNG is {w}x{h} but crop_px is {}x{}", geo.crop[2], geo.crop[3]),
+            format!("annotated PNG is {w}x{h} but export_px is {}x{}", geo.export[0], geo.export[1]),
         ));
     }
     let mut out: RgbaImage = img;
@@ -438,6 +458,28 @@ mod tests {
         assert!(prepare_external_png(&input, outside).is_err());
         let bad_bbox = r#"{"frame":{"width_px":100,"height_px":80,"crop_px":[0,0,10,10]},"redactions":[{"id":"r1","bbox":[0,0,150,10]}]}"#;
         assert!(prepare_external_png(&input, bad_bbox).is_err());
+
+        let scaled_geo = r#"{"frame":{"source":"screen","width_px":100,"height_px":80,"crop_px":[0,0,20,20],"export_px":[10,10],"scale_factor":2},"redactions":[{"id":"r1","bbox":[0,0,50,50]}]}"#;
+        let scaled_out = prepare_external_png(&input, scaled_geo).unwrap();
+        let scaled_dec = image::load_from_memory(&scaled_out).unwrap().to_rgba8();
+        assert_eq!(scaled_dec.dimensions(), (10, 10));
+        assert_eq!(scaled_dec.get_pixel(2, 2).0, [0, 0, 0, 255]);
+        let upscaled_bad = r#"{"frame":{"width_px":100,"height_px":80,"crop_px":[0,0,10,10],"export_px":[20,20]},"redactions":[]}"#;
+        assert!(prepare_external_png(&input, upscaled_bad).is_err());
+        let skewed_bad = r#"{"frame":{"width_px":100,"height_px":80,"crop_px":[0,0,40,20],"export_px":[10,10]},"redactions":[]}"#;
+        assert!(prepare_external_png(&input, skewed_bad).is_err());
+
+        let frac_img = RgbaImage::from_fn(333, 233, |_, _| image::Rgba([220, 40, 40, 255]));
+        let frac_png = png_with_text_chunk(&frac_img);
+        let frac_geo = r#"{"frame":{"source":"screen","width_px":1000,"height_px":700,"crop_px":[0,0,1000,700],"export_px":[333,233],"scale_factor":1},"redactions":[{"id":"r1","bbox":[10.1,10.1,33.3,33.3]}]}"#;
+        let frac_out = prepare_external_png(&frac_png, frac_geo).unwrap();
+        let frac_dec = image::load_from_memory(&frac_out).unwrap().to_rgba8();
+        let x0 = ((10.1 / 100.0) * 333.0_f64).floor() as u32;
+        let y0 = ((10.1 / 100.0) * 233.0_f64).floor() as u32;
+        let x1 = (((10.1 + 33.3) / 100.0) * 333.0_f64).ceil() as u32;
+        let y1 = (((10.1 + 33.3) / 100.0) * 233.0_f64).ceil() as u32;
+        assert_eq!(frac_dec.get_pixel(x0, y0).0, [0, 0, 0, 255]);
+        assert_eq!(frac_dec.get_pixel(x1 - 1, y1 - 1).0, [0, 0, 0, 255]);
     }
 
     #[test]

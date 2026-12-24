@@ -12,6 +12,7 @@ import type { DefaultEnterBackend } from "./types/generated/DefaultEnterBackend"
 import type { DoctorApprovalTicket } from "./types/generated/DoctorApprovalTicket";
 import type { DoctorReport } from "./types/generated/DoctorReport";
 import type { EditorHandoffPayload } from "./types/generated/EditorHandoffPayload";
+import type { ExportResolutionPreset } from "./types/generated/ExportResolutionPreset";
 import type { ExternalPayloadPreview } from "./types/generated/ExternalPayloadPreview";
 import type { FastDiagnoseReport } from "./types/generated/FastDiagnoseReport";
 import type { LastResultSummary } from "./types/generated/LastResultSummary";
@@ -55,6 +56,7 @@ export type {
   DoctorApprovalTicket,
   DoctorReport,
   EditorHandoffPayload,
+  ExportResolutionPreset,
   ExternalPayloadPreview,
   Mode1ConfigInput,
   Mode1ProviderKind,
@@ -119,6 +121,9 @@ export const tauriApi = {
   openClipboardImage: () => invoke<CaptureFrameMetaDto>("open_clipboard_image_session"),
   openStillImageBytes: (bytes: Uint8Array) =>
     invoke<CaptureFrameMetaDto>("open_still_image_bytes", bytes),
+  openStillImagePath: (path: string) =>
+    invoke<CaptureFrameMetaDto>("open_still_image_path", { path }),
+  copyPlainText: (text: string) => invoke<void>("copy_plain_text", { text }),
   commitMode0Copy: (payload: {
     captureId: string;
     mode0Text: string;

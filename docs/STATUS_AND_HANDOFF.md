@@ -123,6 +123,13 @@
 - **영역·창·가리기 드래그 실시간 픽셀 치수 표시 (`packages/core/src/renderer/canvas.ts`, `apps/desktop/src/editor/Stage.tsx`)**: 영역 선택 드래그, 창 호버, 가리기 드래그 중 경계 클램핑된 `W × H px` 배지를 캔버스에 실시간 표시한다(`renderAnnotations`/내보내기 PNG에는 미포함).
 - 기존 스키마(`geometry.v1.schema.json`), `drawprompt-format: 1`, `SettingsV1`, Rust IPC 및 `ts-rs` 생성 타입은 변경하지 않았다. Windows 로컬에서 `typecheck`, `build`, `ci:check`, Vitest 86건, Playwright 헤드리스 Chromium·WebKit 62건(픽셀 스냅샷 0차이 포함)으로 검증한다.
 
+### v1.1 + v1.2 통합 경쟁 보완 구현 (2026-12-24, 작업 브랜치 `work/1.1.0`)
+
+- **스키마 v2 및 하위호환 출력 (`schemas/geometry.v2.schema.json`, `packages/core`, `skills/drawprompt/SKILL.md`)**: 기존 `geometry.v1.schema.json`을 보존하고 `geometry.v2.schema.json`(`frame.export_px`, `kind: "point"` 단일 클릭 번호 핀 `P`, `semantic: "keep_fixed"` 고정·변경 금지 `5`)을 추가했다. Mode 0 텍스트는 v2 전용 기능 미사용 시 `drawprompt-format: 1`을 유지하고, `point`·`keep_fixed`·축소 Export 사용 시 `drawprompt-format: 2`로 출력하며, 곡선 화살표 경유점(`computeArrowCurveApex`)을 4언어로 부가 서술한다.
+- **Opt-in 에이전트 해상도 프리셋 및 보안 단일 파이프라인 (`storage/mod.rs`, `providers/external.rs`, `renderer/canvas.ts`, `editor/model.ts`)**: `SettingsV1.export_resolution_preset`(`original` 기본 / `logical_1x` / `max_1568` / `max_2048`, 미지정·알 수 없는 값 안전 폴백)을 추가하고 `ts-rs` 49개 타입을 동기화했다. `renderExportCanvas`는 리샘플 전 원본 크롭 해상도에 `redact`를 먼저 불투명 베이킹한 뒤 출력 해상도로 축소하고 `floor`/`ceil` 확장과 OS·폰트 독립 비트맵 `REDACTED` 패턴으로 선명하게 렌더링한다. Rust `prepare_external_png`는 `export_px` 크기·종횡비 검증 후 2차 불투명 검정 재베이킹을 수행한다.
+- **캔버스 직접 조작·Re-crop·루페·인라인 메모·입력 마찰 제거 (`session.ts`, `Stage.tsx`, `Editor.tsx`, `App.tsx`, `ipc/mod.rs`)**: 마우스 본체 드래그 이동, 8방향 리사이즈 핸들, 화살표/선 끝점 드래그, `Shift` 45°/정방형 스냅, `{ passive: false }` 휠 줌 및 `Space`/중클릭 팬, 단일 Undo 지원 Re-crop(이탈·끝점 잘린 화살표 안전 제거 + 불변 번호 유지 + `redact` 클램핑), 토글형 픽셀 돋보기 및 `C` sRGB HEX 복사(데스크톱 `copy_plain_text` IPC), 비차단 `.memo-popover`(IME 안전 유지), Tauri `onDragDropEvent` → `open_still_image_path` IPC 및 `paste` 클립보드 이미지 열기를 4언어 툴팁과 함께 구현했다.
+- **남은 병합 전 게이트**: `main` 병합 및 릴리스 전 Phase 0 실측(Windows/macOS 혼합 배율·IME·실계정 CLI doctor·20건 KPI 기준선)과 실제 Tauri 데스크톱 앱에서의 네이티브 파일 드롭·클립보드 복사 수동 smoke 검증을 완료해야 한다.
+
 ## 3. 자동 검증 결과 요약 (2026-12-17, Windows 로컬)
 - `npm run typecheck`: **실행 통과** (3개 워크스페이스)
 - `npm test -- --maxWorkers=1` (Vitest): **실행 통과** (5개 파일, 81/81 통과)

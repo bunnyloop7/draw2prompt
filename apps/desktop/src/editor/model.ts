@@ -1,13 +1,13 @@
 import {
-  createCanvasSession, exportSessionGeometry, formatMode0Output, renderAnnotations,
-  TEMP_PNG_PATH_PLACEHOLDER, maskSensitiveText, type CanvasSessionState, type CropPx,
-  type CaptureRegionMode, type EdgeSnapSource, type PointPx, type RawPoint
+  computeExportDimensions, createCanvasSession, exportSessionGeometry, formatMode0Output,
+  renderExportCanvas, TEMP_PNG_PATH_PLACEHOLDER, maskSensitiveText, type CanvasSessionState,
+  type CropPx, type CaptureRegionMode, type EdgeSnapSource, type PointPx, type RawPoint
 } from "@draw2prompt/core";
 import type { SettingsV1Dto, CaptureFrameMetaDto, BackendGateStatus, DefaultEnterBackend } from "../tauriApi";
 
 export type Preferences = Pick<SettingsV1Dto, "last_capture_mode" | "output_language" | "active_profile" |
   "active_host" | "internal_shortcuts" | "execution_policy" | "render_memo_labels_on_image" |
-  "edge_snap_strength_pct" | "skill_installed_by_host" | "wsl_path_conversion">;
+  "edge_snap_strength_pct" | "skill_installed_by_host" | "wsl_path_conversion" | "export_resolution_preset">;
 export type Backend = Exclude<DefaultEnterBackend, "mode0">;
 export interface Frame {
   meta: CaptureFrameMetaDto;
@@ -92,6 +92,11 @@ export function hitTest(s: CanvasSessionState, [x, y]: PointPx, margin: number, 
     if (shape.id === exclude) continue;
     const points = shape.displayPointsPx;
     if (!points.length) continue;
+    if (shape.kind === "point") {
+      const [px, py] = points[0]!;
+      if (Math.hypot(x - px, y - py) <= Math.max(margin * 1.8, 14)) return shape.id;
+      continue;
+    }
     ctx.beginPath();
     ctx.moveTo(...points[0]!);
     for (const p of points.slice(1)) ctx.lineTo(...p);
@@ -104,7 +109,7 @@ export function hitTest(s: CanvasSessionState, [x, y]: PointPx, margin: number, 
 
 export function formatted(session: CanvasSessionState, prefs: Preferences, purpose: "preview" | "local" | "external") {
   const host = prefs.active_host;
-  const text = formatMode0Output(exportSessionGeometry(session), {
+  const text = formatMode0Output(exportSessionGeometry(session, prefs.export_resolution_preset), {
     profile: prefs.active_profile, host, language: prefs.output_language,
     executionPolicy: prefs.execution_policy, skillInstalled: !!prefs.skill_installed_by_host[host],
     purpose: purpose === "external" ? "external" : "clipboard",
@@ -119,13 +124,10 @@ export function safeText(text: string) {
 
 export async function exportPng(frame: Frame, prefs: Preferences) {
   const s = frame.session;
-  const [x, y, w, h] = s.frame.crop_px;
-  // WebKit on Windows may expose only HTML canvas. Both use the same renderer.
-  const off = typeof OffscreenCanvas === "undefined" ? document.createElement("canvas") : new OffscreenCanvas(w, h);
-  if (off instanceof HTMLCanvasElement) { off.width = w; off.height = h; }
-  const ctx = off.getContext("2d")!;
-  ctx.drawImage(frame.source, x, y, w, h, 0, 0, w, h);
-  renderAnnotations(ctx, w, h, s.shapes, s.redactions, { renderMemoLabels: prefs.render_memo_labels_on_image });
+  const exportPx = computeExportDimensions(s.frame.crop_px, s.frame.scale_factor, prefs.export_resolution_preset);
+  const off = renderExportCanvas(frame.source, s.frame.crop_px, exportPx, s.shapes, s.redactions, {
+    renderMemoLabels: prefs.render_memo_labels_on_image
+  });
   if (off instanceof HTMLCanvasElement) {
     return new Promise<Blob>((resolve, reject) => off.toBlob(
       blob => blob ? resolve(blob) : reject({ code: "IMAGE_INVALID_OR_TOO_LARGE" }), "image/png"));
@@ -138,7 +140,7 @@ export async function payload(frame: Frame, prefs: Preferences) {
   return {
     mode0Text: formatted(frame.session, prefs, "local"),
     externalText: formatted(frame.session, prefs, "external"),
-    geometryJson: JSON.stringify(exportSessionGeometry(frame.session)),
+    geometryJson: JSON.stringify(exportSessionGeometry(frame.session, prefs.export_resolution_preset)),
     pngBytes: new Uint8Array(await blob.arrayBuffer())
   };
 }

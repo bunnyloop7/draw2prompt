@@ -167,6 +167,40 @@ pub fn open_still_image_bytes(
     store_still_frame(&state, "file", decoded.width, decoded.height, decoded.rgba)
 }
 
+#[tauri::command]
+pub fn open_still_image_path(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<CaptureFrameMeta, AppError> {
+    guard(&window, MAIN_ONLY)?;
+    let p = std::path::Path::new(&path);
+    let meta = std::fs::metadata(p).map_err(|e| {
+        AppError::new(ErrorCode::ImageInvalidOrTooLarge, format!("cannot read dropped file: {e}"))
+    })?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > 50 * 1024 * 1024 {
+        return Err(AppError::new(
+            ErrorCode::ImageInvalidOrTooLarge,
+            "dropped file is empty, not a regular file, or exceeds 50 MiB",
+        ));
+    }
+    let bytes = std::fs::read(p).map_err(|e| {
+        AppError::new(ErrorCode::ImageInvalidOrTooLarge, format!("cannot read dropped file: {e}"))
+    })?;
+    let decoded = image_input::decode_still_image(&bytes)?;
+    store_still_frame(&state, "file", decoded.width, decoded.height, decoded.rgba)
+}
+
+#[tauri::command]
+pub fn copy_plain_text(window: WebviewWindow, text: String) -> Result<(), AppError> {
+    guard(&window, ANY_UI)?;
+    let trimmed = text.trim();
+    if trimmed.is_empty() || trimmed.len() > 256 {
+        return Err(AppError::new(ErrorCode::InternalStateError, "invalid clipboard text payload"));
+    }
+    platform::write_clipboard_text(trimmed)
+}
+
 #[derive(Debug, Deserialize)]
 struct CommitMode0Meta {
     capture_id: String,

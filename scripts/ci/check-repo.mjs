@@ -33,9 +33,20 @@ check(fs.existsSync(schemaPath), "Missing schemas/geometry.v1.schema.json");
 if (fs.existsSync(schemaPath)) {
   try {
     const parsed = JSON.parse(fs.readFileSync(schemaPath, "utf8"));
-    check(parsed.properties?.schema_version?.const === 1, "geometry schema_version must be const 1");
+    check(parsed.properties?.schema_version?.const === 1, "geometry v1 schema_version must be const 1");
   } catch (err) {
     failures.push(`Invalid JSON in schemas/geometry.v1.schema.json: ${err.message}`);
+  }
+}
+
+const schemaV2Path = path.join(ROOT, "schemas/geometry.v2.schema.json");
+check(fs.existsSync(schemaV2Path), "Missing schemas/geometry.v2.schema.json");
+if (fs.existsSync(schemaV2Path)) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(schemaV2Path, "utf8"));
+    check(parsed.properties?.schema_version?.const === 2, "geometry v2 schema_version must be const 2");
+  } catch (err) {
+    failures.push(`Invalid JSON in schemas/geometry.v2.schema.json: ${err.message}`);
   }
 }
 
@@ -45,7 +56,7 @@ if (fs.existsSync(skillPath)) {
   const skillText = fs.readFileSync(skillPath, "utf8");
   check(skillText.startsWith("---"), "skills/drawprompt/SKILL.md must start with YAML frontmatter");
   check(skillText.includes("name: drawprompt"), "SKILL.md frontmatter missing name: drawprompt");
-  check(skillText.includes("format_version: 1"), "SKILL.md frontmatter missing format_version: 1");
+  check(skillText.includes("format_version: 2"), "SKILL.md frontmatter missing format_version: 2");
 }
 
 // 3. Walk text files for secrets and leaked personal paths

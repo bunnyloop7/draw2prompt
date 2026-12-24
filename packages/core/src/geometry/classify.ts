@@ -201,6 +201,10 @@ export function rebuildPointsForKind(
   if (pts.length < 2) return pts;
   const bbox = computeBBoxPx(pts);
   switch (kind) {
+    case "point": {
+      const [bx, by, bw, bh] = bbox;
+      return [[bx + bw / 2, by + bh / 2]];
+    }
     case "rect":
       return rectCornerPoints(bbox);
     case "ellipse":

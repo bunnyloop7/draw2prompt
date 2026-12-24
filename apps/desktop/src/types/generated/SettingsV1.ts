@@ -3,6 +3,7 @@ import type { AgentHostId } from "./AgentHostId";
 import type { CaptureRegionMode } from "./CaptureRegionMode";
 import type { DefaultEnterBackend } from "./DefaultEnterBackend";
 import type { ExecutionPolicy } from "./ExecutionPolicy";
+import type { ExportResolutionPreset } from "./ExportResolutionPreset";
 import type { Mode1Config } from "./Mode1Config";
 import type { Mode2Config } from "./Mode2Config";
 import type { OutputLanguage } from "./OutputLanguage";
@@ -12,4 +13,4 @@ export type SettingsV1 = { schema_version: number, last_capture_mode: CaptureReg
 /**
  * Canvas command id -> `[Mod+][Shift+][Alt+]<KeyboardEvent.code>` bindings overriding defaults.
  */
-internal_shortcuts: { [key in string]: Array<string> }, skill_installed_by_host: { [key in string]: boolean }, render_memo_labels_on_image: boolean, wsl_path_conversion: boolean, edge_snap_strength_pct: number, launch_on_startup: boolean, default_enter_backend: DefaultEnterBackend, mode1: Mode1Config, mode2: Mode2Config, };
+internal_shortcuts: { [key in string]: Array<string> }, skill_installed_by_host: { [key in string]: boolean }, render_memo_labels_on_image: boolean, wsl_path_conversion: boolean, export_resolution_preset: ExportResolutionPreset, edge_snap_strength_pct: number, launch_on_startup: boolean, default_enter_backend: DefaultEnterBackend, mode1: Mode1Config, mode2: Mode2Config, };

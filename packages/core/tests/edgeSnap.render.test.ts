@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   computeAdaptiveStrokeWidth,
+  getSelectionHandles,
   renderAnnotations,
+  renderExportCanvas,
   renderSelectionReadout,
   snapLassoToEdges,
   type EditableRedaction,
@@ -295,5 +297,148 @@ describe("canonical renderer redaction baking and memo labels", () => {
     texts.length = 0;
     renderSelectionReadout(mockCtx, [10, 10, 1, 50], 640, 360);
     expect(texts).toEqual([]);
+  });
+
+  it("bakes redactions at full crop resolution before downscaling in renderExportCanvas and exposes selection handles", () => {
+    const events: string[] = [];
+    const makeMockCanvas = (w: number, h: number) => {
+      const ctx = {
+        save: vi.fn(),
+        restore: vi.fn(),
+        beginPath: vi.fn(),
+        closePath: vi.fn(),
+        rect: vi.fn(),
+        clip: vi.fn(),
+        moveTo: vi.fn(),
+        lineTo: vi.fn(),
+        arc: vi.fn(),
+        ellipse: vi.fn(),
+        roundRect: vi.fn(),
+        stroke: vi.fn(),
+        fill: vi.fn(),
+        fillRect: vi.fn(() => events.push(`fillRect:${w}x${h}`)),
+        strokeRect: vi.fn(),
+        drawImage: vi.fn(() => events.push(`drawImage:${w}x${h}`)),
+        setLineDash: vi.fn(),
+        measureText: vi.fn(() => ({ width: 50 })),
+        fillText: vi.fn((text: string) => events.push(`text:${w}x${h}:${text}`)),
+        fillStyle: "",
+        strokeStyle: "",
+        lineWidth: 1,
+        lineCap: "butt",
+        lineJoin: "miter",
+        font: "",
+        textAlign: "left",
+        textBaseline: "alphabetic",
+        imageSmoothingEnabled: true,
+        imageSmoothingQuality: "high"
+      };
+      return { width: w, height: h, getContext: () => ctx } as unknown as HTMLCanvasElement;
+    };
+
+    const shapes: EditableShape[] = [
+      {
+        id: "s1",
+        n: 1,
+        kind: "point",
+        semantic: "target",
+        semanticSource: "user",
+        rawPoints: [{ x: 400, y: 200 }],
+        displayPointsPx: [[400, 200]],
+        fromIds: [],
+        toIds: [],
+        targetSource: "auto",
+        memo: "Pin",
+        snapDisabled: false,
+        snapApplied: false
+      },
+      {
+        id: "s2",
+        n: 2,
+        kind: "rect",
+        semantic: "keep_fixed",
+        semanticSource: "user",
+        rawPoints: [{ x: 100, y: 100 }, { x: 300, y: 100 }, { x: 300, y: 200 }, { x: 100, y: 200 }],
+        displayPointsPx: [[100, 100], [300, 100], [300, 200], [100, 200]],
+        fromIds: [],
+        toIds: [],
+        targetSource: "auto",
+        memo: null,
+        snapDisabled: false,
+        snapApplied: false
+      }
+    ];
+    const redactions: EditableRedaction[] = [{ id: "r1", bboxPx: [100, 100, 400, 200] }];
+
+    renderExportCanvas(
+      {} as CanvasImageSource,
+      [0, 0, 2000, 1000],
+      [1000, 500],
+      shapes,
+      redactions,
+      { renderMemoLabels: true },
+      makeMockCanvas
+    );
+
+    const rawBakeIdx = events.indexOf("fillRect:2000x1000");
+    const downscaleIdx = events.indexOf("drawImage:1000x500");
+    expect(rawBakeIdx).toBeGreaterThan(0);
+    expect(downscaleIdx).toBeGreaterThan(rawBakeIdx);
+    expect(events.filter((e) => e === "fillRect:1000x500").length).toBeGreaterThan(10);
+    expect(events).toContain("text:1000x500:1");
+    expect(getSelectionHandles(shapes, redactions, "s2", null)).toHaveLength(8);
+    expect(getSelectionHandles(shapes, redactions, null, "r1")).toHaveLength(8);
+
+    const fracBoxes: Array<[number, number, number, number]> = [];
+    const fracCanvas = (w: number, h: number) => ({
+      width: w,
+      height: h,
+      getContext: () => ({
+        save: vi.fn(),
+        restore: vi.fn(),
+        beginPath: vi.fn(),
+        closePath: vi.fn(),
+        moveTo: vi.fn(),
+        lineTo: vi.fn(),
+        arc: vi.fn(),
+        ellipse: vi.fn(),
+        roundRect: vi.fn(),
+        stroke: vi.fn(),
+        fill: vi.fn(),
+        fillRect: vi.fn((x: number, y: number, rw: number, rh: number) => {
+          if (w === 333 && h === 233 && rw >= 100 && rh >= 70) fracBoxes.push([x, y, rw, rh]);
+        }),
+        strokeRect: vi.fn(),
+        drawImage: vi.fn(),
+        setLineDash: vi.fn(),
+        measureText: vi.fn(() => ({ width: 50 })),
+        fillText: vi.fn(),
+        fillStyle: "",
+        strokeStyle: "",
+        lineWidth: 1,
+        lineCap: "butt",
+        lineJoin: "miter",
+        font: "",
+        textAlign: "left",
+        textBaseline: "alphabetic",
+        imageSmoothingEnabled: true,
+        imageSmoothingQuality: "high"
+      })
+    }) as unknown as HTMLCanvasElement;
+    renderExportCanvas(
+      {} as CanvasImageSource,
+      [0, 0, 1000, 700],
+      [333, 233],
+      [],
+      [{ id: "r1", bboxPx: [101, 71, 333, 233] }],
+      { showRedactionPattern: false },
+      fracCanvas
+    );
+    expect(fracBoxes[0]).toEqual([
+      Math.floor(101 * (333 / 1000)),
+      Math.floor(71 * (233 / 700)),
+      Math.ceil(434 * (333 / 1000)) - Math.floor(101 * (333 / 1000)),
+      Math.ceil(304 * (233 / 700)) - Math.floor(71 * (233 / 700))
+    ]);
   });
 });
