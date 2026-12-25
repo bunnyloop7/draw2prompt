@@ -263,7 +263,8 @@ function describeShape(
   shape: GeometryShape,
   doc: GeometryDocument,
   lang: OutputLanguage,
-  px: ExportPx | null
+  px: ExportPx | null,
+  ref = ""
 ): string {
   const role = SEMANTIC_LABELS[lang][shape.semantic];
   const kind = KIND_LABELS[lang][shape.kind];
@@ -271,7 +272,7 @@ function describeShape(
     ? computeGridCell([...shape.arrow.start, 0, 0])
     : shape.grid];
   const [bx, by, bw, bh] = shape.bbox;
-  const parts: string[] = [`- ${shape.n}) [${role} / ${kind}]`];
+  const parts: string[] = [`- ${ref}${shape.n}) [${role} / ${kind}]`];
   const linkLabel = MODE0_TEMPLATES[lang].links[shape.target_source];
 
   if (shape.kind === "point" && shape.points.length >= 1) {
@@ -288,8 +289,8 @@ function describeShape(
   } else if (shape.kind === "arrow" && shape.arrow) {
     const dir = DIR_LABELS[lang][shape.arrow.direction_8];
     const pctLen = (shape.arrow.length_ratio * 100).toFixed(1);
-    const fromNums = shape.from_ids.map((id) => shapeNumberById(doc, id));
-    const toNums = shape.to_ids.map((id) => shapeNumberById(doc, id));
+    const fromNums = shape.from_ids.map((id) => ref + shapeNumberById(doc, id));
+    const toNums = shape.to_ids.map((id) => ref + shapeNumberById(doc, id));
     const apex = shape.arrow.rotation_dir ? null : computeArrowCurveApex(shape.points, doc.frame.crop_px);
 
     if (lang === "ko") {
@@ -380,7 +381,7 @@ function describeShape(
 
   if (shape.kind === "line" && shape.points.length >= 2) {
     const endpoint = (pt: PointPct, ids: string[]) =>
-      [pointLabel(pt, px), ...ids.map(id => `#${shapeNumberById(doc, id)}`)].join(" ");
+      [pointLabel(pt, px), ...ids.map(id => `#${ref}${shapeNumberById(doc, id)}`)].join(" ");
     parts.push(`A ${endpoint(shape.points[0]!, shape.from_ids)} · B ${endpoint(shape.points.at(-1)!, shape.to_ids)}`);
     if (shape.from_ids.length || shape.to_ids.length) parts.push(`(${linkLabel})`);
   }
@@ -462,21 +463,22 @@ const AMBIGUITY_NOTES: Record<OutputLanguage, AmbiguityNotes> = {
   }
 };
 
-function ambiguityLabel({ id, shapeNumbers: [first, ...rest] }: Ambiguity): string {
-  const head = `#${first}`;
+function ambiguityLabel({ id, shapeNumbers: [first, ...rest] }: Ambiguity, ref: string): string {
+  const head = `#${ref}${first}`;
   return (id === "fixed_moved" || id === "target_tie") && rest.length > 0
-    ? `${head}: ${rest.map((n) => `#${n}`).join("/")}`
+    ? `${head}: ${rest.map((n) => `#${ref}${n}`).join("/")}`
     : head;
 }
 
 export function formatAmbiguityNotes(
   ambiguities: readonly Ambiguity[],
-  lang: OutputLanguage
+  lang: OutputLanguage,
+  ref = ""
 ): string[] {
   return AMBIGUITY_IDS.flatMap((id) => {
     const found = ambiguities.filter((a) => a.id === id);
     return found.length > 0
-      ? [AMBIGUITY_NOTES[lang][id](found.map(ambiguityLabel).join(", "))]
+      ? [AMBIGUITY_NOTES[lang][id](found.map((a) => ambiguityLabel(a, ref)).join(", "))]
       : [];
   });
 }
@@ -599,6 +601,10 @@ export function formatMode0Output(
   doc: GeometryDocument,
   options: Mode0FormatOptions
 ): string {
+  return mode0Lines(doc, options, "").join("\n");
+}
+
+function mode0Lines(doc: GeometryDocument, options: Mode0FormatOptions, ref: string): string[] {
   const lang: OutputLanguage = options.language ?? DEFAULT_LANGUAGE;
   const host: AgentHostId = options.host ?? "generic";
   const skillInstalled = options.skillInstalled ?? false;
@@ -655,7 +661,7 @@ export function formatMode0Output(
     const pixelNote = px ? ` · ${tpl.pixelBasis(px[0], px[1])}` : "";
     lines.push(`${width} × ${height} px${exportNote} · ${tpl.coordinates}${pixelNote}`);
     for (const s of doc.shapes) {
-      lines.push(describeShape(s, doc, lang, px));
+      lines.push(describeShape(s, doc, lang, px, ref));
     }
   }
 
@@ -666,7 +672,7 @@ export function formatMode0Output(
     lines.push(tpl.redactionsLine(doc.redactions.length));
   }
 
-  const ambiguities = formatAmbiguityNotes(collectAmbiguities(doc), lang);
+  const ambiguities = formatAmbiguityNotes(collectAmbiguities(doc), lang, ref);
   if (ambiguities.length > 0) {
     lines.push(tpl.confirmHeader);
     for (const note of ambiguities) lines.push(`- ${note}`);
@@ -676,5 +682,61 @@ export function formatMode0Output(
     executionPolicy === "fast_proceed" ? tpl.executionPolicyFast : tpl.executionPolicy
   );
 
+  return lines;
+}
+
+export const BUNDLE_FORMAT_HEADER = "drawprompt-bundle: 1";
+export const MAX_BUNDLE_IMAGES = 8;
+
+export function bundlePngPlaceholder(index: number): string {
+  return `__TEMP_PNG_PATH_${index}__`;
+}
+
+export type BundleFormatOptions = Omit<Mode0FormatOptions, "profile" | "imagePath" | "wslPath" | "purpose">;
+
+const BUNDLE_TEMPLATES: Record<OutputLanguage, { task: (count: number) => string; image: string }> = {
+  en: {
+    task: (count) =>
+      `[Task] The ${count} annotated images below form one request, in order. Shapes are referenced as image-shape (for example 1-2 is shape 2 of image 1). Interpret the visual edit intent from each image and its observed geometry. Confirm any ambiguous or conflicting details before acting.`,
+    image: "image"
+  },
+  zh: {
+    task: (count) =>
+      `[任务请求] 下方 ${count} 张标注图像按顺序构成同一个请求。图形以“图像编号-图形编号”指代（例如 1-2 表示图像 1 的图形 2）。请根据每张图像及其观测到的几何信息解读修改意图。如存在歧义或冲突，请在执行前先确认。`,
+    image: "图像"
+  },
+  ja: {
+    task: (count) =>
+      `[作業依頼] 以下の注釈付き画像 ${count} 枚は、順番どおりに 1 つの依頼です。図形は「画像番号-図形番号」で示します（例: 1-2 は画像 1 の図形 2）。各画像と観測されたジオメトリ情報をもとに編集意図を解釈してください。曖昧または矛盾する点がある場合は実行前に確認してください。`,
+    image: "画像"
+  },
+  ko: {
+    task: (count) =>
+      `[작업 요청] 아래 주석 이미지 ${count}장은 순서대로 하나의 요청입니다. 도형은 \`이미지 번호-도형 번호\`로 가리킵니다(예: 1-2는 1번 이미지의 2번 도형). 각 이미지와 관측된 기하 정보를 바탕으로 수정 의도를 해석해 주세요. 모호하거나 충돌하는 항목은 실행 전 먼저 확인하세요.`,
+    image: "이미지"
+  }
+};
+
+export function formatBundleOutput(
+  docs: readonly GeometryDocument[],
+  options: BundleFormatOptions
+): string {
+  const lang: OutputLanguage = options.language ?? DEFAULT_LANGUAGE;
+  const executionPolicy = options.executionPolicy ?? DEFAULT_EXECUTION_POLICY;
+  const tpl = MODE0_TEMPLATES[lang];
+  const bundle = BUNDLE_TEMPLATES[lang];
+  const prefix = options.skillInstalled ? HOST_SKILL_PREFIX[options.host ?? "generic"] : null;
+  const lines: string[] = prefix ? [prefix] : [];
+  lines.push(BUNDLE_FORMAT_HEADER, tpl.langLine, bundle.task(docs.length), tpl.imageTrust);
+  docs.forEach((doc, i) => {
+    const n = i + 1;
+    const [formatLine, , , , ...section] = mode0Lines(
+      doc,
+      { ...options, profile: "local_cli_agent", language: lang, skillInstalled: false, imagePath: null, purpose: "clipboard" },
+      `${n}-`
+    );
+    lines.push(`=== ${bundle.image} ${n}/${docs.length} === ${bundlePngPlaceholder(n)}`, formatLine!, ...section.slice(0, -1));
+  });
+  lines.push(executionPolicy === "fast_proceed" ? tpl.executionPolicyFast : tpl.executionPolicy);
   return lines.join("\n");
 }

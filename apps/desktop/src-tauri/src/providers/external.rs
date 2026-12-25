@@ -195,6 +195,17 @@ pub fn finalize_clipboard_text(text: &str, temp_png: Option<&Path>, wsl: bool) -
     }
 }
 
+pub fn bundle_png_placeholder(index: usize) -> String {
+    format!("__TEMP_PNG_PATH_{index}__")
+}
+
+pub fn fill_bundle_paths(text: &str, paths: &[&Path], wsl: bool) -> String {
+    paths.iter().enumerate().fold(text.to_string(), |out, (i, path)| {
+        let display = path.display().to_string();
+        out.replace(&bundle_png_placeholder(i + 1), &if wsl { to_wsl_path(&display) } else { display })
+    })
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CropGeometry {
     pub frame_w: u32,

@@ -5,6 +5,7 @@ import type { AnalysisBackend } from "./types/generated/AnalysisBackend";
 import type { AnalysisOutcome } from "./types/generated/AnalysisOutcome";
 import type { AnalysisRequest } from "./types/generated/AnalysisRequest";
 import type { BackendGateStatus } from "./types/generated/BackendGateStatus";
+import type { BundleSnapshot } from "./types/generated/BundleSnapshot";
 import type { CaptureFrameMeta } from "./types/generated/CaptureFrameMeta";
 import type { CommitResultPayload } from "./types/generated/CommitResultPayload";
 import type { ConnectionStatus } from "./types/generated/ConnectionStatus";
@@ -52,6 +53,7 @@ export type {
   AnalysisOutcome,
   AnalysisRequest,
   BackendGateStatus,
+  BundleSnapshot,
   ConnectionStatus,
   DefaultEnterBackend,
   DoctorApprovalTicket,
@@ -149,6 +151,18 @@ export const tauriApi = {
     ),
   getLastResultSummary: () => invoke<LastResultSummaryDto | null>("get_last_result_summary"),
   recopyLastResult: (asImage: boolean) => invoke<void>("recopy_last_result", { asImage }),
+  addToBundle: (payload: { captureId: string; geometryJson: string; pngBytes: Uint8Array }) =>
+    invoke<BundleSnapshot>(
+      "add_to_bundle",
+      packBinaryEnvelope({ capture_id: payload.captureId, geometry_json: payload.geometryJson }, payload.pngBytes)
+    ),
+  getBundle: () => invoke<BundleSnapshot | null>("get_bundle"),
+  moveBundleItem: (itemId: string, toIndex: number) =>
+    invoke<BundleSnapshot | null>("move_bundle_item", { itemId, toIndex }),
+  removeBundleItem: (itemId: string) => invoke<BundleSnapshot | null>("remove_bundle_item", { itemId }),
+  clearBundle: () => invoke<void>("clear_bundle"),
+  commitBundleCopy: (payload: { bundleId: string; itemIds: string[]; bundleText: string }) =>
+    invoke<CommitResultDto>("commit_bundle_copy", payload),
   /** Esc: keeps the frame + serialized editor state for 5 minutes (re-open). */
   cancelSession: (editorStateJson?: string) =>
     invoke<void>("cancel_current_session", { editorStateJson }),

@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { ERROR_CATALOG, type ErrorCode } from "@draw2prompt/core";
-import { TAURI_EVENTS as events, tauriApi as api, type BackendGateStatus, type CaptureFrameMetaDto,
+import { ERROR_CATALOG, formatBundleOutput, MAX_BUNDLE_IMAGES, type ErrorCode, type GeometryDocument } from "@draw2prompt/core";
+import { TAURI_EVENTS as events, tauriApi as api, type BackendGateStatus, type BundleSnapshot, type CaptureFrameMetaDto,
   type LastResultSummaryDto, type RecentSessionSummary, type SettingsV1Dto, type UpdateCheckResult } from "./tauriApi";
 import type { OverlayPreparePayload } from "./types/generated/OverlayPreparePayload";
 import type { AnalysisProgress } from "./types/generated/AnalysisProgress";
 import { activeBackend, gateFor, makeFrame, payload, permitted, targetId, type Backend, type Frame } from "./editor/model";
+import { messages } from "./editor/messages";
 
 export function errorCode(e: unknown): ErrorCode {
   const code = (e as { code?: unknown })?.code;
@@ -28,6 +29,7 @@ export function useDesktop(overlay: boolean) {
   const [review, setReview] = useState<Review>();
   const [recent, setRecent] = useState<RecentSessionSummary | null>(null);
   const [last, setLast] = useState<LastResultSummaryDto | null>(null);
+  const [bundle, setBundle] = useState<BundleSnapshot | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult>();
   const current = useRef<Frame | undefined>(undefined);
   const revision = useRef(0);
@@ -65,9 +67,10 @@ export function useDesktop(overlay: boolean) {
   }
 
   async function summaries() {
-    const [result, cancelled] = await Promise.all([api.getLastResultSummary(), api.getRecentSessionSummary()]);
+    const [result, cancelled, kept] = await Promise.all([api.getLastResultSummary(), api.getRecentSessionSummary(), api.getBundle()]);
     setLast(result);
     setRecent(cancelled);
+    setBundle(kept);
     if (!result) setReview(undefined);
   }
 
@@ -170,7 +173,7 @@ export function useDesktop(overlay: boolean) {
     setProgress(undefined);
     notify("");
     setFrame(f);
-    if (!overlay) void summaries().catch(fail);
+    void (overlay ? api.getBundle().then(setBundle) : summaries()).catch(fail);
     // Only a freshly consumed, one-shot editor handoff may carry a submit intent.
     if (handoff && restored?.target && restored.session === f.session && !f.selecting) {
       const b = activeBackend(prefs, status);
@@ -207,6 +210,45 @@ export function useDesktop(overlay: boolean) {
       if (result.handoff_error) fail(result.handoff_error);
     }
   }
+
+  async function bundleStep(step: (prefs: SettingsV1Dto) => Promise<void>) {
+    if (!settings) return;
+    try {
+      await step(settings);
+    } catch (e) {
+      await api.getBundle().then(setBundle, () => {});
+      throw e;
+    }
+  }
+
+  const bundleControls = {
+    snapshot: bundle,
+    add: (f: Frame) => act(() => bundleStep(async prefs => {
+      const { geometryJson, pngBytes } = await payload(f, prefs);
+      const next = await api.addToBundle({ captureId: f.session.captureId, geometryJson, pngBytes });
+      setBundle(next);
+      notify(`${messages(prefs.output_language).bundleAdded} (${next.items.length}/${MAX_BUNDLE_IMAGES})`);
+    })),
+    copy: (f: Frame) => act(() => bundleStep(async prefs => {
+      if (!bundle) throw { code: "BUNDLE_UNAVAILABLE" };
+      const host = prefs.active_host;
+      const bundleText = formatBundleOutput(bundle.items.map(item => JSON.parse(item.geometry_json) as GeometryDocument), {
+        host, language: prefs.output_language, executionPolicy: prefs.execution_policy,
+        skillInstalled: !!prefs.skill_installed_by_host[host], coordinateStyle: prefs.coordinate_style
+      });
+      const result = await api.commitBundleCopy({ bundleId: bundle.bundle_id, itemIds: bundle.items.map(item => item.item_id), bundleText });
+      setBundle(await api.getBundle());
+      if (overlay) await api.cancelSession(serialize(f));
+      notify(messages(prefs.output_language).bundleCopied);
+      if (result.handoff_error) fail(result.handoff_error);
+    })),
+    move: (itemId: string, toIndex: number) => act(() => bundleStep(async () => setBundle(await api.moveBundleItem(itemId, toIndex)))),
+    remove: (itemId: string) => act(() => bundleStep(async () => setBundle(await api.removeBundleItem(itemId)))),
+    clear: () => act(() => bundleStep(async () => {
+      await api.clearBundle();
+      setBundle(null);
+    }))
+  };
 
   async function updates() {
     const report = await api.checkForUpdates();
@@ -277,6 +319,7 @@ export function useDesktop(overlay: boolean) {
 
   return { settings, gates, frame, setFrame, panel, setPanel, error, setError, notice, notify, busy, progress,
     recent, last, review, setReview, updateInfo, backend, act, refresh, summaries, save, capture, copy, updates, fail,
+    bundle: bundleControls,
     expand: (f: Frame) => act(() => api.overlayOpenEditor(serialize(f))),
     cancel: (f: Frame) => act(async () => {
       await api.cancelSession(serialize(f));

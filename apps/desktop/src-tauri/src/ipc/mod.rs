@@ -3,6 +3,7 @@
 //! `overlay`-only.
 
 pub mod analysis;
+pub mod bundle;
 pub mod settings;
 
 use crate::errors::{AppError, ErrorCode};
@@ -266,6 +267,14 @@ fn record_commit(
     handoff::finish_commit(io, state, &files.temp_dir, &id, &meta.mode0_text, images)
 }
 
+pub(crate) fn report_handoff_error(window: &WebviewWindow, app: &AppHandle, error: Option<&AppError>) {
+    if let Some(e) = error {
+        if window.label() == OVERLAY_LABEL {
+            let _ = app.emit_to(MAIN_LABEL, lifecycle::EVT_CAPTURE_ERROR, e);
+        }
+    }
+}
+
 /// Mode 0 copy. Accepts binary envelope `[u32_le meta_len][CommitMode0Meta JSON][PNG bytes]`.
 /// The temp PNG path (WSL-converted when enabled) is substituted only here, into final clipboard text.
 #[tauri::command]
@@ -321,11 +330,7 @@ pub fn commit_mode0_copy(
         handoff_error = Some(handoff::failure(e));
     }
     drop(io);
-    if let Some(e) = &handoff_error {
-        if window.label() == OVERLAY_LABEL {
-            let _ = app.emit_to(MAIN_LABEL, lifecycle::EVT_CAPTURE_ERROR, e);
-        }
-    }
+    report_handoff_error(&window, &app, handoff_error.as_ref());
     lifecycle::hide_overlay(&app, &state);
     Ok(CommitResultPayload {
         temp_png_path: temp_png_path.map(|p| p.display().to_string()),

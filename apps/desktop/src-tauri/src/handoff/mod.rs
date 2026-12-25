@@ -44,9 +44,16 @@ pub struct HandoffRecord {
     pub images: Vec<HandoffImage>,
 }
 
+#[derive(Clone)]
 pub struct PreparedImage {
     pub png: Vec<u8>,
     geometry: Value,
+}
+
+impl PreparedImage {
+    pub fn geometry(&self) -> &Value {
+        &self.geometry
+    }
 }
 
 pub fn failure(err: AppError) -> AppError {

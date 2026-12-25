@@ -110,6 +110,20 @@ let finish: (value: object) => void;
 let cancelled = false;
 let generation = meta.generation;
 let lastProgress: object;
+type BundleItem = { item_id: string; capture_id: string; width_px: number; height_px: number; shape_count: number;
+  png_size: number; geometry_json: string };
+let bundle: { bundle_id: string; items: BundleItem[]; total_bytes: number; expires_in_seconds: number } | null = null;
+let bundleSeq = 0;
+function bundleView() {
+  if (!bundle?.items.length) return bundle = null;
+  bundle.total_bytes = bundle.items.reduce((sum, item) => sum + item.png_size, 0);
+  return structuredClone(bundle);
+}
+function bundleIndex(id: string) {
+  const at = bundle?.items.findIndex(item => item.item_id === id) ?? -1;
+  if (at < 0) throw { code: "BUNDLE_UNAVAILABLE" };
+  return at;
+}
 
 async function prepare(token = meta.frame_token, state: string | null = null) {
   meta.frame_token = token;
@@ -123,6 +137,14 @@ const bridge = {
   take: (state: string) => { handoff = state; return emit(events.editorOpen); },
   replayProgress: () => emit(events.analysisProgress, lastProgress),
   data: {} as Record<string, unknown>,
+  recapture: (id: string) => { meta.capture_id = id; meta.frame_token = "frame_" + id; },
+  fillBundle: (count: number) => {
+    bundle ??= { bundle_id: "bnd_" + ++bundleSeq, items: [], total_bytes: 0, expires_in_seconds: 1800 };
+    for (let i = 0; i < count; i++) bundle.items.push({ item_id: "bni_" + ++bundleSeq, capture_id: "cap_fill_" + bundleSeq,
+      width_px: 10, height_px: 10, shape_count: 0, png_size: 100, geometry_json: JSON.stringify({ schema_version: 1,
+        frame: { source: "screen", width_px: 10, height_px: 10, crop_px: [0, 0, 10, 10], scale_factor: 1 },
+        shapes: [], redactions: [], global_memo: "" }) });
+  },
   ready: [] as string[],
   error: (code: string) => emit(events.captureError, { code, detail: "sensitive detail and stacktrace" }),
   finish: (conflict = false, code?: string) => {
@@ -193,6 +215,40 @@ mockIPC(async (cmd, args) => {
         handoff_error: params.has("handoffError") ? { code: "HANDOFF_STORAGE_FAILED", detail: "sensitive detail and stacktrace" } : null };
     }
     case "recopy_last_result": bridge.data = a; return;
+    case "add_to_bundle": {
+      const { meta: m, pngBytes } = unpackEnvelope(args);
+      if (settings.active_profile !== "local_cli_agent") throw { code: "BUNDLE_UNAVAILABLE" };
+      if (m.capture_id !== meta.capture_id) throw { code: "SESSION_EXPIRED" };
+      const doc = JSON.parse(m.geometry_json);
+      const [width_px, height_px] = doc.frame.export_px ?? doc.frame.crop_px.slice(2);
+      const item = { item_id: "bni_" + ++bundleSeq, capture_id: m.capture_id, width_px, height_px,
+        shape_count: doc.shapes.length, png_size: pngBytes.byteLength, geometry_json: m.geometry_json };
+      bundle ??= { bundle_id: "bnd_" + ++bundleSeq, items: [], total_bytes: 0, expires_in_seconds: 1800 };
+      const same = bundle.items.findIndex(i => i.capture_id === m.capture_id);
+      if (same < 0 && bundle.items.length >= 8) throw { code: "BUNDLE_LIMIT_EXCEEDED", detail: "the bundle already holds 8 images" };
+      if (same < 0) bundle.items.push(item);
+      else bundle.items[same] = item;
+      bridge.data = { bundleAdd: m, pngBytes };
+      return bundleView();
+    }
+    case "get_bundle": return bundleView();
+    case "move_bundle_item": {
+      const [item] = bundle!.items.splice(bundleIndex(a.itemId), 1);
+      bundle!.items.splice(Math.min(a.toIndex, bundle!.items.length), 0, item!);
+      return bundleView();
+    }
+    case "remove_bundle_item": bundle!.items.splice(bundleIndex(a.itemId), 1); return bundleView();
+    case "clear_bundle": bundle = null; return;
+    case "commit_bundle_copy": {
+      const current = bundleView();
+      if (!current || current.bundle_id !== a.bundleId || current.items.map(i => i.item_id).join() !== a.itemIds.join()) {
+        throw { code: "BUNDLE_UNAVAILABLE" };
+      }
+      bridge.data = { bundleCopy: { bundleId: a.bundleId, itemIds: a.itemIds, bundleText: a.bundleText,
+        captureIds: current.items.map(i => i.capture_id) } };
+      bundle = null;
+      return { temp_png_path: null, clipboard_written: true, clipboard_conflict: false, handoff_error: null };
+    }
     case "get_mode1_provider_presets": return structuredClone(presets);
     case "has_mode1_api_key":
     case "save_mode1_api_key":

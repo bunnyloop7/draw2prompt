@@ -1,5 +1,5 @@
 use super::reader::{Annotation, Listing, Lookup, Store};
-use crate::providers::external::finalize_clipboard_text;
+use crate::providers::external::{fill_bundle_paths, finalize_clipboard_text};
 use crate::storage::AgentHostId;
 use base64::Engine;
 use rmcp::model::{
@@ -10,6 +10,7 @@ use rmcp::service::{RequestContext, ServerInitializeError};
 use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt};
 use serde::Serialize;
 use serde_json::{json, Value};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::SystemTime;
 use ts_rs::TS;
@@ -117,9 +118,11 @@ pub fn listing_result(listing: &Listing) -> CallToolResult {
 }
 
 pub fn annotation_result(annotation: &Annotation, include_geometry: bool) -> CallToolResult {
-    let text = match annotation.images.as_slice() {
-        [only] => finalize_clipboard_text(&annotation.mode0_text, Some(&only.path), annotation.wsl_path_conversion),
-        _ => annotation.mode0_text.clone(),
+    let paths: Vec<&Path> = annotation.images.iter().map(|image| image.path.as_path()).collect();
+    let text = fill_bundle_paths(&annotation.mode0_text, &paths, annotation.wsl_path_conversion);
+    let text = match paths.as_slice() {
+        [only] => finalize_clipboard_text(&text, Some(only), annotation.wsl_path_conversion),
+        _ => text,
     };
     let mut header = vec![
         format!("draw2prompt annotation {}", annotation.id),
@@ -393,6 +396,64 @@ mod tests {
         let with_geometry = annotation_result(&annotation, true);
         assert_eq!(with_geometry.content.len(), 3);
         assert!(texts(&with_geometry)[1].starts_with("geometry of image 1:"));
+    }
+
+    #[test]
+    fn bundle_response_fills_each_image_path_and_keeps_the_order() {
+        let dir = std::env::temp_dir();
+        let image = |n: u8| crate::handoff::reader::LoadedImage {
+            path: dir.join(format!("bnd_1_{n}.png")),
+            png: vec![n],
+            width: 20 + u32::from(n),
+            height: 10,
+            shapes: usize::from(n),
+            geometry: json!({ "n": n }),
+        };
+        let annotation = Annotation {
+            id: "bnd_1".into(),
+            created_at: "2026-12-25T12:00:00.123Z".into(),
+            age: Duration::from_secs(5),
+            mode0_text: "drawprompt-bundle: 1\n=== image 1/2 === __TEMP_PNG_PATH_1__\n- 1-1) a\n=== image 2/2 === __TEMP_PNG_PATH_2__\n- 2-1) b".into(),
+            images: vec![image(1), image(2)],
+            wsl_path_conversion: false,
+        };
+        let result = annotation_result(&annotation, true);
+        let blocks: Vec<Value> = result.content.iter().map(|b| serde_json::to_value(b).unwrap()).collect();
+        assert_eq!(blocks.len(), 5);
+        let text = blocks[0]["text"].as_str().unwrap();
+        assert!(!text.contains("__TEMP_PNG_PATH"), "{text}");
+        let first = dir.join("bnd_1_1.png").display().to_string();
+        let second = dir.join("bnd_1_2.png").display().to_string();
+        assert!(text.contains(&format!("image 1/2: 21x10 px, 1 shapes, PNG file: {first}")));
+        assert!(text.contains(&format!("image 2/2: 22x10 px, 2 shapes, PNG file: {second}")));
+        assert!(text.contains(&format!("=== image 1/2 === {first}\n- 1-1) a")));
+        assert!(text.contains(&format!("=== image 2/2 === {second}\n- 2-1) b")));
+        assert_eq!((blocks[1]["data"].as_str(), blocks[2]["data"].as_str()), (Some("AQ=="), Some("Ag==")));
+        assert!(texts(&result)[1].starts_with("geometry of image 1:") && texts(&result)[2].starts_with("geometry of image 2:"));
+    }
+
+    #[test]
+    fn one_image_bundle_response_fills_its_numbered_path() {
+        let path = std::env::temp_dir().join("bnd_2_1.png");
+        let annotation = Annotation {
+            id: "bnd_2".into(),
+            created_at: "2026-12-25T12:00:00.123Z".into(),
+            age: Duration::from_secs(5),
+            mode0_text: "drawprompt-bundle: 1\n=== image 1/1 === __TEMP_PNG_PATH_1__\ndrawprompt-format: 1\n- 1-1) a".into(),
+            images: vec![crate::handoff::reader::LoadedImage {
+                path: path.clone(),
+                png: vec![7],
+                width: 20,
+                height: 10,
+                shapes: 1,
+                geometry: json!({ "n": 1 }),
+            }],
+            wsl_path_conversion: false,
+        };
+        let text = texts(&annotation_result(&annotation, false))[0].clone();
+        assert!(!text.contains("__TEMP_PNG_PATH"), "{text}");
+        assert!(text.contains(&format!("=== image 1/1 === {}\ndrawprompt-format: 1\n- 1-1) a", path.display())), "{text}");
+        assert!(text.contains(&format!("image 1/1: 20x10 px, 1 shapes, PNG file: {}", path.display())));
     }
 
     #[test]

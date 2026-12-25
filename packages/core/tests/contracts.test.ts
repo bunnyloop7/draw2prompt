@@ -4,12 +4,14 @@ import { describe, expect, it } from "vitest";
 import {
   addStrokeShape,
   applyEdgeSnapPoints,
+  bundlePngPlaceholder,
   CANVAS_COMMAND_IDS,
   createCanvasSession,
   DEFAULT_INTERNAL_SHORTCUTS,
   ERROR_CATALOG,
   exportSessionGeometry,
   formatMode0Output,
+  MAX_BUNDLE_IMAGES,
   redoSession,
   REFERENCE_IMAGE_PREFIXES,
   releaseEdgeSnap,
@@ -22,6 +24,7 @@ import {
   TEMP_PNG_PATH_PLACEHOLDER,
   undoSession,
   validateInternalShortcuts,
+  yieldBundleDefault,
   type OutputLanguage,
   type PointPx,
   type RawPoint
@@ -212,6 +215,22 @@ describe("internal shortcuts (event.code, IME guard, overrides)", () => {
     expect(validateInternalShortcuts({})).toEqual([]);
   });
 
+  it("the bundle default B yields to a user key instead of blocking or overwriting it", () => {
+    expect(validateInternalShortcuts({ toggle_redact_tool: ["KeyB"] })).toEqual([
+      expect.objectContaining({ reason: "conflict", binding: "KeyB", conflictsWith: "toggle_redact_tool" })
+    ]);
+    const yielded = yieldBundleDefault({ toggle_redact_tool: ["KeyB"] });
+    expect(yielded).toEqual({ toggle_redact_tool: ["KeyB"], add_to_bundle: [] });
+    expect(validateInternalShortcuts(yielded)).toEqual([]);
+    expect(resolveShortcutCommand({ code: "KeyB", key: "b" }, "canvas", resolveInternalShortcuts(yielded))).toBe("toggle_redact_tool");
+    const kept = { toggle_redact_tool: ["KeyB"], add_to_bundle: ["KeyB"] };
+    expect(yieldBundleDefault(kept)).toBe(kept);
+    expect(validateInternalShortcuts(kept)[0]?.reason).toBe("conflict");
+    const free = { toggle_pin_tool: ["KeyQ"] };
+    expect(yieldBundleDefault(free)).toBe(free);
+    expect(resolveShortcutCommand({ code: "KeyB", key: "ㅠ" }, "canvas", resolveInternalShortcuts(free))).toBe("add_to_bundle");
+  });
+
   it("matches the Rust settings validator's command table and defaults", () => {
     const rust = read("apps/desktop/src-tauri/src/storage/mod.rs");
     const list = (name: string) =>
@@ -280,5 +299,14 @@ describe("TS ↔ Rust contract parity", () => {
       const first = out.split("\n")[0]!;
       expect(skill.some((p) => first.startsWith(p)), `${host}: ${first}`).toBe(true);
     }
+  });
+
+  it("bundle placeholders and image limit match the Rust bundle store", () => {
+    const external = read("apps/desktop/src-tauri/src/providers/external.rs");
+    const template = external.match(/fn bundle_png_placeholder\(index: usize\) -> String \{\s*format!\("([^"]+)"\)/)?.[1];
+    expect(template?.replace("{index}", "3")).toBe(bundlePngPlaceholder(3));
+    expect(bundlePngPlaceholder(1)).not.toContain(TEMP_PNG_PATH_PLACEHOLDER);
+    expect(read("apps/desktop/src-tauri/src/handoff/mod.rs")).toContain(`pub const MAX_HANDOFF_IMAGES: usize = ${MAX_BUNDLE_IMAGES};`);
+    expect(read("apps/desktop/src-tauri/src/bundle.rs")).toContain("pub const MAX_BUNDLE_IMAGES: usize = MAX_HANDOFF_IMAGES;");
   });
 });

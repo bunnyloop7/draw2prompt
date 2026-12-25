@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   clamp, collectAmbiguities, computeBBoxPx, cycleShapeKind, deleteSelectedItem, exportSessionGeometry, GLOBAL_MEMO_MAX_LENGTH,
-  formatAmbiguityNotes, moveSelectedItem, redoSession, releaseEdgeSnap, resolveInternalShortcuts, resolveShortcutCommand,
+  formatAmbiguityNotes, MAX_BUNDLE_IMAGES, moveSelectedItem, redoSession, releaseEdgeSnap, resolveInternalShortcuts, resolveShortcutCommand,
   SEMANTIC_COLORS, setGlobalMemoDraft, commitGlobalMemo, setManualShapeLinks, setShapeKind,
   SHAPE_MEMO_MAX_LENGTH, snapLassoShape, undoSession, updateShapeMemo, updateShapeSemantic,
   type CanvasSessionState, type SemanticRole, type ShapeKind
@@ -10,10 +10,18 @@ import { actionLabel, Icon, keyLabel, OutputOptions, shortcutLabel } from "./Con
 import { crop, formatted, safeText, snapSource, type ChangePrefs, type Frame, type Preferences } from "./model";
 import { Stage } from "./Stage";
 import { messages } from "./messages";
-import type { DefaultEnterBackend } from "../tauriApi";
+import type { BundleSnapshot, DefaultEnterBackend } from "../tauriApi";
 
 const roles = Object.keys(SEMANTIC_COLORS) as SemanticRole[];
 const kinds: Exclude<ShapeKind, "point">[] = ["arrow", "lasso", "line", "rect", "ellipse"];
+export interface BundleControls {
+  snapshot: BundleSnapshot | null;
+  add: (frame: Frame) => void;
+  copy: (frame: Frame) => void;
+  move: (itemId: string, toIndex: number) => void;
+  remove: (itemId: string) => void;
+  clear: () => void;
+}
 interface Props {
   frame: Frame;
   prefs: Preferences;
@@ -33,10 +41,11 @@ interface Props {
   download?: () => void;
   notify?: (text: string) => void;
   copyColor?: (hex: string) => void;
+  bundle?: BundleControls;
 }
 
 export function Editor({ frame: f, prefs: p, update, change, backend, overlay, copy, cancel, expand,
-  ready, noWindow, busy, reviewing, fallback, extra, download, notify, copyColor }: Props) {
+  ready, noWindow, busy, reviewing, fallback, extra, download, notify, copyColor, bundle }: Props) {
   const s = f.session, t = messages(p.output_language);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -70,6 +79,8 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
   const issues = collectAmbiguities(exportSessionGeometry(s, p.export_resolution_preset));
   const issueIndex = issues.length ? issueAt % issues.length : 0;
   const issueNote = issues.length ? formatAmbiguityNotes([issues[issueIndex]!], p.output_language)[0]! : "";
+  const bundleReason = p.active_profile !== "local_cli_agent" ? t.bundleNeedsLocal : backend !== "mode0" ? t.bundleNeedsMode0 : "";
+  const bundled = bundle?.snapshot?.items ?? [];
 
   function nextIssue() {
     const issue = issues[issueIndex];
@@ -178,6 +189,10 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
             case "toggle_redact_tool": redact(); break;
             case "toggle_pin_tool": pin(); break;
             case "pick_color": pickColor(); break;
+            case "add_to_bundle":
+              if (bundleReason) toast(bundleReason);
+              else bundle?.add(f);
+              break;
             case "edit_selected_memo":
               if (selected) edit(selected.id);
               else globalInput.current?.focus();
@@ -314,6 +329,12 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
         {!!issues.length && <button id="ambiguityBtn" className="warning" aria-label={`${t.ambiguity} ${issues.length}`}
           data-tip={`${issueIndex + 1}/${issues.length} · ${issueNote} · ${t.tip.ambiguity}`} onClick={nextIssue}>
           <Icon name="alert"/>{issues.length}</button>}
+        {bundle && <button id="addBundleBtn" data-keys={keys("add_to_bundle")} disabled={busy || !!bundleReason}
+          data-tip={bundleReason || t.tip.addBundle} onClick={() => bundle.add(f)}>
+          <Icon name="layers"/>{t.addBundle}{bind("add_to_bundle") && <kbd>{bind("add_to_bundle")}</kbd>}</button>}
+        {bundle && !!bundled.length && <button id="copyBundleBtn" disabled={busy || !!bundleReason}
+          data-tip={bundleReason || t.tip.copyBundle} onClick={() => bundle.copy(f)}>
+          <Icon name="copy"/>{t.copyBundle} · {bundled.length}</button>}
         <button id="copySecondaryBtn" data-keys={keys("confirm_copy_secondary")}
           data-tip={actionLabel(p, backend, true) + " · " + t.tip.offline} disabled={busy} onClick={() => submit(f, true)}>
           {actionLabel(p, backend, true)} <kbd>{bind("confirm_copy_secondary")}</kbd></button>
@@ -351,6 +372,16 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
           {t.edgeSnapBtn(p.edge_snap_strength_pct)}</button>}
         <small>{t.snapHint}</small>
       </section>
+      {bundle && !!bundled.length && <section id="bundleList" className="layers" inert={busy || reviewing}>
+        <h3><Icon name="layers"/>{t.bundle} <small>{bundled.length}/{MAX_BUNDLE_IMAGES} · {((bundle.snapshot?.total_bytes ?? 0) / 1048576).toFixed(1)} MiB</small></h3>
+        {bundled.map((item, i) => <div className="row" key={item.item_id} data-item={item.item_id}>
+          <span>{i + 1}. {item.width_px} × {item.height_px} px · {t.bundleShapes} {item.shape_count}</span>
+          <button data-tip={t.tip.moveUp} aria-label={t.moveUp} disabled={i === 0} onClick={() => bundle.move(item.item_id, i - 1)}>↑</button>
+          <button data-tip={t.tip.moveDown} aria-label={t.moveDown} disabled={i === bundled.length - 1} onClick={() => bundle.move(item.item_id, i + 1)}>↓</button>
+          <button data-tip={t.tip.removeItem} aria-label={t.removeItem} onClick={() => bundle.remove(item.item_id)}><Icon name="close"/></button>
+        </div>)}
+        <button id="clearBundleBtn" className="danger" data-tip={t.tip.clearBundle} onClick={bundle.clear}>{t.clearBundle}</button>
+      </section>}
       <details open><summary data-tip={t.mode0PreviewTitle + " · " + t.tip.toggle}>{t.mode0PreviewTitle}</summary><pre id="promptPreview">{formatted(s, p, "preview")}</pre></details>
       <details><summary data-tip={t.geometryJsonTitle + " · " + t.tip.toggle}>{t.geometryJsonTitle}</summary><pre id="jsonPreview">{JSON.stringify(exportSessionGeometry(s, p.export_resolution_preset),
         (key, value) => (key === "memo" || key === "global_memo") && typeof value === "string" ? safeText(value) : value, 2)}</pre></details>

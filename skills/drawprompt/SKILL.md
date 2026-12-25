@@ -25,6 +25,12 @@ Use this skill when the user pastes an annotated screenshot or structured `drawp
 - `drawprompt-format: 3` adds integer pixels after each percentage, e.g. `(50%, 40%) = (728, 328)px` or `(6.3%, 11.1%, 18.8%x16.7%) = (100, 100, 300x150)px`. The header line states the image they refer to (`px = … exported W × H image`): the attached annotated image, not the original screen. Use them to locate targets in that image; percentages and pixels describe the same position.
 - Formats `1` and `2` carry percentages only; read them exactly as before.
 
+## Reading Bundles
+- Text starting with `drawprompt-bundle: 1` describes several annotated images in one instruction. Treat them as one task and keep their order.
+- Each `=== image i/n === <path>` line starts the section for image `i`; the path is that image's file. The section's own `drawprompt-format` line tells how to read it.
+- Shapes, links and ambiguity notes use `i-n` (image `i`, shape `n`), e.g. `#2-1` is shape 1 in image 2. Never mix numbers across images.
+- One execution policy at the end applies to the whole bundle.
+
 ## Execution Modes
 - **Default Mode (Confirm Before Acting)**:
   1. Separate **Observed Facts** (numbered shapes, memos, directions) from **Inferred Intent**.

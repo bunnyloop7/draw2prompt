@@ -31,6 +31,8 @@ pub enum ErrorCode {
     ProviderFailed,
     ApprovalRequired,
     HandoffStorageFailed,
+    BundleLimitExceeded,
+    BundleUnavailable,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

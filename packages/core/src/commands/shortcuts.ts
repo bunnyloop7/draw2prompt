@@ -19,7 +19,8 @@ export type CanvasCommandId =
   | "set_semantic_default"
   | "toggle_redact_tool"
   | "toggle_pin_tool"
-  | "pick_color";
+  | "pick_color"
+  | "add_to_bundle";
 
 /** Memo text-edit mode commands (fixed bindings: Enter / Esc / Mod+Enter). */
 export type TextEditCommandId = "confirm_text_edit" | "cancel_text_edit";
@@ -44,7 +45,8 @@ export const CANVAS_COMMAND_IDS: readonly CanvasCommandId[] = [
   "set_semantic_default",
   "toggle_redact_tool",
   "toggle_pin_tool",
-  "pick_color"
+  "pick_color",
+  "add_to_bundle"
 ];
 
 /** Commands that must always keep at least one binding. */
@@ -131,7 +133,8 @@ export const DEFAULT_INTERNAL_SHORTCUTS: InternalShortcutMap = {
   set_semantic_default: ["Digit0"],
   toggle_redact_tool: ["KeyR"],
   toggle_pin_tool: ["KeyP"],
-  pick_color: ["KeyC"]
+  pick_color: ["KeyC"],
+  add_to_bundle: ["KeyB"]
 };
 
 function isCanvasCommand(id: string): id is CanvasCommandId {
@@ -170,6 +173,12 @@ export function resolveInternalShortcuts(
     merged[command] = normalized;
   }
   return merged;
+}
+
+export function yieldBundleDefault<T extends InternalShortcutOverrides>(overrides: T): T {
+  if ("add_to_bundle" in overrides) return overrides;
+  const taken = new Set(Object.values(overrides).flatMap((bindings) => bindings.map(normalizeKeyBinding)));
+  return DEFAULT_INTERNAL_SHORTCUTS.add_to_bundle.some((b) => taken.has(b)) ? { ...overrides, add_to_bundle: [] } as T : overrides;
 }
 
 export function validateInternalShortcuts(

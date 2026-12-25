@@ -123,7 +123,7 @@ export function App() {
   const editor = f && <Editor key={f.meta.frame_token} frame={f} prefs={p} overlay={overlay}
     update={d.setFrame} change={d.save} backend={backend} busy={d.busy || !!d.progress} reviewing={!!d.review}
     fallback={() => act(() => d.copy(f, false, true))} notify={d.notify}
-    copyColor={hex => void api.copyPlainText(hex).catch(d.fail)}
+    copyColor={hex => void api.copyPlainText(hex).catch(d.fail)} bundle={d.bundle}
     cancel={d.cancel} expand={overlay ? d.expand : undefined} extra={overlay ? null : <Review d={d}/>}
     copy={(frame, secondary) => act(() => d.copy(frame, secondary))}
     noWindow={() => { choose("region"); d.notify(t.noWindow); }}

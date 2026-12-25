@@ -1,3 +1,4 @@
+pub mod bundle;
 pub mod errors;
 pub mod handoff;
 pub mod image_input;
@@ -213,6 +214,12 @@ pub fn run() {
             ipc::open_still_image_path,
             ipc::copy_plain_text,
             ipc::commit_mode0_copy,
+            ipc::bundle::add_to_bundle,
+            ipc::bundle::get_bundle,
+            ipc::bundle::move_bundle_item,
+            ipc::bundle::remove_bundle_item,
+            ipc::bundle::clear_bundle,
+            ipc::bundle::commit_bundle_copy,
             ipc::get_last_result_summary,
             ipc::recopy_last_result,
             ipc::cancel_current_session,

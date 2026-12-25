@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { CANVAS_COMMAND_IDS, DEFAULT_INTERNAL_SHORTCUTS, resolveInternalShortcuts,
-  validateInternalShortcuts, type CanvasCommandId } from "@draw2prompt/core";
+  validateInternalShortcuts, yieldBundleDefault, type CanvasCommandId } from "@draw2prompt/core";
 import { keyLabel, OutputOptions } from "./editor/Controls";
 import { messages } from "./editor/messages";
 import { gateFor, gateLock, hosts, payload, permitted, safeText, type Backend } from "./editor/model";
@@ -16,7 +16,7 @@ function Shortcuts({ d }: { d: Desktop }) {
   const current = resolveInternalShortcuts(p.internal_shortcuts);
   const patch = Object.fromEntries(Object.entries(bindings).map(([id, value]) =>
     [id, value.trim() ? value.split(",").map(binding => binding.trim()) : []]));
-  const next = { ...p.internal_shortcuts, ...patch };
+  const next = yieldBundleDefault({ ...p.internal_shortcuts, ...patch });
   const issues = validateInternalShortcuts(next);
   const names: Record<CanvasCommandId, string> = {
     confirm_copy_primary: t.primary, confirm_copy_secondary: t.secondary, cancel_overlay: t.cancel,
@@ -24,7 +24,7 @@ function Shortcuts({ d }: { d: Desktop }) {
     undo: t.undo, redo: t.redo, set_semantic_default: t.semanticNames.unspecified, set_semantic_1: t.semanticNames.target,
     set_semantic_2: t.semanticNames.subject_motion, set_semantic_3: t.semanticNames.camera_motion,
     set_semantic_4: t.semanticNames.composition, set_semantic_5: t.semanticNames.keep_fixed,
-    toggle_redact_tool: t.redact, toggle_pin_tool: t.pin, pick_color: t.pickColor
+    toggle_redact_tool: t.redact, toggle_pin_tool: t.pin, pick_color: t.pickColor, add_to_bundle: t.addBundle
   };
   return <>
     <h2>{t.global}</h2>

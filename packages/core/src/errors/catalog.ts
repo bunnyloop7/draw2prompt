@@ -24,7 +24,9 @@ export type ErrorCode =
   | "INTERNAL_STATE_ERROR"
   | "PROVIDER_FAILED"
   | "APPROVAL_REQUIRED"
-  | "HANDOFF_STORAGE_FAILED";
+  | "HANDOFF_STORAGE_FAILED"
+  | "BUNDLE_LIMIT_EXCEEDED"
+  | "BUNDLE_UNAVAILABLE";
 
 export interface ErrorMessageDetail {
   cause: string;
@@ -597,6 +599,50 @@ export const ERROR_CATALOG: Record<ErrorCode, LocalizedErrorEntry> = {
     ko: {
       cause: "에이전트 전달 파일을 저장하거나 지우지 못했습니다.",
       nextAction: "복사 중이었다면 클립보드 복사는 끝났으니 결과를 붙여넣어 전달하세요. 디스크 공간과 폴더 권한을 확인한 뒤 다시 시도하세요.",
+      retryMeaningful: true
+    }
+  },
+  BUNDLE_LIMIT_EXCEEDED: {
+    en: {
+      cause: "The bundle is full: it holds at most 8 images and 64 MiB in total.",
+      nextAction: "Your current edit is kept. Copy the bundle or remove an image from it, then add again.",
+      retryMeaningful: false
+    },
+    zh: {
+      cause: "图像组已满：最多 8 张图像，合计不超过 64 MiB。",
+      nextAction: "当前编辑内容已保留。请先复制图像组或从中删除一张图像，再重新添加。",
+      retryMeaningful: false
+    },
+    ja: {
+      cause: "まとめが上限に達しました（最大 8 枚、合計 64 MiB まで）。",
+      nextAction: "現在の編集内容は保持されています。まとめをコピーするか画像を 1 枚削除してから、もう一度追加してください。",
+      retryMeaningful: false
+    },
+    ko: {
+      cause: "묶음이 가득 찼습니다(최대 8장, 합계 64MiB).",
+      nextAction: "지금 편집 내용은 그대로 남아 있습니다. 묶음을 복사하거나 묶음에서 이미지를 지운 뒤 다시 추가하세요.",
+      retryMeaningful: false
+    }
+  },
+  BUNDLE_UNAVAILABLE: {
+    en: {
+      cause: "The bundle is empty, expired 30 minutes after the last addition, changed in another window, or the active profile is not Local Coding Agent.",
+      nextAction: "Switch to the Local Coding Agent profile, check the bundle list, and add the images again if needed.",
+      retryMeaningful: true
+    },
+    zh: {
+      cause: "图像组为空、在最后一次添加 30 分钟后已过期、已在其他窗口中更改，或当前配置不是“本地编程代理”。",
+      nextAction: "请切换到“本地编程代理”配置，查看图像组列表，必要时重新添加图像。",
+      retryMeaningful: true
+    },
+    ja: {
+      cause: "まとめが空、最後の追加から 30 分が過ぎて期限切れ、別のウィンドウで変更された、または現在のプロファイルが「ローカルコーディングエージェント」ではありません。",
+      nextAction: "「ローカルコーディングエージェント」プロファイルに切り替え、まとめの一覧を確認して、必要なら画像を追加し直してください。",
+      retryMeaningful: true
+    },
+    ko: {
+      cause: "묶음이 비었거나, 마지막 추가 후 30분이 지나 만료됐거나, 다른 창에서 바뀌었거나, 현재 프로파일이 '로컬 코딩 에이전트'가 아닙니다.",
+      nextAction: "'로컬 코딩 에이전트' 프로파일로 바꾸고 묶음 목록을 확인한 뒤 필요하면 이미지를 다시 추가하세요.",
       retryMeaningful: true
     }
   }

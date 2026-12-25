@@ -428,6 +428,7 @@ pub const CANVAS_COMMAND_IDS: &[&str] = &[
     "toggle_redact_tool",
     "toggle_pin_tool",
     "pick_color",
+    "add_to_bundle",
 ];
 
 pub const REQUIRED_CANVAS_COMMANDS: &[&str] = &["confirm_copy_primary", "cancel_overlay"];
@@ -452,6 +453,7 @@ pub fn default_internal_shortcuts() -> BTreeMap<&'static str, Vec<&'static str>>
         ("toggle_redact_tool", vec!["KeyR"]),
         ("toggle_pin_tool", vec!["KeyP"]),
         ("pick_color", vec!["KeyC"]),
+        ("add_to_bundle", vec!["KeyB"]),
     ])
 }
 
@@ -1231,6 +1233,26 @@ mod tests {
         for odd in [r#""Max_1568""#, r#""vision""#, "null", "7", r#"{"preset":"vision_high"}"#] {
             assert_eq!(serde_json::from_str::<ExportResolutionPreset>(odd).unwrap(), ExportResolutionPreset::Original);
         }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn saved_shortcuts_on_the_bundle_default_key_are_kept_and_disable_only_the_bundle_default() {
+        let dir = temp_dir("bundle_key");
+        let file = dir.join("settings.json");
+        let saved = r#"{"schema_version":1,"output_language":"ko","internal_shortcuts":{"toggle_pin_tool":["KeyB"],"pick_color":["Shift+KeyC"]}}"#;
+        fs::write(&file, saved).unwrap();
+        let loaded = load_settings(&file).unwrap();
+        assert_eq!(loaded.output_language, OutputLanguage::Ko);
+        assert_eq!(loaded.internal_shortcuts.get("toggle_pin_tool"), Some(&vec!["KeyB".to_string()]));
+        assert_eq!(loaded.internal_shortcuts.get("pick_color"), Some(&vec!["Shift+KeyC".to_string()]));
+        assert_eq!(loaded.internal_shortcuts.get("add_to_bundle"), Some(&Vec::<String>::new()));
+        assert!(validate_internal_shortcuts(&loaded.internal_shortcuts).is_ok());
+
+        fs::write(&file, r#"{"schema_version":1,"internal_shortcuts":{"toggle_pin_tool":["KeyQ"]}}"#).unwrap();
+        let free = load_settings(&file).unwrap();
+        assert_eq!(free.internal_shortcuts.get("toggle_pin_tool"), Some(&vec!["KeyQ".to_string()]));
+        assert!(!free.internal_shortcuts.contains_key("add_to_bundle"));
         let _ = fs::remove_dir_all(&dir);
     }
 

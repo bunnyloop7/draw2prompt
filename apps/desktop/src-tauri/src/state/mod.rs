@@ -1,3 +1,4 @@
+use crate::bundle::BundleStore;
 use crate::errors::{AppError, ErrorCode};
 use crate::overlay::OverlayController;
 use crate::platform::WindowRect;
@@ -264,6 +265,7 @@ pub struct AppStateInner {
     pub doctor_approvals: HashMap<String, DoctorApproval>,
     /// One-shot cached prepared external PNG `(token, bytes)` from `preview_external_payload`.
     pub last_preview_png: Option<(String, Vec<u8>)>,
+    pub bundle: BundleStore,
     pub startup: StartupReport,
     pub active_error: Option<String>,
 }
@@ -399,6 +401,7 @@ impl AppState {
                 overlay: OverlayController::new(),
                 doctor_approvals: HashMap::new(),
                 last_preview_png: None,
+                bundle: BundleStore::default(),
                 startup: StartupReport::default(),
                 active_error: None,
             }),
