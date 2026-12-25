@@ -56,7 +56,7 @@ if (fs.existsSync(skillPath)) {
   const skillText = fs.readFileSync(skillPath, "utf8");
   check(skillText.startsWith("---"), "skills/drawprompt/SKILL.md must start with YAML frontmatter");
   check(skillText.includes("name: drawprompt"), "SKILL.md frontmatter missing name: drawprompt");
-  check(skillText.includes("format_version: 2"), "SKILL.md frontmatter missing format_version: 2");
+  check(skillText.includes("format_version: 3"), "SKILL.md frontmatter missing format_version: 3");
 }
 
 // 3. Walk text files for secrets and leaked personal paths

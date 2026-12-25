@@ -402,6 +402,23 @@ mod tests {
     }
 
     #[test]
+    fn keeps_format_3_pixel_coordinates_in_external_text() {
+        let observed = [
+            "1920 × 1080 px · Export 1456 × 819 px (all % coords match both) · px = pixels of the exported 1456 × 819 image (x 0–1455, y 0–818)",
+            "- 1) [target / pin] point: center (50%, 40%) = (728, 328)px",
+            "- 2) [target / rectangle] region: top-left (6.3%, 11.1%, 18.8%x16.7%) = (100, 100, 300x150)px",
+            "- 3) [고정·변경 금지 / 사각형] 위치: 우하단 (62.5%, 55.6%, 26.0%×27.8%) = (910, 455, 379×228)px",
+            "- 4) [subject motion / arrow] from #1 right (0deg, curved via (31.25%, 4.44%) = (500, 40)px) (12.5%, 18.89%) = (200, 170)px → (50%, 18.89%) = (800, 170)px",
+        ]
+        .join("\n");
+        let text = format!("$drawprompt\ndrawprompt-format: 3\n[Reference Image] {TEMP_PNG_PATH_PLACEHOLDER}\n[Observed Geometry]\n{observed}");
+        let s = sanitize_external_text(&text);
+        assert_eq!(s.text, format!("drawprompt-format: 3\n[Observed Geometry]\n{observed}"));
+        assert_eq!((s.removed_lines, s.redacted_paths), (2, 0));
+        assert!(assert_external_text_clean(&s.text).is_ok());
+    }
+
+    #[test]
     fn substitutes_temp_path_only_into_final_clipboard_text() {
         let text = format!("drawprompt-format: 1\n[Reference Image] {TEMP_PNG_PATH_PLACEHOLDER}\n[Task] x");
         let win = PathBuf::from("C:\\tmp\\draw2prompt\\cap_1.png");

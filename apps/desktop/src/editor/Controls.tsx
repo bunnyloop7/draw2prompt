@@ -155,5 +155,11 @@ export function OutputOptions({ prefs: p, change, frame }: {
       <option value="vision_high">{t.resVisionHigh}{size("vision_high")}</option>
       <option value="max_2048">{t.resMax2048}{size("max_2048")}</option>
     </select></label>
+    <label>{t.coordStyleLabel}<select data-tip={t.tip.coordStyle} id="coordStyleSelect"
+      value={p.coordinate_style === "percent_and_px" ? "percent_and_px" : "percent"}
+      onChange={e => change({ coordinate_style: e.target.value as Preferences["coordinate_style"] })}>
+      <option value="percent">{t.coordPercent}</option>
+      <option value="percent_and_px">{t.coordPercentPx}</option>
+    </select></label>
   </div>;
 }

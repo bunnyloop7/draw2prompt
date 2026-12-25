@@ -95,6 +95,28 @@ impl<'de> Deserialize<'de> for ExportResolutionPreset {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS, Default)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/types/generated/")]
+pub enum CoordinateStyle {
+    #[default]
+    Percent,
+    PercentAndPx,
+}
+
+impl<'de> Deserialize<'de> for CoordinateStyle {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let val = serde_json::Value::deserialize(deserializer)?;
+        Ok(match val.as_str() {
+            Some("percent_and_px") => Self::PercentAndPx,
+            _ => Self::Percent,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../../src/types/generated/")]
@@ -343,6 +365,7 @@ pub struct SettingsV1 {
     pub render_memo_labels_on_image: bool,
     pub wsl_path_conversion: bool,
     pub export_resolution_preset: ExportResolutionPreset,
+    pub coordinate_style: CoordinateStyle,
     pub edge_snap_strength_pct: u8,
     pub launch_on_startup: bool,
     pub default_enter_backend: DefaultEnterBackend,
@@ -370,6 +393,7 @@ impl Default for SettingsV1 {
             render_memo_labels_on_image: true,
             wsl_path_conversion: false,
             export_resolution_preset: ExportResolutionPreset::Original,
+            coordinate_style: CoordinateStyle::Percent,
             edge_snap_strength_pct: 50,
             launch_on_startup: false,
             default_enter_backend: DefaultEnterBackend::Mode0,
@@ -1123,6 +1147,44 @@ mod tests {
         for odd in [r#""Max_1568""#, r#""vision""#, "null", "7", r#"{"preset":"vision_high"}"#] {
             assert_eq!(serde_json::from_str::<ExportResolutionPreset>(odd).unwrap(), ExportResolutionPreset::Original);
         }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn coordinate_style_defaults_to_percent_and_never_resets_other_settings() {
+        let dir = temp_dir("coords");
+        let file = dir.join("settings.json");
+        let cases = [
+            (r#""coordinate_style":"percent_and_px","#, CoordinateStyle::PercentAndPx),
+            (r#""coordinate_style":"percent","#, CoordinateStyle::Percent),
+            ("", CoordinateStyle::Percent),
+            (r#""coordinate_style":"pixels","#, CoordinateStyle::Percent),
+            (r#""coordinate_style":"Percent_And_Px","#, CoordinateStyle::Percent),
+            (r#""coordinate_style":null,"#, CoordinateStyle::Percent),
+            (r#""coordinate_style":3,"#, CoordinateStyle::Percent),
+            (r#""coordinate_style":{"style":"percent_and_px"},"#, CoordinateStyle::Percent),
+        ];
+        for (field, expected) in cases {
+            let raw = format!(
+                r#"{{"schema_version":1,{field}"output_language":"ko","export_resolution_preset":"vision_high","wsl_path_conversion":true,"internal_shortcuts":{{"open_editor":["KeyP"]}}}}"#
+            );
+            fs::write(&file, &raw).unwrap();
+            let loaded = load_settings_with_recovery(&file);
+            assert_eq!(loaded.note, SettingsLoadNote::Loaded, "{field}");
+            assert_eq!(loaded.settings.coordinate_style, expected, "{field}");
+            assert_eq!(loaded.settings.output_language, OutputLanguage::Ko);
+            assert_eq!(loaded.settings.export_resolution_preset, ExportResolutionPreset::VisionHigh);
+            assert!(loaded.settings.wsl_path_conversion);
+            assert_eq!(loaded.settings.internal_shortcuts.get("open_editor"), Some(&vec!["KeyP".to_string()]));
+            assert_eq!(fs::read_to_string(&file).unwrap(), raw);
+        }
+        assert_eq!(SettingsV1::default().coordinate_style, CoordinateStyle::Percent);
+        let mut on = SettingsV1::default();
+        on.coordinate_style = CoordinateStyle::PercentAndPx;
+        save_settings_atomic(&file, &on).unwrap();
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&fs::read_to_string(&file).unwrap()).unwrap()["coordinate_style"], "percent_and_px");
+        assert_eq!(load_settings(&file).unwrap().coordinate_style, CoordinateStyle::PercentAndPx);
+        assert_eq!(serde_json::to_string(&CoordinateStyle::Percent).unwrap(), r#""percent""#);
         let _ = fs::remove_dir_all(&dir);
     }
 

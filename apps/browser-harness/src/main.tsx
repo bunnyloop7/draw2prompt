@@ -15,6 +15,7 @@ function initial(): Preferences {
     last_capture_mode: localStorage.getItem(modeKey) === "fullscreen" ? "fullscreen" : "region",
     active_profile: "local_cli_agent", active_host: "codex", execution_policy: "confirm_first",
     render_memo_labels_on_image: true, wsl_path_conversion: false, export_resolution_preset: "original",
+    coordinate_style: "percent",
     skill_installed_by_host: {}, edge_snap_strength_pct: 50, internal_shortcuts: {}
   };
 }

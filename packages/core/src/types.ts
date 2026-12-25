@@ -9,6 +9,7 @@ export type ExportResolutionPreset =
   | "vision_standard"
   | "vision_high"
   | "max_2048";
+export type CoordinateStyle = "percent" | "percent_and_px";
 
 export interface RawPoint {
   x: number;

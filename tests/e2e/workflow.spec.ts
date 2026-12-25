@@ -1278,3 +1278,58 @@ test("editor · pre-send checks count, select every flagged shape and never bloc
   expect(copied).toContain("[Needs Confirmation]\n- Regions or pins without an action, memo or linked arrow (#1)");
   expect(copied).toContain("- Subject-motion arrows without a start target or memo (#2)");
 });
+
+test("output · experimental pixel coordinates appear only while selected and reach the copied text", async ({ page }) => {
+  const pinPx = (text: string, w: number, h: number) => {
+    const [, x, y, px, py] = /point: center \(([\d.]+)%, ([\d.]+)%\) = \((\d+), (\d+)\)px/.exec(text)!.map(Number);
+    expect([px, py]).toEqual([Math.round(x! / 100 * w), Math.round(y! / 100 * h)]);
+    return [px!, py!];
+  };
+  await page.goto(harness);
+  await page.locator("#captureModeSelect").selectOption("fullscreen");
+  const preview = page.locator("#promptPreview");
+  const select = page.locator("#coordStyleSelect");
+  await expect(select).toHaveValue("percent");
+  await page.keyboard.press("p");
+  await click(page, 640, 288);
+  await page.keyboard.press("p");
+  await page.keyboard.press("1");
+  await draw(page, [100,100],[300,100],[300,250],[100,250],[100,102]);
+  const before = await preview.textContent();
+  expect(before).toMatch(/^drawprompt-format: 2\n/);
+  expect(before).not.toContain("px =");
+  for (const [lang, label, tipText] of [
+    ["zh", "坐标（实验性）", "实验功能"], ["ja", "座標（試験運用）", "試験運用"],
+    ["ko", "좌표 표기 (실험 기능)", "실험 기능"], ["en", "Coordinates (experimental)", "Experimental"]]) {
+    await page.locator("#topbarLangSelect").selectOption(lang);
+    await expect(page.locator("label", { has: select })).toContainText(label);
+    await page.mouse.move(1, 1);
+    await tip(page, select, tipText);
+  }
+  await coverage(page);
+  await select.selectOption("percent_and_px");
+  await expect(preview).toContainText(/^drawprompt-format: 3\n/);
+  await expect(preview).toContainText("px = pixels of the exported 1280 × 720 image (x 0–1279, y 0–719)");
+  await expect(preview).toContainText(/point: center [^\n]+\)px/);
+  const [hx, hy] = pinPx((await preview.textContent())!, 1280, 720);
+  expect(Math.abs(hx - 640) + Math.abs(hy - 288)).toBeLessThanOrEqual(2);
+  await expect(preview).toContainText(/region: [^\n]+\) = \(\d+, \d+, \d+x\d+\)px/);
+  await select.selectOption("percent");
+  await expect(preview).toHaveText(before!);
+
+  await start(page, "&mode=fullscreen");
+  await button(page, "Screen Capture").click();
+  await expect(stage(page)).toBeVisible();
+  await page.keyboard.press("p");
+  await click(page, 320, 144);
+  await page.locator("details:has(#coordStyleSelect) summary").click();
+  await page.locator("#coordStyleSelect").selectOption("percent_and_px");
+  await expect.poll(() => calls(page)).toContain("save_settings");
+  await expect(page.locator("#promptPreview")).toContainText(/point: center [^\n]+\)px/);
+  const shown = pinPx((await page.locator("#promptPreview").textContent())!, 640, 360);
+  await page.locator("#copyPrimaryBtn").click();
+  await expect.poll(() => calls(page)).toContain("commit_mode0_copy");
+  const copied = await page.evaluate(() => window.bridge.data.mode0_text as string);
+  expect(copied).toMatch(/^drawprompt-format: 3\n/);
+  expect(pinPx(copied, 640, 360)).toEqual(shown);
+});

@@ -7,7 +7,8 @@ import type { SettingsV1Dto, CaptureFrameMetaDto, BackendGateStatus, DefaultEnte
 
 export type Preferences = Pick<SettingsV1Dto, "last_capture_mode" | "output_language" | "active_profile" |
   "active_host" | "internal_shortcuts" | "execution_policy" | "render_memo_labels_on_image" |
-  "edge_snap_strength_pct" | "skill_installed_by_host" | "wsl_path_conversion" | "export_resolution_preset">;
+  "edge_snap_strength_pct" | "skill_installed_by_host" | "wsl_path_conversion" | "export_resolution_preset" |
+  "coordinate_style">;
 export type Backend = Exclude<DefaultEnterBackend, "mode0">;
 export interface Frame {
   meta: CaptureFrameMetaDto;
@@ -112,6 +113,7 @@ export function formatted(session: CanvasSessionState, prefs: Preferences, purpo
   const text = formatMode0Output(exportSessionGeometry(session, prefs.export_resolution_preset), {
     profile: prefs.active_profile, host, language: prefs.output_language,
     executionPolicy: prefs.execution_policy, skillInstalled: !!prefs.skill_installed_by_host[host],
+    coordinateStyle: prefs.coordinate_style,
     purpose: purpose === "external" ? "external" : "clipboard",
     imagePath: purpose === "local" ? TEMP_PNG_PATH_PLACEHOLDER : null, wslPath: prefs.wsl_path_conversion
   });

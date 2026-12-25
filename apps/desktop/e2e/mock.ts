@@ -17,6 +17,7 @@ const settings = {
   execution_policy: "confirm_first", last_capture_mode: params.get("mode") ?? "region",
   internal_shortcuts: {}, global_shortcut: "Control+Shift+Alt+D", skill_installed_by_host: {},
   render_memo_labels_on_image: true, wsl_path_conversion: false, export_resolution_preset: "original",
+  coordinate_style: "percent",
   edge_snap_strength_pct: 50, launch_on_startup: false,
   default_enter_backend: params.get("backend") ?? "mode0",
   mode1: { provider_kind: "openai_compatible" as const, endpoint_url: "http://127.0.0.1:11434/v1/chat/completions",
