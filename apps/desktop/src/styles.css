@@ -153,6 +153,9 @@ pre {
 .settings nav button:not([aria-pressed=true]) { background: transparent; }
 .settings fieldset, .dialog { border: 1px solid var(--line); background: var(--panel); min-width: 0; border-radius: 12px; padding: 22px; gap: 17px; }
 .settings section, fieldset h2:not(:first-child) { padding-top: 17px; border-top: 1px solid var(--line); }
+.mcp-commands { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.mcp-commands li { display: grid; justify-items: start; gap: 6px; }
+.mcp-commands code { max-width: 100%; overflow-wrap: anywhere; }
 .config, .gates, .bindings, .endpoint { display: grid; gap: 15px; grid-template-columns: minmax(0, 1fr) 140px; }
 .endpoint { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
 .endpoint label:last-child { min-height: 34px; }

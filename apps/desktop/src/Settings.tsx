@@ -5,7 +5,7 @@ import { keyLabel, OutputOptions } from "./editor/Controls";
 import { messages } from "./editor/messages";
 import { gateFor, gateLock, hosts, payload, permitted, safeText, type Backend } from "./editor/model";
 import { tauriApi as api, type AdapterSupportTier, type AgentHostId, type DefaultEnterBackend, type DoctorApprovalTicket,
-  type Mode1ConfigInput, type Mode1ProviderPreset, type Mode2ConfigInput, type ModelListEntry, type ModelListResult,
+  type McpHostCommand, type Mode1ConfigInput, type Mode1ProviderPreset, type Mode2ConfigInput, type ModelListEntry, type ModelListResult,
   type ProviderTarget, type SettingsV1Dto } from "./tauriApi";
 import type { Desktop } from "./useDesktop";
 
@@ -51,6 +51,48 @@ function Shortcuts({ d }: { d: Desktop }) {
     })}>{t.save}</button>
     <button data-tip={t.tip.reset} onClick={() => { setBindings({}); d.save({ internal_shortcuts: {} }); }}>{t.reset}</button></div>
   </>;
+}
+
+function AgentAccess({ d }: { d: Desktop }) {
+  const p = d.settings!, t = messages(p.output_language), enabled = p.agent_handoff_enabled;
+  const [confirming, setConfirming] = useState(false);
+  const [commands, setCommands] = useState<McpHostCommand[]>([]);
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    api.getMcpRegistrationCommands().then(list => { if (live) setCommands(list); }, () => { if (live) setCommands([]); });
+    return () => { live = false; };
+  }, [enabled]);
+  const change = (next: boolean) => d.act(async () => {
+    await api.setAgentHandoffEnabled(next);
+    setConfirming(false);
+    await d.refresh();
+  });
+  return <section className="agent-access">
+    <label><input data-tip={t.tip.agentHandoff} type="checkbox" checked={enabled || confirming} onChange={e => {
+      if (e.target.checked) setConfirming(true);
+      else if (confirming) setConfirming(false);
+      else change(false);
+    }}/>{t.agentHandoff}</label>
+    {(enabled || confirming) && <p className="warning" role="note">{t.agentHandoffConsent}</p>}
+    {confirming && !enabled && <div className="row">
+      <button data-tip={t.tip.agentHandoffEnable} className="primary" onClick={() => change(true)}>{t.agentHandoffEnable}</button>
+      <button data-tip={t.tip.agentHandoffCancel} onClick={() => setConfirming(false)}>{t.cancel}</button>
+    </div>}
+    {enabled && !!commands.length && <>
+      <p>{t.agentHandoffCommands}</p>
+      <ul className="mcp-commands">
+        {commands.map(c => <li key={c.host}>
+          <strong>{hosts[c.host]}</strong> <small>{t.imageReceiptUnverified}</small>
+          <code>{c.command}</code>
+          <button data-tip={t.tip.copyCommand} aria-label={`${t.copyCommand} · ${hosts[c.host]}`} onClick={() => d.act(async () => {
+            await api.copyMcpRegistrationCommand(c.host);
+            d.notify("copied");
+          })}>{t.copyCommand}</button>
+        </li>)}
+      </ul>
+    </>}
+  </section>;
 }
 
 const cliNames: Record<Exclude<AgentHostId, "generic" | "kiro">, string> = {
@@ -439,6 +481,7 @@ export function Settings({ d }: { d: Desktop }) {
             )}
           </div>
         </section>
+        <AgentAccess d={d}/>
       </> : section === "keys" ? <Shortcuts d={d}/> : <Provider d={d} b={section}/>}
     </fieldset>
   </main>;

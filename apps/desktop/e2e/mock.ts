@@ -24,6 +24,14 @@ const settings = {
     model_id: "vision", is_local_server: true, timeout_ms: 30000, verification: {} },
   mode2: { active_cli: "claude_code", model_id: "demo", timeout_ms: 45000, cli_states: {} }
 };
+const mcpApp = "'/Applications/Demo Tools/draw2prompt.app/Contents/MacOS/draw2prompt'";
+const mcpCommands = [
+  { host: "codex", command: `codex mcp add draw2prompt -- ${mcpApp} --mcp-stdio` },
+  { host: "claude_code", command: `claude mcp add --scope user draw2prompt -- ${mcpApp} --mcp-stdio` },
+  { host: "antigravity", command: `agy mcp add draw2prompt -- ${mcpApp} --mcp-stdio` },
+  { host: "opencode", command: `opencode mcp add --global draw2prompt -- ${mcpApp} --mcp-stdio` },
+  { host: "kiro", command: `kiro-cli mcp add --name draw2prompt --scope global --command ${mcpApp} --args=--mcp-stdio` }
+];
 const presets: Mode1ProviderPreset[] = [
   { id: "ollama", label: "Ollama (local)", provider_kind: "openai_compatible", is_local_server: true, requires_api_key: false,
     endpoint_url: "http://127.0.0.1:11434/v1/chat/completions", model_prefix: "" },
@@ -326,6 +334,14 @@ mockIPC(async (cmd, args) => {
     case "cancel_analysis": cancelled = true; bridge.finish(false, "PROVIDER_CANCELLED"); return true;
     case "copy_analysis_result": return "COMPLETE";
     case "set_launch_on_startup": settings.launch_on_startup = a.enabled; return { ...settings };
+    case "set_agent_handoff_enabled": settings.agent_handoff_enabled = a.enabled; return { ...settings };
+    case "get_mcp_registration_commands": return mcpCommands;
+    case "copy_mcp_registration_command": {
+      const entry = mcpCommands.find(c => c.host === a.host);
+      if (!entry) throw { code: "INTERNAL_STATE_ERROR" };
+      bridge.data = { copiedCommand: entry.command };
+      return;
+    }
     case "update_global_shortcut": settings.global_shortcut = a.newShortcut; return { ...settings };
     case "check_for_updates": return { current_version: "1.0.0", latest_version: "1.1.0", update_available: true,
       release_url: "https://github.com/bunnyloop7/draw2prompt/releases/tag/v1.1.0" };

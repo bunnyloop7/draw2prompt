@@ -247,6 +247,8 @@ pub fn run() {
             ipc::settings::update_global_shortcut,
             ipc::settings::set_launch_on_startup,
             ipc::settings::set_agent_handoff_enabled,
+            ipc::settings::get_mcp_registration_commands,
+            ipc::settings::copy_mcp_registration_command,
             ipc::settings::check_for_updates,
             ipc::settings::get_startup_report,
             ipc::analysis::start_background_analysis,

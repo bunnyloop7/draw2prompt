@@ -16,6 +16,7 @@ import type { ExportResolutionPreset } from "./types/generated/ExportResolutionP
 import type { ExternalPayloadPreview } from "./types/generated/ExternalPayloadPreview";
 import type { FastDiagnoseReport } from "./types/generated/FastDiagnoseReport";
 import type { LastResultSummary } from "./types/generated/LastResultSummary";
+import type { McpHostCommand } from "./types/generated/McpHostCommand";
 import type { Mode1ConfigInput } from "./types/generated/Mode1ConfigInput";
 import type { Mode1ProviderKind } from "./types/generated/Mode1ProviderKind";
 import type { Mode1ProviderPreset } from "./types/generated/Mode1ProviderPreset";
@@ -58,6 +59,7 @@ export type {
   EditorHandoffPayload,
   ExportResolutionPreset,
   ExternalPayloadPreview,
+  McpHostCommand,
   Mode1ConfigInput,
   Mode1ProviderKind,
   Mode1ProviderPreset,
@@ -173,6 +175,10 @@ export const tauriApi = {
     invoke<SettingsV1Dto>("update_global_shortcut", { newShortcut }),
   setLaunchOnStartup: (enabled: boolean) =>
     invoke<SettingsV1Dto>("set_launch_on_startup", { enabled }),
+  setAgentHandoffEnabled: (enabled: boolean) =>
+    invoke<SettingsV1Dto>("set_agent_handoff_enabled", { enabled }),
+  getMcpRegistrationCommands: () => invoke<McpHostCommand[]>("get_mcp_registration_commands"),
+  copyMcpRegistrationCommand: (host: AgentHostId) => invoke<void>("copy_mcp_registration_command", { host }),
   getStartupReport: () => invoke<StartupReport>("get_startup_report"),
   checkForUpdates: () => invoke<UpdateCheckResult>("check_for_updates"),
 

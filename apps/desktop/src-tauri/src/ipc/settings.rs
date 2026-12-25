@@ -941,6 +941,31 @@ pub fn set_agent_handoff_enabled(
     crate::handoff::set_enabled(&state, enabled)
 }
 
+fn mcp_registration_commands() -> Result<Vec<crate::handoff::mcp::McpHostCommand>, AppError> {
+    let exe = std::env::current_exe()
+        .map_err(|e| AppError::new(ErrorCode::InternalStateError, format!("cannot resolve the executable path: {e}")))?;
+    let exe = exe
+        .to_str()
+        .ok_or_else(|| AppError::new(ErrorCode::InternalStateError, "the executable path is not valid Unicode"))?;
+    Ok(crate::handoff::mcp::registration_commands(exe))
+}
+
+#[tauri::command]
+pub fn get_mcp_registration_commands(window: WebviewWindow) -> Result<Vec<crate::handoff::mcp::McpHostCommand>, AppError> {
+    guard(&window, MAIN_ONLY)?;
+    mcp_registration_commands()
+}
+
+#[tauri::command]
+pub fn copy_mcp_registration_command(window: WebviewWindow, host: AgentHostId) -> Result<(), AppError> {
+    guard(&window, MAIN_ONLY)?;
+    let command = mcp_registration_commands()?
+        .into_iter()
+        .find(|c| c.host == host)
+        .ok_or_else(|| AppError::new(ErrorCode::InternalStateError, "no registration command for this host"))?;
+    crate::platform::write_clipboard_text(&command.command)
+}
+
 #[tauri::command]
 pub async fn check_for_updates(window: WebviewWindow) -> Result<UpdateCheckResult, AppError> {
     guard(&window, MAIN_ONLY)?;

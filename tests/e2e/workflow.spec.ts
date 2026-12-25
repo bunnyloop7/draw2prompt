@@ -804,6 +804,55 @@ test("invalid stored default, 4-language errors, shortcuts and OS actions", asyn
   expect(await calls(page)).toContain("set_launch_on_startup");
 });
 
+test("settings · agent access needs consent, offers copy-only registration commands and turns off", async ({ page }) => {
+  await start(page);
+  await button(page,"Settings").click();
+  const toggle = page.getByLabel("Agent access (MCP)");
+  const consent = "Registered agents can read your recently copied results without asking again. If an agent uses a cloud model, the images are sent to that provider.";
+  await expect(toggle).not.toBeChecked();
+  await expect(page.getByText(consent)).toHaveCount(0);
+  await toggle.check();
+  await expect(page.getByRole("note")).toHaveText(consent);
+  await coverage(page);
+  await button(page,"Cancel").click();
+  await expect(toggle).not.toBeChecked();
+  expect(await calls(page)).not.toContain("set_agent_handoff_enabled");
+  expect(await page.evaluate(() => window.bridge.settings.agent_handoff_enabled)).toBe(false);
+  await toggle.check();
+  await button(page,"Agree and turn on").click();
+  await expect.poll(() => page.evaluate(() => window.bridge.settings.agent_handoff_enabled)).toBe(true);
+  await expect(toggle).toBeChecked();
+  await expect(page.getByRole("note")).toHaveText(consent);
+  const items = page.locator(".mcp-commands li");
+  await expect(items).toHaveCount(5);
+  await expect(items.filter({ hasText: "Image receipt unverified" })).toHaveCount(5);
+  await expect(items.nth(1)).toContainText("claude mcp add --scope user draw2prompt -- '/Applications/Demo Tools/draw2prompt.app/Contents/MacOS/draw2prompt' --mcp-stdio");
+  await coverage(page);
+  await button(page,"Copy command · Kiro").click();
+  await expect(page.getByRole("status")).toContainText("Copied");
+  expect(await page.evaluate(() => window.bridge.data.copiedCommand)).toBe(
+    "kiro-cli mcp add --name draw2prompt --scope global --command '/Applications/Demo Tools/draw2prompt.app/Contents/MacOS/draw2prompt' --args=--mcp-stdio");
+  expect(await calls(page)).not.toContain("copy_plain_text");
+  for (const [lang, label, note, unverified] of [
+    ["zh", "代理访问 (MCP)", "图片会发送给对应的提供商", "图片接收未确认"],
+    ["ja", "エージェント連携 (MCP)", "画像はその提供元に送信されます", "画像受信未確認"],
+    ["ko", "에이전트 연결 (MCP)", "등록한 에이전트가 복사를 마친 최근 결과를 추가 확인 없이 읽을 수 있고, 그 에이전트가 클라우드 모델을 쓰면 이미지가 해당 제공사로 전송됩니다.", "이미지 수신 미확인"],
+    ["en", "Agent access (MCP)", consent, "Image receipt unverified"]
+  ]) {
+    await page.locator("#topbarLangSelect").selectOption(lang);
+    await expect(page.locator("html")).toHaveAttribute("lang", lang);
+    await expect(page.getByLabel(label)).toBeChecked();
+    await expect(page.getByRole("note")).toContainText(note);
+    await expect(items.filter({ hasText: unverified })).toHaveCount(5);
+    await coverage(page);
+  }
+  await toggle.uncheck();
+  await expect.poll(() => page.evaluate(() => window.bridge.settings.agent_handoff_enabled)).toBe(false);
+  await expect(items).toHaveCount(0);
+  await expect(page.getByRole("note")).toHaveCount(0);
+  expect((await calls(page)).filter(c => c === "set_agent_handoff_enabled")).toHaveLength(2);
+});
+
 test("editor · one undo step per global memo edit, Esc restores it, memo inputs follow the schema limits", async ({ page }) => {
   await start(page, "&mode=fullscreen");
   await button(page, "Screen Capture").click();

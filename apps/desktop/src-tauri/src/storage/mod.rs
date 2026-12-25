@@ -875,7 +875,7 @@ pub fn safe_file_stem(raw: &str) -> String {
 }
 
 const STALE_TEMP_FILE_AGE: Duration = Duration::from_secs(60 * 60);
-const MAX_HANDOFF_RECORD_BYTES: u64 = 16 * 1024 * 1024;
+pub(crate) const MAX_HANDOFF_RECORD_BYTES: u64 = 16 * 1024 * 1024;
 
 struct RetentionGroup {
     record: Option<PathBuf>,

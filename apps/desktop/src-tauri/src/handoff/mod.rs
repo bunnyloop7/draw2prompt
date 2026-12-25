@@ -9,6 +9,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+pub mod mcp;
+pub mod reader;
+
 pub const HANDOFF_SCHEMA: &str = "draw2prompt/handoff";
 pub const HANDOFF_VERSION: u32 = 1;
 pub const HANDOFF_SUFFIX: &str = ".handoff.json";

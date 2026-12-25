@@ -5,7 +5,7 @@ description = "Visual annotation to AI prompt and coding agent instruction tool"
 authors = ["bunnyloop7 <https://github.com/bunnyloop7>"]
 license = "Apache-2.0"
 edition = "2021"
-rust-version = "1.77"
+rust-version = "1.88"
 
 [lib]
 name = "draw2prompt_lib"
@@ -25,11 +25,12 @@ arboard = "3"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp"] }
 keyring = { version = "3", features = ["windows-native", "apple-native"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
-tokio = { version = "1", features = ["time", "process", "io-util", "macros"] }
+tokio = { version = "1", features = ["rt", "time", "process", "io-util", "macros"] }
 base64 = "0.22"
 ts-rs = "12"
 tauri-plugin-single-instance = "2"
 tauri-plugin-autostart = "2"
+rmcp = { version = "3.17", default-features = false, features = ["server", "transport-io"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.59", features = [
@@ -39,13 +40,15 @@ windows-sys = { version = "0.59", features = [
   "Win32_UI_WindowsAndMessaging",
   "Win32_UI_HiDpi",
   "Win32_System_DataExchange",
+  "Win32_System_Com",
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_JobObjects",
   "Win32_System_Memory",
   "Win32_System_Threading",
   "Win32_Security",
   "Win32_Security_Authorization",
-  "Win32_Storage_FileSystem"
+  "Win32_Storage_FileSystem",
+  "Win32_UI_Shell"
 ] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

@@ -50,6 +50,10 @@ jobs:
           TS_RS_EXPORT_DIR: ${{ runner.temp }}/ts-rs/a/b
       - name: Compare fresh ts-rs output (including added and removed types)
         run: git diff --no-index --ignore-cr-at-eol --exit-code -- apps/desktop/src/types/generated "${{ runner.temp }}/ts-rs/src/types/generated"
+      - name: Build the release executable
+        run: cargo build --release --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
+      - name: MCP stdio smoke test on the release build (windows_subsystem = "windows")
+        run: node scripts/ci/mcp-smoke.mjs apps/desktop/src-tauri/target/release/draw2prompt.exe
 
   rust-macos:
     runs-on: macos-latest
@@ -69,3 +73,7 @@ jobs:
           TS_RS_EXPORT_DIR: ${{ runner.temp }}/ts-rs/a/b
       - name: Compare fresh ts-rs output (including added and removed types)
         run: git diff --no-index --ignore-cr-at-eol --exit-code -- apps/desktop/src/types/generated "${{ runner.temp }}/ts-rs/src/types/generated"
+      - name: Build the release executable
+        run: cargo build --release --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
+      - name: MCP stdio smoke test on the release build
+        run: node scripts/ci/mcp-smoke.mjs apps/desktop/src-tauri/target/release/draw2prompt
