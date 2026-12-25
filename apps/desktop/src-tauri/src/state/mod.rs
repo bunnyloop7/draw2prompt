@@ -302,6 +302,28 @@ impl AppStateInner {
         Ok((self.generation, session_id))
     }
 
+    pub fn cancel_session(&mut self, editor_state_json: Option<String>) -> Result<(), AppError> {
+        self.cancel_analysis();
+        let frame_token = self.frames.keys().next().cloned();
+        if let Some(token) = frame_token {
+            if let Some(frame) = self.frames.remove(&token) {
+                self.recent_session = Some(RecentSession {
+                    frame,
+                    editor_state_json: editor_state_json.unwrap_or_else(|| "{}".to_string()),
+                    created_at: Instant::now(),
+                });
+            }
+        }
+        self.frames.clear();
+        self.editor_handoff = None;
+        self.last_preview_png = None;
+        if !self.status.is_resting() {
+            self.transition(SessionStatus::Cancelled)?;
+        }
+        self.generation += 1;
+        Ok(())
+    }
+
     pub fn cancel_analysis(&mut self) -> bool {
         if let Some(job) = self.analysis.take() {
             job.cancel.store(true, Ordering::SeqCst);

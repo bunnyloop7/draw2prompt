@@ -1,6 +1,6 @@
 use crate::errors::{AppError, ErrorCode};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -226,7 +226,7 @@ pub fn key_digest(secret: Option<&str>) -> String {
     hex
 }
 
-fn sha256(data: &[u8]) -> [u8; 32] {
+pub(crate) fn sha256(data: &[u8]) -> [u8; 32] {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
         0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -366,6 +366,7 @@ pub struct SettingsV1 {
     pub wsl_path_conversion: bool,
     pub export_resolution_preset: ExportResolutionPreset,
     pub coordinate_style: CoordinateStyle,
+    pub agent_handoff_enabled: bool,
     pub edge_snap_strength_pct: u8,
     pub launch_on_startup: bool,
     pub default_enter_backend: DefaultEnterBackend,
@@ -394,6 +395,7 @@ impl Default for SettingsV1 {
             wsl_path_conversion: false,
             export_resolution_preset: ExportResolutionPreset::Original,
             coordinate_style: CoordinateStyle::Percent,
+            agent_handoff_enabled: false,
             edge_snap_strength_pct: 50,
             launch_on_startup: false,
             default_enter_backend: DefaultEnterBackend::Mode0,
@@ -687,7 +689,7 @@ pub fn load_settings_with_recovery(path: &Path) -> SettingsLoad {
         },
     };
 
-    let val: serde_json::Value = match serde_json::from_str(&raw) {
+    let mut val: serde_json::Value = match serde_json::from_str(&raw) {
         Ok(v) => v,
         Err(_) => return recover_corrupt(),
     };
@@ -710,6 +712,9 @@ pub fn load_settings_with_recovery(path: &Path) -> SettingsLoad {
         };
     }
 
+    if let Some(flag) = val.get_mut("agent_handoff_enabled").filter(|v| !v.is_boolean()) {
+        *flag = serde_json::Value::Bool(false);
+    }
     let mut parsed: SettingsV1 = match serde_json::from_value(val) {
         Ok(p) => p,
         Err(_) => return recover_corrupt(),
@@ -860,7 +865,27 @@ pub fn delete_secret_from_keyring(account: &str) -> Result<(), AppError> {
     }
 }
 
-/// Manages annotated temporary PNGs with minimum retention (recent 20 files OR 24 hours)
+pub fn safe_file_stem(raw: &str) -> String {
+    let stem: String = raw
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .take(64)
+        .collect();
+    if stem.is_empty() { "capture".to_string() } else { stem }
+}
+
+const STALE_TEMP_FILE_AGE: Duration = Duration::from_secs(60 * 60);
+const MAX_HANDOFF_RECORD_BYTES: u64 = 16 * 1024 * 1024;
+
+struct RetentionGroup {
+    record: Option<PathBuf>,
+    references: Vec<String>,
+    owned_pngs: Vec<String>,
+    modified: SystemTime,
+    size: u64,
+}
+
+/// Manages annotated temporary PNGs with minimum retention (recent 20 results OR 24 hours)
 /// and byte quota so pasted local file paths remain readable across app restarts.
 pub struct TempCaptureStore {
     dir: PathBuf,
@@ -871,12 +896,11 @@ pub struct TempCaptureStore {
 
 impl TempCaptureStore {
     pub fn new(dir: PathBuf) -> Self {
-        Self {
-            dir,
-            min_keep_count: 20,
-            min_keep_age: Duration::from_secs(24 * 60 * 60),
-            max_total_bytes: 200 * 1024 * 1024,
-        }
+        Self::with_limits(dir, 20, Duration::from_secs(24 * 60 * 60), 200 * 1024 * 1024)
+    }
+
+    pub fn with_limits(dir: PathBuf, min_keep_count: usize, min_keep_age: Duration, max_total_bytes: u64) -> Self {
+        Self { dir, min_keep_count, min_keep_age, max_total_bytes }
     }
 
     pub fn save_annotated_png(&self, capture_id: &str, png_bytes: &[u8]) -> Result<PathBuf, AppError> {
@@ -886,16 +910,11 @@ impl TempCaptureStore {
                 format!("cannot create temp dir: {e}"),
             )
         })?;
-        let safe_id: String = capture_id
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
-            .take(64)
-            .collect();
-        let file_path = self.dir.join(format!("{}.png", if safe_id.is_empty() { "capture" } else { &safe_id }));
-        fs::write(&file_path, png_bytes).map_err(|e| {
+        let file_path = self.dir.join(format!("{}.png", safe_file_stem(capture_id)));
+        write_file_atomic(&file_path, png_bytes).map_err(|e| {
             AppError::new(
                 ErrorCode::ImageInvalidOrTooLarge,
-                format!("failed writing annotated png: {e}"),
+                format!("failed writing annotated png: {}", e.detail),
             )
         })?;
         let _ = self.cleanup_expired();
@@ -907,35 +926,100 @@ impl TempCaptureStore {
             return Ok(0);
         }
         let now = SystemTime::now();
-        let mut entries: Vec<(PathBuf, SystemTime, u64)> = Vec::new();
+        let age = |t: SystemTime| now.duration_since(t).unwrap_or(Duration::ZERO);
+        let mut removed = 0usize;
+        let mut pngs: HashMap<String, (SystemTime, u64)> = HashMap::new();
+        let mut records: Vec<(PathBuf, SystemTime, u64, Option<Vec<String>>)> = Vec::new();
         for entry in fs::read_dir(&self.dir)? {
             let entry = entry?;
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("png") {
+            let Ok(name) = entry.file_name().into_string() else { continue };
+            let meta = entry.metadata()?;
+            if !meta.is_file() {
                 continue;
             }
-            let meta = entry.metadata()?;
             let modified = meta.modified().unwrap_or(UNIX_EPOCH);
-            entries.push((path, modified, meta.len()));
+            let path = entry.path();
+            if name.starts_with('.') && name.contains(".tmp-") {
+                if age(modified) > STALE_TEMP_FILE_AGE && fs::remove_file(&path).is_ok() {
+                    removed += 1;
+                }
+            } else if name.ends_with(crate::handoff::HANDOFF_SUFFIX) {
+                let references = (meta.len() <= MAX_HANDOFF_RECORD_BYTES)
+                    .then(|| fs::read(&path).ok())
+                    .flatten()
+                    .and_then(|bytes| crate::handoff::referenced_png_files(&bytes));
+                records.push((path, modified, meta.len(), references));
+            } else if path.extension().and_then(|e| e.to_str()) == Some("png") {
+                pngs.insert(name, (modified, meta.len()));
+            }
         }
-        // Newest first
-        entries.sort_by(|a, b| b.1.cmp(&a.1));
 
-        let mut total_bytes: u64 = 0;
-        let mut removed = 0usize;
-        for (idx, (path, modified, size)) in entries.into_iter().enumerate() {
-            let age = now.duration_since(modified).unwrap_or(Duration::ZERO);
-            let within_count = idx < self.min_keep_count;
-            let within_age = age < self.min_keep_age;
-            let over_quota = total_bytes.saturating_add(size) > self.max_total_bytes;
-
-            if over_quota || (!within_count && !within_age) {
+        records.sort_by(|a, b| b.1.cmp(&a.1));
+        let mut claimed: HashSet<String> = HashSet::new();
+        let mut groups: Vec<RetentionGroup> = Vec::new();
+        for (path, modified, size, references) in records {
+            let Some(references) = references.filter(|r| r.iter().all(|f| pngs.contains_key(f))) else {
                 if fs::remove_file(&path).is_ok() {
                     removed += 1;
+                }
+                continue;
+            };
+            let mut group = RetentionGroup { record: Some(path), references: references.clone(), owned_pngs: Vec::new(), modified, size };
+            for file in references {
+                if claimed.insert(file.clone()) {
+                    let (png_modified, png_size) = pngs[&file];
+                    group.modified = group.modified.max(png_modified);
+                    group.size = group.size.saturating_add(png_size);
+                    group.owned_pngs.push(file);
+                }
+            }
+            groups.push(group);
+        }
+        for (name, (modified, size)) in &pngs {
+            if !claimed.contains(name) {
+                groups.push(RetentionGroup {
+                    record: None,
+                    references: Vec::new(),
+                    owned_pngs: vec![name.clone()],
+                    modified: *modified,
+                    size: *size,
+                });
+            }
+        }
+        // Newest first
+        groups.sort_by(|a, b| b.modified.cmp(&a.modified));
+
+        let mut total_bytes: u64 = 0;
+        let mut kept_records: Vec<(PathBuf, Vec<String>)> = Vec::new();
+        for (idx, group) in groups.into_iter().enumerate() {
+            let within_count = idx < self.min_keep_count;
+            let within_age = age(group.modified) < self.min_keep_age;
+            let over_quota = total_bytes.saturating_add(group.size) > self.max_total_bytes;
+
+            if over_quota || (!within_count && !within_age) {
+                let record_removed = match &group.record {
+                    Some(record) => fs::remove_file(record).is_ok(),
+                    None => true,
+                };
+                if record_removed {
+                    removed += usize::from(group.record.is_some());
+                    for file in &group.owned_pngs {
+                        if fs::remove_file(self.dir.join(file)).is_ok() {
+                            removed += 1;
+                        }
+                    }
                     continue;
                 }
             }
-            total_bytes = total_bytes.saturating_add(size);
+            total_bytes = total_bytes.saturating_add(group.size);
+            if let Some(record) = group.record {
+                kept_records.push((record, group.references));
+            }
+        }
+        for (record, references) in kept_records {
+            if references.iter().any(|f| !self.dir.join(f).is_file()) && fs::remove_file(&record).is_ok() {
+                removed += 1;
+            }
         }
         Ok(removed)
     }
@@ -1185,6 +1269,136 @@ mod tests {
         assert_eq!(serde_json::from_str::<serde_json::Value>(&fs::read_to_string(&file).unwrap()).unwrap()["coordinate_style"], "percent_and_px");
         assert_eq!(load_settings(&file).unwrap().coordinate_style, CoordinateStyle::PercentAndPx);
         assert_eq!(serde_json::to_string(&CoordinateStyle::Percent).unwrap(), r#""percent""#);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn set_age(path: &Path, age_secs: u64) {
+        let file = fs::File::options().write(true).open(path).unwrap();
+        file.set_modified(SystemTime::now() - Duration::from_secs(age_secs)).unwrap();
+    }
+
+    fn write_aged(dir: &Path, name: &str, bytes: &[u8], age_secs: u64) {
+        fs::write(dir.join(name), bytes).unwrap();
+        set_age(&dir.join(name), age_secs);
+    }
+
+    fn record_json(pngs: &[&str]) -> String {
+        let images: Vec<_> = pngs.iter().map(|p| serde_json::json!({ "png_file": p, "png_size": 1, "png_sha256": "", "geometry": {} })).collect();
+        serde_json::json!({ "schema": "draw2prompt/handoff", "handoff_version": 1, "images": images }).to_string()
+    }
+
+    fn names(dir: &Path) -> Vec<String> {
+        let mut out: Vec<_> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn temp_store_retains_handoff_records_with_their_pngs_as_one_result() {
+        let dir = temp_dir("retention_groups");
+        let hour = 3600;
+        for i in 0..5u64 {
+            let age = 2 * hour + i * 60;
+            write_aged(&dir, &format!("cap_{i}.png"), &[1, 2, 3], age + 1);
+            write_aged(&dir, &format!("cap_{i}.handoff.json"), record_json(&[&format!("cap_{i}.png")]).as_bytes(), age);
+        }
+        write_aged(&dir, "cap_b1.png", &[1], 2 * hour - 30);
+        write_aged(&dir, "cap_b2.png", &[1], 2 * hour - 30);
+        write_aged(&dir, "bundle_1.handoff.json", record_json(&["cap_b1.png", "cap_b2.png"]).as_bytes(), 2 * hour - 40);
+        write_aged(&dir, "legacy_new.png", &[9], 2 * hour - 10);
+        write_aged(&dir, "legacy_old.png", &[9], 3 * hour);
+
+        let store = TempCaptureStore::with_limits(dir.clone(), 3, Duration::from_secs(hour), u64::MAX);
+        assert_eq!(store.cleanup_expired().unwrap(), 9);
+        assert_eq!(
+            names(&dir),
+            ["bundle_1.handoff.json", "cap_0.handoff.json", "cap_0.png", "cap_b1.png", "cap_b2.png", "legacy_new.png"]
+        );
+        assert_eq!(store.cleanup_expired().unwrap(), 0);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn temp_store_removes_unpaired_corrupt_and_unsafe_records_but_keeps_png_only_results() {
+        let dir = temp_dir("retention_unpaired");
+        let outside = temp_dir("retention_outside");
+        fs::write(outside.join("victim.png"), [7]).unwrap();
+        fs::write(dir.join("cap_ok.png"), [1]).unwrap();
+        fs::write(dir.join("cap_ok.handoff.json"), record_json(&["cap_ok.png"])).unwrap();
+        fs::write(dir.join("cap_missing.handoff.json"), record_json(&["cap_missing.png"])).unwrap();
+        fs::write(dir.join("cap_half.png"), [1]).unwrap();
+        fs::write(dir.join("bundle_half.handoff.json"), record_json(&["cap_half.png", "cap_gone.png"])).unwrap();
+        fs::write(dir.join("cap_corrupt.handoff.json"), "{ not json").unwrap();
+        let escape = format!("../{}/victim.png", outside.file_name().unwrap().to_string_lossy());
+        fs::write(dir.join("cap_escape.handoff.json"), record_json(&[&escape])).unwrap();
+        fs::write(dir.join("cap_legacy.png"), [1]).unwrap();
+        write_aged(&dir, ".cap_stale.png.tmp-1", &[1], 2 * 3600);
+        fs::write(dir.join(".cap_fresh.handoff.json.tmp-2"), [1]).unwrap();
+
+        let store = TempCaptureStore::new(dir.clone());
+        assert_eq!(store.cleanup_expired().unwrap(), 5);
+        assert_eq!(
+            names(&dir),
+            [".cap_fresh.handoff.json.tmp-2", "cap_half.png", "cap_legacy.png", "cap_ok.handoff.json", "cap_ok.png"]
+        );
+        assert!(outside.join("victim.png").is_file());
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn temp_store_quota_removes_whole_results_and_keeps_legacy_png_retention() {
+        let dir = temp_dir("retention_quota");
+        write_aged(&dir, "cap_new.png", &[0; 40], 10);
+        write_aged(&dir, "cap_new.handoff.json", record_json(&["cap_new.png"]).as_bytes(), 5);
+        write_aged(&dir, "cap_mid.png", &[0; 400], 30);
+        write_aged(&dir, "cap_mid.handoff.json", record_json(&["cap_mid.png"]).as_bytes(), 20);
+        write_aged(&dir, "cap_old.png", &[0; 10], 60);
+        let store = TempCaptureStore::with_limits(dir.clone(), 20, Duration::from_secs(24 * 3600), 300);
+        assert_eq!(store.cleanup_expired().unwrap(), 2);
+        assert_eq!(names(&dir), ["cap_new.handoff.json", "cap_new.png", "cap_old.png"]);
+
+        let legacy = temp_dir("retention_legacy");
+        for i in 0..25u64 {
+            write_aged(&legacy, &format!("cap_{i:02}.png"), &[1], 2 * 24 * 3600 + i);
+        }
+        assert_eq!(TempCaptureStore::new(legacy.clone()).cleanup_expired().unwrap(), 5);
+        assert_eq!(names(&legacy), (0..20).map(|i| format!("cap_{i:02}.png")).collect::<Vec<_>>());
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&legacy);
+    }
+
+    #[test]
+    fn agent_handoff_setting_defaults_off_and_odd_values_never_reset_other_settings() {
+        let dir = temp_dir("handoff_setting");
+        let file = dir.join("settings.json");
+        assert!(!SettingsV1::default().agent_handoff_enabled);
+        for (field, expected) in [
+            ("", false),
+            (r#""agent_handoff_enabled":true,"#, true),
+            (r#""agent_handoff_enabled":false,"#, false),
+            (r#""agent_handoff_enabled":"true","#, false),
+            (r#""agent_handoff_enabled":1,"#, false),
+            (r#""agent_handoff_enabled":null,"#, false),
+            (r#""agent_handoff_enabled":{"on":true},"#, false),
+            (r#""future_field":{"x":1},"#, false),
+        ] {
+            let raw = format!(r#"{{"schema_version":1,{field}"output_language":"ko","coordinate_style":"percent_and_px","internal_shortcuts":{{"open_editor":["KeyP"]}}}}"#);
+            fs::write(&file, &raw).unwrap();
+            let loaded = load_settings_with_recovery(&file);
+            assert_eq!(loaded.note, SettingsLoadNote::Loaded, "{field}");
+            assert_eq!(loaded.settings.agent_handoff_enabled, expected, "{field}");
+            assert_eq!(loaded.settings.output_language, OutputLanguage::Ko);
+            assert_eq!(loaded.settings.coordinate_style, CoordinateStyle::PercentAndPx);
+            assert_eq!(loaded.settings.internal_shortcuts.get("open_editor"), Some(&vec!["KeyP".to_string()]));
+            assert_eq!(fs::read_to_string(&file).unwrap(), raw);
+        }
+        let mut on = SettingsV1::default();
+        on.agent_handoff_enabled = true;
+        save_settings_atomic(&file, &on).unwrap();
+        let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(saved["agent_handoff_enabled"], true);
+        assert!(load_settings(&file).unwrap().agent_handoff_enabled);
         let _ = fs::remove_dir_all(&dir);
     }
 

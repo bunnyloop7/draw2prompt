@@ -6,13 +6,14 @@ pub mod analysis;
 pub mod settings;
 
 use crate::errors::{AppError, ErrorCode};
+use crate::handoff;
 use crate::image_input;
 use crate::lifecycle::{self, MAIN_LABEL, OVERLAY_LABEL};
 use crate::overlay::{OverlayReadyStage, OverlayStatus, ReadyDecision};
 use crate::platform;
 use crate::providers::{self, external};
 use crate::state::{
-    AppState, CaptureFrameMeta, EditorHandoff, LastResultEntry, LastResultSummary, RecentSession,
+    AppState, CaptureFrameMeta, EditorHandoff, LastResultEntry, LastResultSummary,
     RecentSessionSummary, SessionStateSnapshot, SessionStatus, StoredFrame,
 };
 use crate::storage::TempCaptureStore;
@@ -74,6 +75,7 @@ pub struct CommitResultPayload {
     pub temp_png_path: Option<String>,
     pub clipboard_written: bool,
     pub clipboard_conflict: bool,
+    pub handoff_error: Option<AppError>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -210,6 +212,60 @@ struct CommitMode0Meta {
     save_temp_file: bool,
 }
 
+struct CommitFiles {
+    temp_dir: std::path::PathBuf,
+    wsl: bool,
+    saved_png: Option<std::path::PathBuf>,
+    prepared: Option<handoff::PreparedImage>,
+    handoff_error: Option<AppError>,
+}
+
+fn save_commit_files(
+    _io: &handoff::IoGuard,
+    state: &AppState,
+    meta: &CommitMode0Meta,
+    clean_png: &[u8],
+) -> Result<CommitFiles, AppError> {
+    let (temp_dir, wsl, handoff_enabled) = {
+        let inner = state.lock()?;
+        inner.require_active_frame(&meta.capture_id)?;
+        (inner.temp_dir.clone(), inner.settings.wsl_path_conversion, inner.settings.agent_handoff_enabled)
+    };
+    let mut handoff_error = None;
+    let mut prepared = None;
+    if handoff_enabled {
+        match handoff::prepare_image(clean_png, &meta.geometry_json) {
+            Ok(image) => prepared = Some(image),
+            Err(e) => handoff_error = Some(handoff::failure(e)),
+        }
+    }
+    let mut saved_png = None;
+    if meta.save_temp_file || prepared.is_some() {
+        let disk_png = prepared.as_ref().map_or(clean_png, |image| image.png.as_slice());
+        match TempCaptureStore::new(temp_dir.clone()).save_annotated_png(&meta.capture_id, disk_png) {
+            Ok(path) => saved_png = Some(path),
+            Err(e) if !meta.save_temp_file => {
+                handoff_error = Some(handoff::failure(e));
+                prepared = None;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(CommitFiles { temp_dir, wsl, saved_png, prepared, handoff_error })
+}
+
+fn record_commit(
+    io: &handoff::IoGuard,
+    state: &AppState,
+    meta: &CommitMode0Meta,
+    files: CommitFiles,
+) -> Result<Option<std::path::PathBuf>, AppError> {
+    let (Some(image), Some(path)) = (files.prepared, files.saved_png) else { return Ok(None) };
+    let id = crate::storage::safe_file_stem(&meta.capture_id);
+    let images = vec![handoff::image_entry(&path, image)];
+    handoff::finish_commit(io, state, &files.temp_dir, &id, &meta.mode0_text, images)
+}
+
 /// Mode 0 copy. Accepts binary envelope `[u32_le meta_len][CommitMode0Meta JSON][PNG bytes]`.
 /// The temp PNG path (WSL-converted when enabled) is substituted only here, into final clipboard text.
 #[tauri::command]
@@ -222,17 +278,11 @@ pub fn commit_mode0_copy(
     guard(&window, ANY_UI)?;
     let (meta, png_bytes): (CommitMode0Meta, &[u8]) = unpack_binary_envelope(raw_body(&request)?)?;
     let clean_png = providers::reencode_clean_sdr_png(png_bytes)?;
-    let (temp_dir, wsl) = {
-        let inner = state.lock()?;
-        inner.require_active_frame(&meta.capture_id)?;
-        (inner.temp_dir.clone(), inner.settings.wsl_path_conversion)
-    };
-    let temp_png_path = if meta.save_temp_file {
-        Some(TempCaptureStore::new(temp_dir).save_annotated_png(&meta.capture_id, &clean_png)?)
-    } else {
-        None
-    };
-    let final_text = external::finalize_clipboard_text(&meta.mode0_text, temp_png_path.as_deref(), wsl);
+    let io = handoff::io_lock();
+    let mut files = save_commit_files(&io, &state, &meta, &clean_png)?;
+    let mut handoff_error = files.handoff_error.take();
+    let temp_png_path = files.saved_png.clone().filter(|_| meta.save_temp_file);
+    let final_text = external::finalize_clipboard_text(&meta.mode0_text, temp_png_path.as_deref(), files.wsl);
 
     let mut inner = state.lock()?;
     inner.require_active_frame(&meta.capture_id)?;
@@ -252,11 +302,11 @@ pub fn commit_mode0_copy(
     }
     let session_id = inner.session_id.clone();
     inner.last_result = Some(LastResultEntry {
-        capture_id: meta.capture_id,
+        capture_id: meta.capture_id.clone(),
         session_id,
         mode0_text: final_text,
         analysis_text: None,
-        geometry_json: meta.geometry_json,
+        geometry_json: meta.geometry_json.clone(),
         png_bytes: clean_png,
         temp_png_path: temp_png_path.clone(),
         clipboard_conflict_pending: false,
@@ -267,11 +317,21 @@ pub fn commit_mode0_copy(
     inner.recent_session = None;
     inner.last_preview_png = None;
     drop(inner);
+    if let Err(e) = record_commit(&io, &state, &meta, files) {
+        handoff_error = Some(handoff::failure(e));
+    }
+    drop(io);
+    if let Some(e) = &handoff_error {
+        if window.label() == OVERLAY_LABEL {
+            let _ = app.emit_to(MAIN_LABEL, lifecycle::EVT_CAPTURE_ERROR, e);
+        }
+    }
     lifecycle::hide_overlay(&app, &state);
     Ok(CommitResultPayload {
         temp_png_path: temp_png_path.map(|p| p.display().to_string()),
         clipboard_written: true,
         clipboard_conflict: false,
+        handoff_error,
     })
 }
 
@@ -324,27 +384,7 @@ pub fn cancel_current_session(
     editor_state_json: Option<String>,
 ) -> Result<(), AppError> {
     guard(&window, ANY_UI)?;
-    {
-        let mut inner = state.lock()?;
-        inner.cancel_analysis();
-        let frame_token = inner.frames.keys().next().cloned();
-        if let Some(token) = frame_token {
-            if let Some(frame) = inner.frames.remove(&token) {
-                inner.recent_session = Some(RecentSession {
-                    frame,
-                    editor_state_json: editor_state_json.unwrap_or_else(|| "{}".to_string()),
-                    created_at: Instant::now(),
-                });
-            }
-        }
-        inner.frames.clear();
-        inner.editor_handoff = None;
-        inner.last_preview_png = None;
-        if !inner.status.is_resting() {
-            inner.transition(SessionStatus::Cancelled)?;
-        }
-        inner.generation += 1;
-    }
+    state.lock()?.cancel_session(editor_state_json)?;
     lifecycle::hide_overlay(&app, &state);
     Ok(())
 }
@@ -522,6 +562,119 @@ mod tests {
             assert!(matches!(permission.as_str(), Some("core:window:allow-hide"
                 | "core:window:allow-show" | "core:window:allow-set-focus" | "core:event:default")));
         }
+    }
+
+    fn commit_fixture(tag: &str, enabled: bool) -> (std::path::PathBuf, AppState, String) {
+        let dir = std::env::temp_dir().join(format!("draw2prompt_commit_{tag}_{}", uuid::Uuid::new_v4().simple()));
+        let mut settings = crate::storage::SettingsV1::default();
+        settings.agent_handoff_enabled = enabled;
+        let state = AppState::new(settings, dir.join("settings.json"), dir.join("tmp"));
+        let capture_id = {
+            let mut inner = state.lock().unwrap();
+            let (generation, session_id) = inner.begin_new_session(SessionStatus::Annotating).unwrap();
+            let meta = lifecycle::new_frame_meta(session_id, generation, "screen", 100, 80, (0, 0), Some(2.0), Vec::new());
+            let id = meta.capture_id.clone();
+            inner.frames.insert(meta.frame_token.clone(), StoredFrame { meta, rgba: Arc::new(vec![0; 100 * 80 * 4]) });
+            id
+        };
+        (dir, state, capture_id)
+    }
+
+    fn commit_meta(capture_id: &str, save_temp_file: bool, redactions: &str) -> CommitMode0Meta {
+        let fake_key = format!("ghp_{}", "K".repeat(30));
+        CommitMode0Meta {
+            capture_id: capture_id.to_string(),
+            mode0_text: format!("drawprompt-format: 1\n[Reference Image] {}\n- 1) memo {fake_key}", external::TEMP_PNG_PATH_PLACEHOLDER),
+            geometry_json: format!(
+                r#"{{"frame":{{"source":"screen","width_px":100,"height_px":80,"crop_px":[10,10,20,10]}},"shapes":[{{"n":1,"memo":"{fake_key}"}}],{redactions}"global_memo":"{fake_key}"}}"#
+            ),
+            copy_mode: "text".into(),
+            save_temp_file,
+        }
+    }
+
+    fn annotated_png() -> Vec<u8> {
+        use image::ImageEncoder;
+        let img = image::RgbaImage::from_fn(20, 10, |_, _| image::Rgba([90, 120, 200, 255]));
+        let mut out = Vec::new();
+        image::codecs::png::PngEncoder::new(&mut out)
+            .write_image(img.as_raw(), 20, 10, image::ExtendedColorType::Rgba8)
+            .unwrap();
+        providers::reencode_clean_sdr_png(&out).unwrap()
+    }
+
+    fn files_in(dir: &std::path::Path) -> Vec<String> {
+        let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+        let mut out: Vec<_> = entries.map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn enabled_commit_saves_rebaked_png_then_masked_record_for_any_profile() {
+        let (dir, state, capture_id) = commit_fixture("on", true);
+        let meta = commit_meta(&capture_id, false, r#""redactions":[{"id":"r1","bbox":[0,0,50,50]}],"#);
+        let io = handoff::io_lock();
+        let files = save_commit_files(&io, &state, &meta, &annotated_png()).unwrap();
+        assert!(files.handoff_error.is_none());
+        assert_eq!(files_in(&dir.join("tmp")), [format!("{capture_id}.png")]);
+        let record_path = record_commit(&io, &state, &meta, files).unwrap().unwrap();
+        drop(io);
+        assert_eq!(files_in(&dir.join("tmp")), [format!("{capture_id}.handoff.json"), format!("{capture_id}.png")]);
+        let raw = std::fs::read_to_string(&record_path).unwrap();
+        assert!(!raw.contains(&"K".repeat(30)), "{raw}");
+        assert!(raw.contains(external::TEMP_PNG_PATH_PLACEHOLDER));
+        let png = image::load_from_memory(&std::fs::read(dir.join("tmp").join(format!("{capture_id}.png"))).unwrap()).unwrap().to_rgba8();
+        assert_eq!(png.get_pixel(1, 1).0, [0, 0, 0, 255]);
+        assert_eq!(png.get_pixel(18, 8).0, [90, 120, 200, 255]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn disabled_commit_keeps_previous_file_behaviour_and_writes_no_record() {
+        let redactions = r#""redactions":[],"#;
+        let (dir, state, capture_id) = commit_fixture("off", false);
+        let io = handoff::io_lock();
+        let files = save_commit_files(&io, &state, &commit_meta(&capture_id, false, redactions), &annotated_png()).unwrap();
+        assert!(files.saved_png.is_none() && files.prepared.is_none() && files.handoff_error.is_none());
+        assert_eq!(record_commit(&io, &state, &commit_meta(&capture_id, false, redactions), files).unwrap(), None);
+        assert!(files_in(&dir.join("tmp")).is_empty());
+
+        let clean = annotated_png();
+        let files = save_commit_files(&io, &state, &commit_meta(&capture_id, true, redactions), &clean).unwrap();
+        let path = files.saved_png.clone().unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), clean);
+        assert_eq!(record_commit(&io, &state, &commit_meta(&capture_id, true, redactions), files).unwrap(), None);
+        assert_eq!(files_in(&dir.join("tmp")), [format!("{capture_id}.png")]);
+        drop(io);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cancelled_session_and_invalid_geometry_never_produce_a_record() {
+        let (dir, state, capture_id) = commit_fixture("cancel", true);
+        state.lock().unwrap().cancel_session(Some("{\"memo\":\"draft\"}".into())).unwrap();
+        let io = handoff::io_lock();
+        let meta = commit_meta(&capture_id, true, r#""redactions":[],"#);
+        assert_eq!(save_commit_files(&io, &state, &meta, &annotated_png()).err().unwrap().code, ErrorCode::SessionExpired);
+        assert!(!dir.exists() || files_in(&dir.join("tmp")).is_empty());
+        drop(io);
+
+        let (dir2, state2, capture_id2) = commit_fixture("invalid", true);
+        let io = handoff::io_lock();
+        let clean = annotated_png();
+        let meta = commit_meta(&capture_id2, true, "");
+        let files = save_commit_files(&io, &state2, &meta, &clean).unwrap();
+        assert_eq!(files.handoff_error.as_ref().unwrap().code, ErrorCode::HandoffStorageFailed);
+        assert_eq!(std::fs::read(files.saved_png.clone().unwrap()).unwrap(), clean);
+        assert_eq!(record_commit(&io, &state2, &meta, files).unwrap(), None);
+        let meta_gui = commit_meta(&capture_id2, false, "");
+        let files = save_commit_files(&io, &state2, &meta_gui, &clean).unwrap();
+        assert!(files.saved_png.is_none() && files.handoff_error.is_some());
+        drop(io);
+        assert_eq!(files_in(&dir2.join("tmp")), [format!("{capture_id2}.png")]);
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir2);
     }
 
     #[test]

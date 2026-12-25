@@ -23,7 +23,8 @@ export type ErrorCode =
   | "AUTOSTART_FAILED"
   | "INTERNAL_STATE_ERROR"
   | "PROVIDER_FAILED"
-  | "APPROVAL_REQUIRED";
+  | "APPROVAL_REQUIRED"
+  | "HANDOFF_STORAGE_FAILED";
 
 export interface ErrorMessageDetail {
   cause: string;
@@ -575,6 +576,28 @@ export const ERROR_CATALOG: Record<ErrorCode, LocalizedErrorEntry> = {
       cause: "선택한 대상에 필요한 검증이나 승인이 부족합니다.",
       nextAction: "지원 등급, 연결 상태, 전송 동의를 확인하세요. 실호출 진단은 한도 차감 안내를 읽고 별도로 승인해야 합니다.",
       retryMeaningful: false
+    }
+  },
+  HANDOFF_STORAGE_FAILED: {
+    en: {
+      cause: "Agent handoff files could not be saved or removed.",
+      nextAction: "If this happened while copying, the clipboard copy still succeeded, so paste the result instead. Check disk space and folder permissions, then try again.",
+      retryMeaningful: true
+    },
+    zh: {
+      cause: "无法保存或删除供代理读取的交接文件。",
+      nextAction: "若发生在复制时，剪贴板复制仍已完成，请改为粘贴结果。检查磁盘空间和文件夹权限后重试。",
+      retryMeaningful: true
+    },
+    ja: {
+      cause: "エージェント受け渡し用ファイルを保存または削除できませんでした。",
+      nextAction: "コピー中に発生した場合、クリップボードへのコピーは完了しているため、結果を貼り付けて渡してください。ディスク容量とフォルダー権限を確認して再試行してください。",
+      retryMeaningful: true
+    },
+    ko: {
+      cause: "에이전트 전달 파일을 저장하거나 지우지 못했습니다.",
+      nextAction: "복사 중이었다면 클립보드 복사는 끝났으니 결과를 붙여넣어 전달하세요. 디스크 공간과 폴더 권한을 확인한 뒤 다시 시도하세요.",
+      retryMeaningful: true
     }
   }
 };

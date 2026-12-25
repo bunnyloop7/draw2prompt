@@ -30,6 +30,7 @@ pub enum ErrorCode {
     InternalStateError,
     ProviderFailed,
     ApprovalRequired,
+    HandoffStorageFailed,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

@@ -208,6 +208,7 @@ pub fn save_settings(
     merged.mode1.verification = current.mode1.verification.clone();
     merged.mode2.cli_states = current.mode2.cli_states.clone();
     merged.global_shortcut = current.global_shortcut.clone();
+    merged.agent_handoff_enabled = current.agent_handoff_enabled;
 
     let m1_changed = merged.mode1.endpoint_url != current.mode1.endpoint_url
         || merged.mode1.model_id != current.mode1.model_id
@@ -928,6 +929,16 @@ pub fn set_launch_on_startup(
     inner.startup.autostart_error = None;
     persist(&inner)?;
     Ok(inner.settings.clone())
+}
+
+#[tauri::command]
+pub fn set_agent_handoff_enabled(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<SettingsV1, AppError> {
+    guard(&window, MAIN_ONLY)?;
+    crate::handoff::set_enabled(&state, enabled)
 }
 
 #[tauri::command]

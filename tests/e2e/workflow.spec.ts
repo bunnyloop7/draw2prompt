@@ -741,6 +741,18 @@ test("each gate independently blocks a stale default even if eligibility flags a
   expect(await calls(page)).not.toContain("start_background_analysis");
 });
 
+test("a failed agent handoff save is reported after a successful copy", async ({ page }) => {
+  await start(page, "&handoffError&mode=fullscreen");
+  await button(page,"Screen Capture").click();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => calls(page)).toContain("commit_mode0_copy");
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("HANDOFF_STORAGE_FAILED");
+  await expect(alert).toContainText("Agent handoff files could not be saved or removed.");
+  await expect(alert).not.toContainText("sensitive detail");
+  await expect(page.locator("#profileSelect")).toBeVisible();
+});
+
 test("invalid stored default, 4-language errors, shortcuts and OS actions", async ({ page }, info) => {
   await start(page, "&backend=mode1&mode=fullscreen");
   await expect(page.locator("#statusPill")).toContainText("OFF");

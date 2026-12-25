@@ -1,4 +1,5 @@
 pub mod errors;
+pub mod handoff;
 pub mod image_input;
 pub mod ipc;
 pub mod lifecycle;
@@ -142,6 +143,9 @@ pub fn run() {
             let loaded = load_settings_with_recovery(&settings_path);
             let (note, backup) = settings_note(&loaded.note);
             let mut settings = loaded.settings;
+            if !settings.agent_handoff_enabled {
+                let _ = handoff::remove_records(&handoff::io_lock(), &temp_dir);
+            }
             let started_hidden = std::env::args().any(|a| a == AUTOSTART_ARG);
             let mut startup = StartupReport {
                 settings_note: note,
@@ -242,6 +246,7 @@ pub fn run() {
             ipc::settings::get_backend_gate_status,
             ipc::settings::update_global_shortcut,
             ipc::settings::set_launch_on_startup,
+            ipc::settings::set_agent_handoff_enabled,
             ipc::settings::check_for_updates,
             ipc::settings::get_startup_report,
             ipc::analysis::start_background_analysis,

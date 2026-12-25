@@ -204,6 +204,7 @@ export function useDesktop(overlay: boolean) {
       reset();
       await summaries();
       notify("copied");
+      if (result.handoff_error) fail(result.handoff_error);
     }
   }
 
