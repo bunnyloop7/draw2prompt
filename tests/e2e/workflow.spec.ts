@@ -1211,3 +1211,70 @@ test("v1.1 + v1.2 · direct manipulation, recrop undo, inline popover, pin, keep
   await page.keyboard.press("Control+v");
   await expect.poll(async () => (await calls(page)).filter(c => c === "open_clipboard_image_session").length).toBe(clipBefore + 1);
 });
+
+test("editor · pre-send checks count, select every flagged shape and never block copying", async ({ page }, info) => {
+  await page.goto(harness);
+  await page.locator("#captureModeSelect").selectOption("fullscreen");
+  const flags = page.locator("#ambiguityBtn");
+  await expect(flags).toHaveCount(0);
+  await page.keyboard.press("1");
+  await draw(page, [40,140],[200,140],[200,300],[40,300],[40,142]);
+  await expect(flags).toHaveText("1");
+  await expect(flags).toHaveAttribute("aria-label", "Needs confirmation 1");
+  await page.keyboard.press("r");
+  await draw(page, [260,360],[20,100]);
+  await expect(flags).toHaveText("2");
+  await coverage(page);
+  await tip(page, flags, "1/2 · Regions or pins without an action");
+  await flags.click();
+  await expect(page.locator("#chipBar b")).toHaveText("#1");
+  await expect(page.getByRole("status")).toContainText("Regions or pins without an action, memo or linked arrow (#1)");
+  await page.mouse.move(1, 1);
+  await tip(page, flags, "2/2 · A redaction covers most of these shapes (#1)");
+  await page.locator("#globalMemoInput").fill("Blur the card");
+  await page.locator("#globalMemoInput").press("Enter");
+  await expect(flags).toHaveText("1");
+  await expect(page.locator("#promptPreview")).toContainText("A redaction covers most of these shapes (#1)");
+
+  await start(page, "&mode=fullscreen");
+  await button(page, "Screen Capture").click();
+  await expect(stage(page)).toBeVisible();
+  await expect(flags).toHaveCount(0);
+  await page.keyboard.press("1");
+  await draw(page, [40,40],[160,40],[160,140],[40,140],[40,42]);
+  await page.keyboard.press("2");
+  await draw(page, [400,60],[560,60]);
+  await expect(flags).toHaveText("2");
+  for (const [lang, label, region, motion] of [
+    ["zh", "需要确认", "未连接箭头的区域或标点（#1）", "既无起点目标也无备注的主体移动箭头（#2）"],
+    ["ja", "要確認", "矢印の接続がない領域またはピン（#1）", "始点の対象もメモもない被写体移動の矢印（#2）"],
+    ["ko", "확인 필요", "연결된 화살표가 없는 영역이나 핀(#1)", "출발 대상과 메모가 모두 없는 피사체 이동 화살표(#2)"],
+    ["en", "Needs confirmation", "Regions or pins without an action, memo or linked arrow (#1)", "Subject-motion arrows without a start target or memo (#2)"]]) {
+    await page.locator("#topbarLangSelect").selectOption(lang);
+    await expect(flags).toHaveAttribute("aria-label", label + " 2");
+    await expect(page.locator("#promptPreview")).toContainText(region);
+    await expect(page.locator("#promptPreview")).toContainText(motion);
+    await expect(flags).toHaveAttribute("data-tip", /^1\/2 · /);
+    await page.mouse.move(1, 1);
+    await tip(page, flags, region);
+  }
+  await flags.click();
+  await expect(page.locator("#chipBar b")).toHaveText("#1");
+  await flags.click();
+  await expect(page.locator("#chipBar b")).toHaveText("#2");
+  await expect(page.getByRole("status")).toContainText("Subject-motion arrows without a start target or memo (#2)");
+  const tab = info.project.name === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+  await page.locator("#globalMemoInput").focus();
+  await page.keyboard.press(tab);
+  await expect(flags).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#chipBar b")).toHaveText("#1");
+  await page.keyboard.press("Space");
+  await expect(page.locator("#chipBar b")).toHaveText("#2");
+  expect(await calls(page)).not.toContain("commit_mode0_copy");
+  await page.locator("#copyPrimaryBtn").click();
+  await expect.poll(() => calls(page)).toContain("commit_mode0_copy");
+  const copied = await page.evaluate(() => window.bridge.data.mode0_text as string);
+  expect(copied).toContain("[Needs Confirmation]\n- Regions or pins without an action, memo or linked arrow (#1)");
+  expect(copied).toContain("- Subject-motion arrows without a start target or memo (#2)");
+});

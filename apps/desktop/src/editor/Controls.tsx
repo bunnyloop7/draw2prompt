@@ -29,7 +29,8 @@ const paths = {
   loupe: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm5 12 5 5",
   crop: "M6 2v14a2 2 0 0 0 2 2h14M2 6h14a2 2 0 0 1 2 2v14",
   zoomIn: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm5 12 5 5M8 11h6m-3-3v6",
-  zoomOut: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm5 12 5 5M8 11h6"
+  zoomOut: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm5 12 5 5M8 11h6",
+  alert: "M12 3 22 20H2zm0 6v5m0 3v.01"
 };
 export function Icon({ name }: { name: keyof typeof paths }) {
   return <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"

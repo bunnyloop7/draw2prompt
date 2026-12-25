@@ -14,6 +14,7 @@ import {
   type ShapeKind
 } from "../types.js";
 import { computeArrowCurveApex, computeGridCell } from "../geometry/math.js";
+import { AMBIGUITY_IDS, collectAmbiguities, type Ambiguity, type AmbiguityId } from "./ambiguity.js";
 
 export interface Mode0FormatOptions {
   profile: OutputProfileId;
@@ -385,32 +386,84 @@ function describeShape(
   return parts.join(" ");
 }
 
-function detectAmbiguities(doc: GeometryDocument, lang: OutputLanguage): string[] {
-  const notes: string[] = [];
-  const unspecifiedArrows = doc.shapes.filter(
-    (s) => s.kind === "arrow" && s.semantic === "unspecified" && !s.memo
-  );
-  if (unspecifiedArrows.length > 0) {
-    const nums = unspecifiedArrows.map((s) => `#${s.n}`).join(", ");
-    if (lang === "ko") {
-      notes.push(
-        `의미와 메모가 없는 화살표(${nums})가 있습니다. 피사체 이동·카메라 이동·UI 배치 중 의도를 먼저 확인하세요.`
-      );
-    } else if (lang === "zh") {
-      notes.push(
-        `存在未指定语义和备注的箭头（${nums}）。请先确认其表示主体移动、镜头运动还是界面布局。`
-      );
-    } else if (lang === "ja") {
-      notes.push(
-        `意味とメモが未設定の矢印（${nums}）があります。被写体移動・カメラ移動・UI配置のいずれの意図か事前に確認してください。`
-      );
-    } else {
-      notes.push(
-        `Arrows without explicit role or memo (${nums}): confirm whether they indicate subject motion, camera motion, or UI layout.`
-      );
-    }
+type AmbiguityNotes = Record<AmbiguityId, (list: string) => string>;
+
+const AMBIGUITY_NOTES: Record<OutputLanguage, AmbiguityNotes> = {
+  en: {
+    arrow_no_intent: (list) =>
+      `Arrows without explicit role or memo (${list}): confirm whether they indicate subject motion, camera motion, or UI layout.`,
+    region_no_action: (list) =>
+      `Regions or pins without an action, memo or linked arrow (${list}): confirm what to do with them.`,
+    motion_no_subject: (list) =>
+      `Subject-motion arrows without a start target or memo (${list}): confirm what should move.`,
+    fixed_moved: (list) =>
+      `Subject-motion arrows start on keep-fixed shapes (${list}): moving and keeping fixed conflict. Confirm which one applies.`,
+    target_tie: (list) =>
+      `Arrow or line starts inside regions of similar size (${list}): confirm which target is meant.`,
+    hidden_target: (list) =>
+      `A redaction covers most of these shapes (${list}): the agent cannot see the target. Confirm what it contains.`
+  },
+  zh: {
+    arrow_no_intent: (list) =>
+      `存在未指定语义和备注的箭头（${list}）。请先确认其表示主体移动、镜头运动还是界面布局。`,
+    region_no_action: (list) =>
+      `存在未指定操作、没有备注且未连接箭头的区域或标点（${list}）。请先确认要对其做什么。`,
+    motion_no_subject: (list) =>
+      `存在既无起点目标也无备注的主体移动箭头（${list}）。请先确认要移动什么。`,
+    fixed_moved: (list) =>
+      `主体移动箭头从保持不变的图形出发（${list}）。移动与保持不变相互冲突，请先确认以哪一项为准。`,
+    target_tie: (list) =>
+      `箭头或线段的起点位于大小相近的多个区域内（${list}）。请先确认指的是哪个目标。`,
+    hidden_target: (list) =>
+      `遮盖区域覆盖了这些图形的大部分（${list}），代理无法看到目标。请先确认其内容。`
+  },
+  ja: {
+    arrow_no_intent: (list) =>
+      `意味とメモが未設定の矢印（${list}）があります。被写体移動・カメラ移動・UI配置のいずれの意図か事前に確認してください。`,
+    region_no_action: (list) =>
+      `操作・メモ・矢印の接続がない領域またはピン（${list}）があります。何をするか事前に確認してください。`,
+    motion_no_subject: (list) =>
+      `始点の対象もメモもない被写体移動の矢印（${list}）があります。何を動かすか事前に確認してください。`,
+    fixed_moved: (list) =>
+      `被写体移動の矢印が固定・変更禁止の図形から始まっています（${list}）。移動と固定が矛盾するため、どちらを優先するか事前に確認してください。`,
+    target_tie: (list) =>
+      `矢印または線の始点が同程度の大きさの複数の領域内にあります（${list}）。どの対象を指すか事前に確認してください。`,
+    hidden_target: (list) =>
+      `塗りつぶしがこれらの図形の大部分を覆っています（${list}）。エージェントは対象を見られないため、内容を事前に確認してください。`
+  },
+  ko: {
+    arrow_no_intent: (list) =>
+      `의미와 메모가 없는 화살표(${list})가 있습니다. 피사체 이동·카메라 이동·UI 배치 중 의도를 먼저 확인하세요.`,
+    region_no_action: (list) =>
+      `할 일·메모·연결된 화살표가 없는 영역이나 핀(${list})이 있습니다. 무엇을 할지 먼저 확인하세요.`,
+    motion_no_subject: (list) =>
+      `출발 대상과 메모가 모두 없는 피사체 이동 화살표(${list})가 있습니다. 무엇을 움직일지 먼저 확인하세요.`,
+    fixed_moved: (list) =>
+      `피사체 이동 화살표가 고정·변경 금지 도형에서 출발합니다(${list}). 이동과 고정이 충돌하므로 어느 쪽인지 먼저 확인하세요.`,
+    target_tie: (list) =>
+      `화살표나 선의 시작점이 크기가 비슷한 여러 영역 안에 있습니다(${list}). 어느 대상인지 먼저 확인하세요.`,
+    hidden_target: (list) =>
+      `가리기 영역이 이 도형의 대부분을 덮고 있습니다(${list}). 에이전트가 대상을 볼 수 없으니 무엇인지 먼저 확인하세요.`
   }
-  return notes;
+};
+
+function ambiguityLabel({ id, shapeNumbers: [first, ...rest] }: Ambiguity): string {
+  const head = `#${first}`;
+  return (id === "fixed_moved" || id === "target_tie") && rest.length > 0
+    ? `${head}: ${rest.map((n) => `#${n}`).join("/")}`
+    : head;
+}
+
+export function formatAmbiguityNotes(
+  ambiguities: readonly Ambiguity[],
+  lang: OutputLanguage
+): string[] {
+  return AMBIGUITY_IDS.flatMap((id) => {
+    const found = ambiguities.filter((a) => a.id === id);
+    return found.length > 0
+      ? [AMBIGUITY_NOTES[lang][id](found.map(ambiguityLabel).join(", "))]
+      : [];
+  });
 }
 
 interface Mode0Template {
@@ -586,7 +639,7 @@ export function formatMode0Output(
     lines.push(tpl.redactionsLine(doc.redactions.length));
   }
 
-  const ambiguities = detectAmbiguities(doc, lang);
+  const ambiguities = formatAmbiguityNotes(collectAmbiguities(doc), lang);
   if (ambiguities.length > 0) {
     lines.push(tpl.confirmHeader);
     for (const note of ambiguities) lines.push(`- ${note}`);

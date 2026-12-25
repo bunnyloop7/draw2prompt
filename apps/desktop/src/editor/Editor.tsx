@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
-  clamp, computeBBoxPx, cycleShapeKind, deleteSelectedItem, exportSessionGeometry, GLOBAL_MEMO_MAX_LENGTH,
-  moveSelectedItem, redoSession, releaseEdgeSnap, resolveInternalShortcuts, resolveShortcutCommand,
+  clamp, collectAmbiguities, computeBBoxPx, cycleShapeKind, deleteSelectedItem, exportSessionGeometry, GLOBAL_MEMO_MAX_LENGTH,
+  formatAmbiguityNotes, moveSelectedItem, redoSession, releaseEdgeSnap, resolveInternalShortcuts, resolveShortcutCommand,
   SEMANTIC_COLORS, setGlobalMemoDraft, commitGlobalMemo, setManualShapeLinks, setShapeKind,
   SHAPE_MEMO_MAX_LENGTH, snapLassoShape, undoSession, updateShapeMemo, updateShapeSemantic,
   type CanvasSessionState, type SemanticRole, type ShapeKind
@@ -48,6 +48,7 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState<[number, number]>([0, 0]);
   const [localToast, setLocalToast] = useState("");
+  const [issueAt, setIssueAt] = useState(0);
   const globalInput = useRef<HTMLInputElement>(null);
   const cursorHexRef = useRef<string | null>(null);
   const selected = s.shapes.find(shape => shape.id === s.selectedShapeId);
@@ -66,6 +67,18 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
     setLink(null);
     update({ ...f, session: next });
   };
+  const issues = collectAmbiguities(exportSessionGeometry(s, p.export_resolution_preset));
+  const issueIndex = issues.length ? issueAt % issues.length : 0;
+  const issueNote = issues.length ? formatAmbiguityNotes([issues[issueIndex]!], p.output_language)[0]! : "";
+
+  function nextIssue() {
+    const issue = issues[issueIndex];
+    if (!issue) return;
+    const id = s.shapes.find(shape => shape.n === issue.shapeNumbers[0])?.id ?? null;
+    setIssueAt(issueIndex + 1);
+    session({ ...s, selectedShapeId: id, selectedRedactionId: null });
+    toast(issueNote);
+  }
 
   function select(id: string | null, redact?: string) {
     if (selected && link) {
@@ -298,6 +311,9 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
             if (cmd === "confirm_copy_primary") submit({ ...f, session: next }, false);
           }}/>
         {download && <button onClick={download} id="downloadPngBtn" data-tip={t.tip.download}>{t.savePngBtn}</button>}
+        {!!issues.length && <button id="ambiguityBtn" className="warning" aria-label={`${t.ambiguity} ${issues.length}`}
+          data-tip={`${issueIndex + 1}/${issues.length} · ${issueNote} · ${t.tip.ambiguity}`} onClick={nextIssue}>
+          <Icon name="alert"/>{issues.length}</button>}
         <button id="copySecondaryBtn" data-keys={keys("confirm_copy_secondary")}
           data-tip={actionLabel(p, backend, true) + " · " + t.tip.offline} disabled={busy} onClick={() => submit(f, true)}>
           {actionLabel(p, backend, true)} <kbd>{bind("confirm_copy_secondary")}</kbd></button>

@@ -95,10 +95,11 @@
 | `target_tie` | 자동 연결된 시작점이 닫힌 영역 2개 이상에 있고 두 번째로 작은 면적이 가장 작은 면적의 1.25배 이하 | 어느 대상인지 확인 |
 | `hidden_target` | 한 가리기 영역이 지시 영역의 80% 이상을 덮음 | 에이전트가 대상을 볼 수 없음 |
 
-- 순수 함수 `collectAmbiguities(doc)`가 `{ id, shapeNumbers }[]`를 반환한다. Mode 0 문구와 편집기 안내가 같은 결과를 쓴다.
-- 편집기는 복사 버튼 옆에 개수를 표시하고 누르면 해당 도형을 선택한다. **복사를 막지 않는다.**
+- 순수 함수 `collectAmbiguities(doc)`([ambiguity.ts](../packages/core/src/prompt/ambiguity.ts))가 `{ id, shapeNumbers }[]`를 반환한다. 항목은 문제 1건마다 하나이고 위 표 순서, 같은 규칙 안에서는 문서의 도형 순서로 정렬한다. `fixed_moved`·`target_tie`는 화살표 번호 뒤에 관련 도형 번호를 붙인다. Mode 0 문구(`formatAmbiguityNotes`)와 편집기 안내가 같은 결과를 쓴다.
+- 세부 판정: 영역은 사각형·원·라쏘, 핀은 점이다. `region_no_action`의 연결은 화살표와 선을 모두 센다. `target_tie`는 시작점 대상이 자동 연결된 화살표·선에 적용하고, 자동 연결과 같은 포함 기준(내부 또는 12 논리 px)과 면적식을 쓰며 가장 작은 대상이 핀이면 제외한다. `hidden_target`은 모든 역할의 영역·핀에 적용하고, 영역은 가리기 상자 1개와의 교차 면적, 핀은 상자 내부(경계 제외)로 판정한다.
+- 편집기는 복사 버튼 옆에 개수를 표시하고 누르면 해당 도형을 선택한다. 다시 누르면 다음 항목으로 넘어가며 마지막 뒤에는 처음으로 돌아간다. 툴팁과 알림에 해당 항목의 Mode 0 문구를 보여 준다. **복사를 막지 않는다.**
 - 출력은 기존 `[확인 필요]` 구역을 쓰므로 `drawprompt-format`은 올리지 않는다.
-- 1.25배와 80%는 초기값이다. 픽스처 결과로만 조정한다.
+- 1.25배와 80%는 초기값이다. 픽스처 결과로만 조정한다. 저장소 픽스처(02 문서 예시, `fox-geometry.json`, 기하 v2 시험 문서)에서 경고가 0건이라 초기값을 유지했다.
 
 ### 완료 기준
 - 규칙마다 걸리는 예와 걸리지 않는 예를 각각 2개 이상, 4개 언어로 검증한다.
@@ -242,7 +243,7 @@ drawprompt-format: 1
 | :--- | :--- | :--- | :--- |
 | W0 | 알려진 기준선 실패 수정, CI가 작업 브랜치에서도 돌도록 변경(§12 Q3) | `workflow.spec.ts`, `ci.yml` | 로컬 전체 통과, CI 3개 잡 통과 |
 | W1 | A | `geometry/math.ts`, `types.ts`, `Controls.tsx`, `messages.ts`, `storage/mod.rs` | §4 |
-| W2 | B | `prompt/mode0.ts`, `Editor.tsx`, `messages.ts` | §5 |
+| W2 | B | `prompt/ambiguity.ts`, `prompt/mode0.ts`, `geometry/links.ts`, `Editor.tsx`, `messages.ts` | §5 |
 | W3 | C(독립 커밋) | `prompt/mode0.ts`, `SKILL.md`, `check-repo.mjs`, 설정 | 꺼짐 상태에서 기존 출력과 바이트 동일 |
 | W4 | D 저장 계약 | `storage/mod.rs`, `ipc/mod.rs`, 새 `handoff/` | §7 저장 항목 |
 | W5 | D 서버와 설정 화면 | `main.rs`, `lib.rs`, `handoff/`, `Settings.tsx`, `Cargo.toml` | §7 서버 항목, Windows CI 표준 입출력 |

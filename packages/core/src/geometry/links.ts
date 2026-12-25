@@ -43,7 +43,9 @@ function minDistToPolygonEdges(pt: PointPx, poly: readonly PointPx[]): number {
   return minD;
 }
 
-function shapeAreaPx(shape: EditableShape): number {
+export type LinkTarget = Pick<EditableShape, "id" | "kind" | "displayPointsPx">;
+
+function shapeAreaPx(shape: LinkTarget): number {
   if (shape.kind === "point") return 0;
   if (shape.kind === "rect") {
     const [, , w, h] = computeBBoxPx(shape.displayPointsPx);
@@ -58,7 +60,7 @@ function shapeAreaPx(shape: EditableShape): number {
 
 function pointMatchesTarget(
   pt: PointPx,
-  target: EditableShape,
+  target: LinkTarget,
   marginPx: number
 ): boolean {
   const poly = target.displayPointsPx;
@@ -70,6 +72,17 @@ function pointMatchesTarget(
   if (poly.length < 3) return false;
   if (pointInPolygon(pt, poly)) return true;
   return minDistToPolygonEdges(pt, poly) <= marginPx;
+}
+
+export function targetsAtPoint(
+  pt: PointPx,
+  candidates: readonly LinkTarget[],
+  marginPx: number
+): { id: string; kind: ShapeKind; area: number }[] {
+  return candidates
+    .filter((cand) => TARGET_KINDS.has(cand.kind) && pointMatchesTarget(pt, cand, marginPx))
+    .map((cand) => ({ id: cand.id, kind: cand.kind, area: shapeAreaPx(cand) }))
+    .sort((a, b) => a.area - b.area);
 }
 
 function findSmallestTargetAtPoint(
