@@ -5,11 +5,12 @@
 ```text
 draw2prompt/
 ├── schemas/
-│   └── geometry.v1.schema.json  # 기하 JSON v1 정본, Ajv로 TS 출력과 문서 예시 검증
+│   ├── geometry.v1.schema.json  # 기하 JSON v1 정본, Ajv로 TS 출력과 문서 예시 검증
+│   └── geometry.v2.schema.json  # v2(`export_px`, 핀 `point`, `keep_fixed`), v1과 함께 유지
 ├── packages/core/src/           # 공통 TS 코어, Vitest 단위 검증
 │   ├── geometry/                # 물리 px 각도·8방위·회전·bbox·3x3 구도·from/to 연결·에지 스냅
 │   ├── renderer/                # 화면 표시 + OffscreenCanvas PNG(redact 베이킹 포함) 단일 정본
-│   ├── prompt/                  # drawprompt-format: 1, en/zh/ja/ko, 프로파일 3종, 에이전트 5종
+│   ├── prompt/                  # drawprompt-format: 1·2·3, 묶음 drawprompt-bundle: 1, 모호성 점검(ambiguity.ts), en/zh/ja/ko, 프로파일 3종, 에이전트 5종
 │   ├── commands/                # UI 명령 레지스트리 + Undo/Redo 이력 관리
 │   └── errors/                  # Rust ErrorCode에 대응하는 4언어 오류 카탈로그
 ├── apps/browser-harness/        # 공통 에디터 + 브라우저 파일·붙여넣기·다운로드
@@ -19,14 +20,17 @@ draw2prompt/
 │   │   └── editor/              # Editor, Stage, Controls와 모델·문구를 하네스와 공유
 │   ├── e2e/                     # 테스트 전용 mockIPC 진입점, 배포 번들에서 제외
 │   └── src-tauri/               # Rust 정본 백엔드 (보안·OS·상태 전이·설정·외부 연동 소유)
-│       └── src/
-│           ├── platform/        # CaptureBackend, WindowBounds, Clipboard, ProcessTree, Tray/Shortcut
-│           ├── providers/       # Mode 1(BYOK/Ollama) & Mode 2(내장 공식 CLI 어댑터 5종)
-│           ├── storage/         # settings/presets schema_version, 원자적 쓰기, OS 키체인, 임시 파일
-│           ├── ipc/             # 창별 capability 검증, 세션 ID 기반 명령, ErrorCode(ts-rs 생성)
-│           └── state/           # 세션 상태 머신 정본
+│       ├── src/
+│       │   ├── platform/        # CaptureBackend, WindowBounds, Clipboard, ProcessTree, Tray/Shortcut
+│       │   ├── providers/       # Mode 1(BYOK/Ollama) & Mode 2(내장 공식 CLI 어댑터 5종)
+│       │   ├── storage/         # settings/presets schema_version, 원자적 쓰기, OS 키체인, 임시 파일
+│       │   ├── handoff/         # 에이전트 직접 전달 기록 쓰기(mod.rs)·읽기(reader.rs)·표준 입출력 MCP 서버(mcp.rs)
+│       │   ├── bundle.rs        # 여러 캡처 묶음의 메모리 상태(8장·64MiB·30분)
+│       │   ├── ipc/             # 창별 capability 검증, 세션 ID 기반 명령, ErrorCode(ts-rs 생성)
+│       │   └── state/           # 세션 상태 머신 정본
+│       └── tests/mcp_stdio.rs   # 실제 바이너리를 `--mcp-stdio`로 띄워 보는 통합 시험
 ├── skills/drawprompt/           # 번들 스킬 (SKILL.md + 호스트별 수동 설치 안내)
-├── scripts/ci/                  # 문서·스킬 검사, 비밀값 스캔, 자산 라이선스·출처 원장 게이트
+├── scripts/ci/                  # 문서·스킬 검사, 비밀값 스캔, 자산 라이선스·출처 원장 게이트, 릴리스 빌드 MCP 표준 입출력 시험(mcp-smoke.mjs)
 ├── scripts/licenses/            # THIRD_PARTY_NOTICES.txt 생성·최신성 검사, 수동 고지 원문
 ├── LICENSE                      # Apache-2.0
 ├── NOTICE                       # bunnyloop7 / https://github.com/bunnyloop7 출처 고지
@@ -38,7 +42,7 @@ draw2prompt/
 | 영역 | 정본 소유 | 동기화·이유 |
 | :--- | :--- | :--- |
 | `geometry`, 캔버스 렌더러, Mode 0 `prompt`, UI `commands` + Undo/Redo | **TS (`packages/core`)** | 60fps 포인터 상호작용, 화면·내보내기 단일 렌더러, Node/Playwright 무창 테스트 |
-| 기하 JSON v1 스키마 | **JSON Schema (`schemas/`)** | 스킬·LLM·파일 외부 계약 정본 → TS 타입 및 스키마 검증기 공유 |
+| 기하 JSON v1·v2 스키마 | **JSON Schema (`schemas/`)** | 스킬·LLM·파일 외부 계약 정본 → TS 타입 및 스키마 검증기 공유 |
 | `settings`, `presets`, IPC DTO, `ErrorCode` enum | **Rust (`serde`) → `ts-rs`** | WebView 시작 전 단축키 등록·마이그레이션 필요. TS 문구는 `Record<ErrorCode, LocalizedMsg>` |
 | 세션 수명주기 상태 머신 | **Rust (`state/`)** (편집 내부 상태는 TS) | 캡처·분석·취소·타임아웃·복사 전이는 Rust 정본, `ANNOTATING` 내부 도형 편집은 TS 소유 |
 | `providers`, OS 키체인, 원자적 파일 저장, 프로세스 트리, IPC 권한 검증 | **Rust (`src-tauri`)** | API 키·자격증명·임의 경로 노출 차단, 오버레이 창 `fs`/`shell` 권한 미부여 |
@@ -57,6 +61,7 @@ draw2prompt/
   - 1.5초 안에 준비되지 않으면 오버레이를 재생성하고 같은 프레임을 `main`으로 넘긴다. 복사·취소·인계 시 Windows DWM cloak 또는 macOS alpha 0으로 먼저 가린 뒤 `draw2prompt://overlay-clear` → 캔버스·소스 해제 → `overlay_report_cleared` 순서로 처리한다.
 - **4K RGBA(~31.64MiB) 전달**: 일반 JSON IPC 직렬화를 금지한다. Slice 1에서 **① 커스텀 비동기 URI 스킴(1회용 토큰 GET)**과 **② `tauri::ipc::Response` 바이너리**를 비교해 `전달+디코드 p95 ≤ 100ms` 경로를 채택한다.
 - **내보내기**는 동일 렌더러로 크롭·주석·가리기를 그린 뒤 `OffscreenCanvas.convertToBlob` 또는 WebKit의 `HTMLCanvasElement.toBlob`으로 PNG를 만든다. PNG 및 정지 이미지 업로드는 JSON 정수 배열 변환 없이 원시 바이너리 봉투(`[u32_le meta_len][UTF-8 JSON][raw PNG]`, `tauri::ipc::Request`)로 전달하며, 미리보기는 1회 전송 후 `preview_token`으로 준비된 PNG를 바이너리 응답으로 회수한다. Rust가 외부 전송 직전 크기와 필수 `redactions`를 검증하고 불투명 마스크를 다시 적용해 메타데이터 없는 SDR PNG로 재인코딩한다.
+- **내보내기 크기** 설정 `export_resolution_preset`은 `original`(기본)·`logical_1x`·`vision_standard`(긴 변 1568px·시각 토큰 1568)·`vision_high`(2576px·4784)·`max_2048`(긴 변만)이다. 시각 토큰은 `⌈w/28⌉ × ⌈h/28⌉`이며, 비전 프리셋은 비율을 지키고 확대하지 않으면서(최소 1px) 두 한도를 모두 만족하는 가장 큰 정수 크기를 이분 탐색으로 구한다. 계산은 `packages/core`의 `computeExportDimensions`만 소유하고 결과를 기하 v2 `export_px`에 적는다. Rust는 `export_px`의 크기와 비율만 검증한다. 저장된 `max_1568`(미릴리스 이름)은 `vision_standard`로, 모르는 값은 `original`로 읽는다. 가리기는 축소 전에 원본 크롭 해상도에서 굽는다.
 - **세부 성능 목표 (실측 전 공격적 초기 목표, 구간별 분리 측정)**:
   - Mode 0 텍스트 생성: `p95 ≤ 50ms`
   - `Enter` → 처리 중 시각 피드백: `p95 ≤ 50ms`
@@ -173,13 +178,14 @@ draw2prompt/
 ### 계약 7. 시각 좌표·구도 정밀화
 - `crop_px` 물리 픽셀 기준 각도·8방위·회전 방향·대각선 길이 비율·3×3 구도·`semantic`·`from_ids`/`to_ids`를 기하 JSON v1 정본으로 생성하며, 문서 예시 자체를 스키마 회귀 픽스처로 검증한다.
 - 도형이 있으면 4개 언어의 Mode 0 텍스트에 크롭 이미지 크기와 좌표 기준을 표시한다. 화살표는 시작점과 끝점을 백분율로 표시하고 출발 대상이 없으면 시작점이 속한 칸을 쓴다. JSON `grid`는 기존대로 도형 경계 상자의 중심 기준이다. 머리 없는 선은 방향을 추론하지 않고 두 끝을 A·B로 표시한다. 연결된 도형은 고정 번호로 참조하고 연결 방식(자동·수동)을 함께 밝힌다.
+- **전송 전 모호성 점검**: 순수 함수 `collectAmbiguities(doc)`(`prompt/ambiguity.ts`)가 기하와 역할만으로 6개 규칙을 판정해 `{ id, shapeNumbers }[]`를 돌려준다. `arrow_no_intent`(역할·메모 없는 화살표), `region_no_action`(전체 메모가 없고, 역할이 `unspecified`·`target`이며 메모와 연결된 화살표·선이 없는 영역·핀), `motion_no_subject`(출발 대상과 메모가 없는 `subject_motion` 화살표), `fixed_moved`(출발 대상이 `keep_fixed`인 `subject_motion` 화살표), `target_tie`(자동 연결된 화살표·선 시작점이 닫힌 영역 2개 이상에 들고 두 번째로 작은 면적이 가장 작은 면적의 1.25배 이하, 가장 작은 대상이 핀이면 제외), `hidden_target`(가리기 상자 1개가 영역 면적의 80% 이상 또는 핀을 경계 제외 내부에 덮음) 순이며 같은 규칙 안에서는 도형 순서다. Mode 0 `[확인 필요]` 구역(`formatAmbiguityNotes`)과 편집기의 복사 버튼 옆 개수 버튼(누를 때마다 다음 항목 도형 선택, 툴팁·알림에 같은 문구)이 같은 결과를 쓰며 **복사를 막지 않는다**. 이 구역을 쓰므로 `drawprompt-format`은 바뀌지 않는다.
 - 설정 `coordinate_style`은 `percent`(기본)와 `percent_and_px`(실험)다. 없거나 모르는 값은 `percent`로 읽는다. `percent_and_px`이고 도형이 있으면 지점·영역 상자·화살표 시작·끝·곡선 경유점·선의 A·B 끝점마다 백분율 뒤에 `= (x, y)px` 또는 `= (x, y, w×h)px`를 붙이고, 크기 줄에 기준 이미지를 적는다. 픽셀은 **내보낸 이미지**(`export_px`, v1 문서는 `crop_px` 크기) 기준 `round(백분율 ÷ 100 × 크기)`이며, 좌표는 `0 ~ 크기-1`, 상자 너비·높이는 이미지 오른쪽·아래 끝을 넘지 않게 제한한다. 가리기 영역은 지금처럼 개수만 적는다. 외부 전송 텍스트도 같은 포맷터를 쓰고 Rust 정화 절차는 그대로다.
 
 ### 계약 8. 요약 우선 전달, 세션 중복 방지 및 직전 결과 재열기
 - L0 클립보드 출력과 L3 임시 파일 참조를 분리하고, 영구 해시 분석 캐시 대신 **세션 내 중복 제출 방지**와 **메모리 기반 직전 결과 다시 열기/다시 복사(기본 5분)**를 제공한다.
 - **에이전트 직접 전달 저장(기본 OFF)**: 설정 `agent_handoff_enabled`(없거나 불리언이 아니면 `false`)가 켜져 있을 때만, Mode 0으로 **명시적으로 복사를 마친 결과**를 앱 임시 폴더에 `{id}.handoff.json`으로 남긴다. 취소한 세션, 편집 중 상태, 원본 화면, Mode 1·2 분석 결과는 저장하지 않는다. 켜져 있으면 프로파일과 관계없이 PNG도 저장하지만 클립보드 텍스트·이미지는 꺼짐과 같다. 이 값은 `save_settings`로 바꿀 수 없고 `main` 전용 `set_agent_handoff_enabled`로만 바꾼다. 끄면 메모리 값을 먼저 바꾼 뒤 남은 JSON(임시 쓰기 파일 포함)을 지우고, 시작할 때 꺼져 있어도 지운다. 기록 쓰기와 삭제는 프로세스 전역 잠금 하나로 직렬화하고 복사 직후 설정을 다시 확인하므로 끄기와 복사가 겹쳐도 JSON이 남지 않는다.
 - 기록 형식: `schema: "draw2prompt/handoff"`, `handoff_version: 1`, `id`(단일 결과는 `capture_id`, 묶음은 묶음 ID, `[A-Za-z0-9_-]` 64자 이하), `created_at`(UTC RFC 3339, 밀리초), `mode0_text`, `images[]`(1~8개, 단일 결과도 길이 1). 이미지마다 `png_file`(같은 폴더의 파일 이름만), `png_size`, `png_sha256`(소문자 16진수), `geometry`(기하 JSON 객체)를 둔다. PNG, JSON 순으로 각각 `임시 파일 → fsync → 원자적 교체`로 쓰며, JSON 기록 실패 시 같은 ID의 이전 JSON을 지운다. 읽는 쪽은 해시가 다르면 손상으로 거부한다.
-- **여러 캡처 묶음**: 로컬 코딩 에이전트 프로파일·Mode 0에서만 편집 결과를 묶음에 더한다(기본 단축키 `B`, 사용자가 다른 명령에 지정한 키와 겹치면 저장된 값이든 설정 화면 입력이든 사용자 키를 그대로 두고 묶음 기본값만 비운다). 묶음은 메모리에만 있고 앱을 끝내면 사라지며, 가리기를 다시 굽힌 PNG와 그 기하 JSON만 둔다. 상한은 8장·합계 64MiB이고 마지막 추가 뒤 30분이 지나면 비운다(정확히 30분까지 유효). 상한을 넘으면 추가를 거절하고 지금 편집과 묶음을 그대로 둔다(`BUNDLE_LIMIT_EXCEEDED`). 다른 프로파일이면 Rust가 거절하고(`BUNDLE_UNAVAILABLE`), 화면은 다른 프로파일·Mode 1·2에서 버튼을 끄고 이유를 보여 준다. 추가는 편집을 닫지 않고, 같은 캡처를 다시 더하면 그 자리를 바꾼다. 활성 세션의 캡처만 더할 수 있고(`SESSION_EXPIRED`) 세션 취소·새 캡처는 묶음을 건드리지 않는다. 순서 바꾸기·항목 삭제·비우기만 지원한다. Enter는 지금 이미지만 복사하고, 묶음 복사는 별도 동작이다. 복사할 때 묶음 ID와 항목 순서가 화면과 다르면 거절한다(`BUNDLE_UNAVAILABLE`). 복사한 PNG는 `{묶음 ID}_{순번}.png`(1부터)로 저장하고 텍스트의 `__TEMP_PNG_PATH_{순번}__`을 각 경로로 채운다(WSL 변환 설정을 따른다). 텍스트는 `drawprompt-bundle: 1` 머리글, 묶음 안내, `=== image i/n === <경로>` 구역(구역마다 그 이미지의 `drawprompt-format` 줄), 도형·연결·모호성 참조 `i-n`, 끝의 실행 정책 한 줄로 이루어진다. 이미지 1장 결과의 출력은 그대로다. 직접 전달 저장이 켜져 있으면 묶음 전체가 기록 하나(`id` = 묶음 ID, `images[]`는 묶음 순서)가 된다. 묶음 복사는 직전 결과 다시 복사 대상을 바꾸지 않는다.
+- **여러 캡처 묶음**: 로컬 코딩 에이전트 프로파일·Mode 0에서만 편집 결과를 묶음에 더한다(기본 단축키 `B`, 사용자가 다른 명령에 지정한 키와 겹치면 저장된 값이든 설정 화면 입력이든 사용자 키를 그대로 두고 묶음 기본값만 비운다). 묶음은 메모리에만 있고 앱을 끝내면 사라지며, 가리기를 다시 굽힌 PNG와 그 기하 JSON만 둔다. 상한은 8장·합계 64MiB이고 마지막 추가 뒤 30분이 지나면 비운다(정확히 30분까지 유효). 상한을 넘으면 추가를 거절하고 지금 편집과 묶음을 그대로 둔다(`BUNDLE_LIMIT_EXCEEDED`). 다른 프로파일이면 Rust가 거절하고(`BUNDLE_UNAVAILABLE`), 화면은 다른 프로파일·Mode 1·2에서 버튼을 끄고 이유를 보여 준다. 추가는 편집을 닫지 않고, 같은 캡처를 다시 더하면 그 자리를 바꾼다. 활성 세션의 캡처만 더할 수 있고(`SESSION_EXPIRED`) 세션 취소·새 캡처는 묶음을 건드리지 않는다. 순서 바꾸기·항목 삭제·비우기만 지원한다. Enter는 지금 이미지만 복사하고, 묶음 복사는 별도 동작이다. 복사할 때 묶음 ID와 항목 순서가 화면과 다르면 거절한다(`BUNDLE_UNAVAILABLE`). 복사한 PNG는 `{묶음 ID}_{순번}.png`(1부터)로 저장하고 텍스트의 `__TEMP_PNG_PATH_{순번}__`을 각 경로로 채운다(WSL 변환 설정을 따른다). 텍스트는 `drawprompt-bundle: 1` 머리글, 묶음 안내, `=== image i/n === <경로>` 구역(`image`는 출력 언어를 따라 `图像`·`画像`·`이미지`, 구역마다 그 이미지의 `drawprompt-format` 줄), 도형·연결·모호성 참조 `i-n`, 끝의 실행 정책 한 줄로 이루어진다. 이미지 1장 결과의 출력은 그대로다. 직접 전달 저장이 켜져 있으면 묶음 전체가 기록 하나(`id` = 묶음 ID, `images[]`는 묶음 순서)가 된다. 복사가 끝나면 복사한 항목을 묶음에서 비운다. 묶음 복사는 클립보드에 텍스트만 쓰고 직전 결과 다시 복사 대상을 바꾸지 않는다.
 - 저장 실패는 복사를 막지 않는다. `commit_mode0_copy`·`commit_bundle_copy` 응답의 `handoff_error`(`HANDOFF_STORAGE_FAILED`)로 알리고, 오버레이에서 복사했으면 같은 오류를 `main`의 캡처 오류 이벤트로 보낸다.
 - **로컬 읽기 전용 MCP 서버**: 같은 실행 파일을 `--mcp-stdio`로 실행하면 `main()`이 Tauri와 단일 인스턴스 플러그인보다 먼저 갈라져 창 없이 표준 입출력 MCP 서버(`rmcp`)로 동작한다. 네트워크 포트를 열지 않고, 표준 출력에는 프로토콜 메시지만 쓰며, 표준 입력이 끝나면 종료 코드 0으로 끝난다. 상주 앱이 실행 중인지와 관계없이 디스크 기록만 읽는다. 도구는 `list_annotations`(최근 순 ID·생성 시각·경과 시간·이미지 크기·도형 수, `limit` 1~20·기본 5, 메모 텍스트 없음)와 `get_annotation`(ID 생략 시 가장 최근 결과, `mode0_text`·이미지별 PNG 경로·base64 PNG, `include_geometry`가 참이면 기하 JSON)뿐이며 둘 다 읽기 전용 표시를 단다. 쓰기·삭제·캡처·화면 읽기·완료 처리 도구는 없다. 이 서버는 설정 파일과 저장 파일을 만들거나 고치지 않는다(마이그레이션·백업 없음).
 - 서버는 호출마다 `settings.json`을 다시 읽어 상태를 구분한다: 파일 없음 `settings_missing`, 읽기·JSON·형식 오류 `settings_corrupt`, 더 높은 `schema_version` `settings_newer`, 구버전이거나 값이 `true`가 아님 `disabled`. 이 경우와 데이터 폴더를 정할 수 없을 때(`data_dir_unknown`), 임시 폴더를 읽을 수 없을 때(`storage_unreadable`)는 주석 내용을 하나도 주지 않는다. 도구 오류는 `isError`와 `{status, message, id?}` JSON 본문으로 돌려주며 `no_annotations`·`not_found`·`expired`·`corrupt`·`invalid_arguments`가 더 있다. 모르는 도구 이름은 JSON-RPC 오류다.
@@ -206,7 +212,7 @@ draw2prompt/
 - 에이전트 직접 전달 PNG는 외부 전송과 같은 절차(`export_px` 크기 일치, `redactions` 필수, 가리기 재적용, 불투명 평탄화, 메타데이터 없는 재인코딩)를 Rust에서 다시 거친 것만 저장한다. 이 절차가 실패하면 기록을 만들지 않는다. 묶음 항목도 추가할 때 같은 절차를 거친 PNG만 메모리에 둔다.
 
 ### 계약 12. 번들 `drawprompt` 스킬 계약 및 간결성 유지
-- `skills/drawprompt/SKILL.md`는 간결하게 유지하고, 출력 형식 버전 헤더(`drawprompt-format: 1`, v2 기능을 쓰면 `2`, 픽셀 좌표를 쓰면 `3`)로 스킬·앱 버전 불일치를 감지한다. 픽셀 좌표를 쓰지 않으면 `1`·`2` 출력은 이전과 바이트 단위로 같다. `SKILL.md`의 `format_version`은 `3`이고 형식 1·2·3을 모두 읽으며, `npm run ci:check`가 이 값을 검사한다. v1.0은 5종 에이전트별 수동 설치 안내와 "스킬 설치됨" 토글(기본 OFF)을 제공한다.
+- `skills/drawprompt/SKILL.md`는 간결하게 유지하고, 출력 형식 버전 헤더(`drawprompt-format: 1`, v2 기능을 쓰면 `2`, 픽셀 좌표를 쓰면 `3`)로 스킬·앱 버전 불일치를 감지한다. 픽셀 좌표를 쓰지 않으면 `1`·`2` 출력은 이전과 바이트 단위로 같다. `SKILL.md`의 `format_version`은 `3`이고 형식 1·2·3과 묶음(`drawprompt-bundle: 1`)을 모두 읽으며, `npm run ci:check`가 이 값을 검사한다. v1.0은 5종 에이전트별 수동 설치 안내와 "스킬 설치됨" 토글(기본 OFF)을 제공한다.
 
 ### 계약 13. 다국어 사용자 오류 문구 카탈로그
 - Rust `AppError.code`를 `packages/core/src/errors/catalog.ts`에 대응시켜 영어(`en`, 기본), 중국어(`zh`), 일본어(`ja`), 한국어(`ko`)로 원인·다음 행동·재시도 의미를 보여 준다. 미등록 코드는 `INTERNAL_STATE_ERROR`로 처리하고 내부 상세 오류, 스택, 키를 화면에 노출하지 않는다.

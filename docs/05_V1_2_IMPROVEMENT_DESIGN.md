@@ -1,6 +1,6 @@
 # 05. v1.2 이후 보완 설계서
 
-- 상태: **구현 승인·미착수**. 2026-12-25 사용자가 §12의 Q1~Q5를 모두 권장안으로 확정했다. 이 문서는 구현 완료를 뜻하지 않는다. 착수 전 결정은 §12, 구현 중 자율 판단 기준은 §13, 구현 후 판단은 §14에 모았다.
+- 상태: **W0~W6 구현 완료, W7 통합 마감 중 · 미릴리스**(`work/1.2.0`). 2026-12-25 사용자가 §12의 Q1~Q5를 모두 권장안으로 확정했다. 실기기 확인·호스트 이미지 수신·효과 측정(§14 R1~R3)은 아직 하지 않았다. 착수 전 결정은 §12, 구현 중 자율 판단 기준은 §13, 구현 후 판단은 §14에 모았고, §14의 확인 방법과 기록 칸은 [06 점검표](06_V1_2_RELEASE_CHECKLIST.md), §3 기록 양식은 [07 측정 양식](07_V1_2_MEASUREMENT_FORM.md)에 있다. 구현된 계약의 정본은 [02](02_ARCHITECTURE_AND_CONTRACTS.md)다.
 - 작성일: 2026-12-25 · 기준 커밋: `2620526`(`main`, v1.1 작업 통합본·미릴리스)
 - 표기: **[확인]** 코드·실행·공식 문서로 확인한 사실, **[가설]** 측정 전 추정, **[판단]** 설계 선택
 - 상위 계약: [01 제품 명세](01_PRODUCT_SPEC.md), [02 아키텍처·계약](02_ARCHITECTURE_AND_CONTRACTS.md). 충돌하면 상위 계약이 우선하며, 바꿔야 하는 계약은 §9에 모았다.
@@ -52,7 +52,7 @@
 | A | `vision_standard` 또는 `vision_high` | 백분율 |
 | A+C | A와 같음 | 백분율 + 픽셀 |
 
-기록 항목: 방향 반전, 번호·메모 연결 오류, 위치 오류, 재지시 횟수, 완료 시간, 이미지 크기. 20건은 표본이 작아 큰 차이만 판정할 수 있다. 구현 작업은 기록 양식까지만 만들고 실행하지 않는다.
+기록 항목: 방향 반전, 번호·메모 연결 오류, 위치 오류, 재지시 횟수, 완료 시간, 이미지 크기. 20건은 표본이 작아 큰 차이만 판정할 수 있다. 구현 작업은 기록 양식([07](07_V1_2_MEASUREMENT_FORM.md))까지만 만들고 실행하지 않는다.
 
 ## 4. A — 비전 모델 예산에 맞춘 내보내기
 
@@ -139,7 +139,7 @@
 
 | 도구 | 입력 | 출력 |
 | :--- | :--- | :--- |
-| `list_annotations` | `limit`(기본 5, 최대 20) | ID, 생성 시각, 이미지 크기, 도형 수. 메모 내용은 넣지 않는다 |
+| `list_annotations` | `limit`(기본 5, 최대 20) | ID, 생성 시각, 경과 시간, 이미지 크기, 도형 수. 메모 내용은 넣지 않는다 |
 | `get_annotation` | `id`(없으면 최신), `include_geometry`(기본 `false`) | Mode 0 텍스트, 가린 PNG(묶음이면 순서대로 전부), 경과 시간, 선택 시 기하 JSON |
 
 - 호출할 때마다 설정을 다시 읽는다. 꺼짐·없음·만료·손상·신버전 설정을 구분해 알리고, 판단할 수 없으면 제공하지 않는다.
@@ -162,7 +162,7 @@
 - 같은 사용자 계정의 다른 프로그램은 지금도 임시 PNG를 읽을 수 있다. 이 기능은 로컬 프로세스 간 보안 경계가 아니며, JSON이 추가되는 만큼 노출 범위가 늘어난다. 그래서 기본값을 끈다.
 - **[확인]** 공식 Rust MCP SDK `rmcp` 3.17.0은 Apache-2.0이고 Rust 1.88 이상을 요구한다. 현재 `rust-version` 1.77을 1.88로 올린다. 로컬과 CI(stable)의 도구 체인은 이미 더 높다. 기본 기능을 끄고 서버·표준 입출력 기능만 켠 뒤(도구 2개는 매크로 없이 직접 정의) `npm run notices`로 고지를 다시 만든다.
 - **[확인]** macOS에서 AppKit·WebKit을 링크한 시험용 앱 묶음을 표준 입출력으로 실행했을 때, 창을 만들기 전에 갈라지면 정상 응답하고 실행 중 앱 목록에 나타나지 않았다. 실제 앱으로 다시 확인한다.
-- **[미확인]** Windows 릴리스 빌드(`windows_subsystem = "windows"`)의 표준 입출력. CI에서 릴리스 빌드에 초기화와 도구 목록 요청을 보내 확인한다. 실패하면 묻지 않고 콘솔용 별도 실행 파일로 바꾸고 설치 파일에 함께 넣는다.
+- **[확인]** Windows 릴리스 빌드(`windows_subsystem = "windows"`)의 표준 입출력. CI의 Windows·macOS 잡이 `cargo build --release`로 만든 실행 파일에 [`scripts/ci/mcp-smoke.mjs`](../scripts/ci/mcp-smoke.mjs)로 `initialize`, `tools/list`(읽기 전용 도구 2개), `tools/call`(`list_annotations`, 릴리스 빌드가 데이터 폴더 변경을 무시해 `settings_missing`), 표준 입력 종료 후 종료 코드 0을 확인해 통과했다(W5, `8679e35`). 별도 콘솔 실행 파일은 만들지 않았다. 확인하지 않은 범위: 설치 파일(NSIS·DMG)로 설치한 실행 파일, 실제 호스트 등록과 호스트가 띄운 서버, 실제 기록을 담은 `get_annotation` 응답이 호스트를 거쳐 모델에 전달되는지(§14 R2). 디버그 빌드의 초기화·목록·조회·오류 응답은 Rust 통합 시험 `tests/mcp_stdio.rs`가 확인한다.
 - **[미확인]** 각 호스트가 이미지 응답을 모델에 전달하는지와 크기 한도. 실제 모델 호출이 필요해 §14로 넘긴다. 응답에는 이미지와 함께 PNG 경로도 넣어 대안으로 쓴다.
 
 ### 완료 기준
@@ -174,10 +174,10 @@
 
 ## 8. E — 여러 캡처 묶음
 
-- 편집기에서 `묶음에 추가`(기본 `B`, 변경 가능)를 누르면 현재 결과를 가리기까지 구워 Rust 메모리에 보관하고 다음 캡처를 받는다. `Enter`는 지금처럼 현재 1장만 복사하고, 묶음이 있으면 `묶음 복사`를 따로 보여 준다.
+- 편집기에서 `묶음에 추가`(기본 `B`, 변경 가능)를 누르면 현재 결과를 가리기까지 구워 Rust 메모리에 보관한다. 편집은 닫히지 않으며 사용자가 다음 캡처를 시작한다. 같은 캡처를 다시 더하면 그 자리를 바꾼다. `Enter`는 지금처럼 현재 1장만 복사하고, 묶음이 있으면 `묶음 복사`를 따로 보여 준다. 묶음 복사가 끝나면 복사한 항목을 묶음에서 비운다.
 - 한도는 8장·합계 64MiB·마지막 추가 후 30분이다. 앱을 끄면 사라진다. 원본 화면은 보관하지 않는다.
-- 순서 변경과 개별 삭제만 지원한다. 묶음에 넣은 이미지는 다시 편집하지 않는다.
-- 출력은 공통 줄을 한 번만 쓰고 이미지별 구역을 나눈다. 도형은 `이미지 번호-도형 번호`로 가리킨다.
+- 순서 변경, 개별 삭제, 전체 비우기만 지원한다. 묶음에 넣은 이미지는 다시 편집하지 않는다.
+- 출력은 공통 줄을 한 번만 쓰고 이미지별 구역을 나눈다. 도형은 `이미지 번호-도형 번호`로 가리킨다. 구역 머리의 `image`는 출력 언어를 따른다(`image`·`图像`·`画像`·`이미지`). 아래는 한국어 예다.
 
 ```text
 drawprompt-bundle: 1
@@ -192,7 +192,7 @@ drawprompt-format: 1
 [실행 조건] …
 ```
 
-- 기존 단일 출력과 기하 스키마는 바꾸지 않는다. `SKILL.md`에 묶음 읽는 법을 더한다. 구버전 스킬 사용자를 위해 텍스트만으로도 이해되게 쓴다.
+- 기존 단일 출력과 기하 스키마는 바꾸지 않는다. `SKILL.md`에 묶음 읽는 법을 더한다. 구버전 스킬 사용자를 위해 텍스트만으로도 이해되게 쓴다. 이미지 위치는 `<PNG 경로>` 자리의 `__TEMP_PNG_PATH_{순번}__`를 복사 때 실제 경로로 채운다.
 - **범위 제한**: 클립보드에는 이미지를 한 장만 안정적으로 넣을 수 있다. 따라서 로컬 CLI 프로파일(경로)과 D의 MCP에서만 지원하고, GUI·영상 프로파일과 Mode 1·2에서는 버튼을 끄고 이유를 보여 준다.
 - 완료 기준: 8장·64MiB·30분 경계, 추가 직후 취소, 앱 종료, 가리기 픽셀, 번호 충돌 0건, 1장 출력이 기존과 바이트 단위로 동일.
 
@@ -245,16 +245,16 @@ drawprompt-format: 1
 | W1 | A | `geometry/math.ts`, `types.ts`, `Controls.tsx`, `messages.ts`, `storage/mod.rs` | §4 |
 | W2 | B | `prompt/ambiguity.ts`, `prompt/mode0.ts`, `geometry/links.ts`, `Editor.tsx`, `messages.ts` | §5 |
 | W3 | C(독립 커밋) | `prompt/mode0.ts`, `SKILL.md`, `check-repo.mjs`, 설정 | 꺼짐 상태에서 기존 출력과 바이트 동일 |
-| W4 | D 저장 계약 | `storage/mod.rs`, `ipc/mod.rs`, 새 `handoff/` | §7 저장 항목 |
-| W5 | D 서버와 설정 화면 | `main.rs`, `lib.rs`, `handoff/`, `Settings.tsx`, `Cargo.toml` | §7 서버 항목, Windows CI 표준 입출력 |
-| W6 | E | `state/mod.rs`, `ipc/mod.rs`, `prompt/`, `shortcuts.ts`, `Editor.tsx`, `SKILL.md` | §8 |
-| W7 | 통합 마감: 01·02 계약 갱신, README 4개 언어, 측정 양식, §14 점검표, 게시 없는 설치 파일 시험 빌드 | 문서, `release.yml`의 `dry_run` | 전체 검증·CI 3개 잡·시험 빌드 통과 |
+| W4 | D 저장 계약 | `storage/mod.rs`, `ipc/mod.rs`, 새 `handoff/mod.rs` | §7 저장 항목 |
+| W5 | D 서버와 설정 화면 | `main.rs`, `lib.rs`, `handoff/mcp.rs`·`reader.rs`, `ipc/settings.rs`, `Settings.tsx`, `Cargo.toml`, `tests/mcp_stdio.rs`, `scripts/ci/mcp-smoke.mjs`, `ci.yml` | §7 서버 항목, Windows CI 표준 입출력 |
+| W6 | E | `bundle.rs`, `ipc/bundle.rs`, `state/mod.rs`, `prompt/mode0.ts`, `shortcuts.ts`, `Editor.tsx`, `useDesktop.ts`, `SKILL.md` | §8 |
+| W7 | 통합 마감: 01·02 계약 갱신, README 4개 언어, 측정 양식([07](07_V1_2_MEASUREMENT_FORM.md)), §14 점검표([06](06_V1_2_RELEASE_CHECKLIST.md)), 게시 없는 설치 파일 시험 빌드 | 문서, `release.yml`의 `dry_run` | 전체 검증·CI 3개 잡·시험 빌드 통과 |
 
 공통 검증: `npm run typecheck`, `npm test -- --maxWorkers=1`, `npm run build`, `npm run test:e2e`, `cargo test --locked`(단일 스레드), `ts-rs` 생성물 비교, `npm run ci:check`, `npm run notices:check`. 2026-12-25 기준선(macOS 27.4, `ts-rs` 비교는 미실행)은 Vitest 89건, Rust 142건 통과, Playwright 64건 중 63건 통과다.
 
 **알려진 기준선 실패 1건**: WebKit의 `help · localized hover, keyboard focus, disabled tools and viewport edges`가 macOS에서 매번 실패한다. macOS WebKit은 `Tab`으로 버튼에 이동하지 않고 `Alt+Tab`을 써야 하는데 테스트는 `Tab`을 쓴다(최소 재현으로 확인, Ubuntu CI는 통과). 앱 결함이 아니다. W0에서 macOS WebKit만 `Alt+Tab`을 쓰도록 고치고 검증 문장은 그대로 둔다. 실패 지점 뒤의 단계는 macOS WebKit에서 아직 확인하지 못했다.
 
-되돌리기: A·B·C는 해당 커밋을 되돌린다. D는 설정을 끄면 저장 파일까지 지워진다. E는 메모리에만 있어 이관할 데이터가 없다.
+되돌리기: A·B·C는 해당 커밋을 되돌린다. C의 커밋 `cea1825`는 뒤 단계와 겹쳐 그대로 되돌리면 충돌하므로 [06 R3](06_V1_2_RELEASE_CHECKLIST.md)의 확인된 제거 절차를 따른다. D는 설정을 끄면 저장 파일까지 지워진다. E는 메모리에만 있어 이관할 데이터가 없다.
 
 ## 12. 착수 전 결정(사용자)
 
@@ -305,7 +305,7 @@ drawprompt-format: 1
 
 ## 14. 구현 후 판단(사용자)
 
-W7에서 아래 항목별로 확인 방법과 결과 기록 칸이 있는 점검표를 만든다.
+W7에서 아래 항목별로 확인 방법과 결과 기록 칸이 있는 점검표를 [06](06_V1_2_RELEASE_CHECKLIST.md)에 만들었다.
 
 | ID | 할 일 | 판단 기준 |
 | :--- | :--- | :--- |

@@ -27,7 +27,7 @@ Use this skill when the user pastes an annotated screenshot or structured `drawp
 
 ## Reading Bundles
 - Text starting with `drawprompt-bundle: 1` describes several annotated images in one instruction. Treat them as one task and keep their order.
-- Each `=== image i/n === <path>` line starts the section for image `i`; the path is that image's file. The section's own `drawprompt-format` line tells how to read it.
+- Each `=== image i/n === <path>` line starts the section for image `i`; the path is that image's file. The word `image` follows the output language (`图像`, `画像`, `이미지`). The section's own `drawprompt-format` line tells how to read it.
 - Shapes, links and ambiguity notes use `i-n` (image `i`, shape `n`), e.g. `#2-1` is shape 1 in image 2. Never mix numbers across images.
 - One execution policy at the end applies to the whole bundle.
 
