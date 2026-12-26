@@ -29,7 +29,7 @@
 | 3 | TS / Core / 빌드 / 저장소 게이트 (`npm ci`, `typecheck`, Vitest, `build`, `ci:check`) | **실행 통과** | 3개 워크스페이스 타입체크·빌드, Vitest 5파일 81/81, `ci:check` 통과 |
 | 4 | macOS Universal `.dmg` 실빌드 및 메타데이터 검증 | **실행 통과** | 11.31 MiB DMG `hdiutil verify` VALID, `lipo` `x86_64 arm64`, `LSMinimumSystemVersion=14.0` 확인 (단, `codesign`이 `adhoc,linker-signed` 상태 — §4 결함 참고) |
 | 5 | 빌드된 `draw2prompt.app` 실행·단일 인스턴스·TCC·Retina `SCScreenshotManager` 캡처 | **실행 통과** | 크래시 없음, 단일 인스턴스 통과, 권한 미허용 시 `ScreenPermissionDenied`→`ScreenPermissionRestartRequired` 분기 및 허용 후 `3024×1964` (`scale_factor=2`, 251~254ms) 실캡처 확인 |
-| 5-1 | macOS 수동 GUI 인터랙션 (Spaces 전환, 10분 유휴/절전 복귀, 한글 IME, 오버레이 잔상) | **사용자 확인 필요** | 자동 실행 검증 범위 밖으로 별도 대면 조작 확인 필요 |
+| 5-1 | macOS 수동 GUI 인터랙션 (Spaces 전환, 10분 유휴/절전 복귀, 한글 IME, 오버레이 잔상) | **일부 확인** (2026-12-26, v1.2) | 한글 IME 통과, 10분 유휴 뒤 캡처 통과. 다른 앱의 전체 화면 모드 위에는 오버레이가 보이지 않음. 시스템 절전 복귀와 다중 모니터는 미확인. 결과는 [06 점검표](06_V1_2_RELEASE_CHECKLIST.md) |
 | 6 | 설치된 CLI 무료 진단 (`diagnose_cli`, 모델 호출 없음) | **환경 제한** | 명령은 종료 코드 `0`으로 정상 수행(Kiro 제외 및 4종 미설치 감지 정상)했으나, 이 기기에 `codex`·`claude`·`agy`·`opencode`가 미설치되어 설치본 버전·격리 플래그 실측 불가 |
 
 ## 3. 항목별 상세 검증 결과 및 핵심 로그 요약
@@ -122,7 +122,8 @@
     - 3차 호출: `OK elapsed_ms=253 width_px=3024 height_px=1964 origin=(0, 0) scale_factor=2 rgba_len=23756544 expected_len=23756544 alpha_all_255=true non_zero_rgb=true windows_count=1`
     - Built-in Liquid Retina XDR 물리 해상도(`3024 × 1964`), `pointPixelScale = 2.0`, 불투명 sRGB RGBA8 바이트 수(`3024 × 1964 × 4 = 23,756,544`), `SCScreenshotManager` 오류 코드 0, 실측 캡처 지연 `251~254ms` (debug 빌드 기준) 확인 완료.
 - **미검증 항목 (`사용자 확인 필요`)**:
-  - 다중 모니터 혼합 배율(4K 외장 + 내장 Retina), macOS Spaces 전환 시 오버레이 추종/잔상, 10분 유휴 및 절전 복귀 후 p95 캡처 지연, 한글 IME 조합 입력 중 단축키 가드는 별도 대면 실사용 검증 필요.
+  - 다중 모니터 혼합 배율(4K 외장 + 내장 Retina)과 시스템 절전 복귀 뒤 캡처 지연은 아직 확인하지 않았다.
+  - 2026-12-26(v1.2, 3024×1964)에 캡처 시작부터 오버레이 표시까지를 쟀다. 연속 30회는 중앙값 155ms, p95 165ms, 최댓값 360ms(첫 회)였다. 10분 유휴 뒤에는 화면이 켜져 있던 3회가 135·182·298ms였고, 298ms는 화면이 꺼졌다 켜진 뒤의 첫 캡처다. 단축키가 앱에 전달되는 시간은 포함하지 않는다. 유휴 표본이 3회라 p95는 판정하지 않는다. 나머지 2회는 화면이 꺼진 시간대와 겹쳐 캡처되지 않았다.
 
 ### 3.6 설치된 CLI 무료 진단 (모델 호출 없음)
 - 명령:

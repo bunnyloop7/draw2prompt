@@ -825,8 +825,8 @@ test("settings · agent access needs consent, offers copy-only registration comm
   await expect(page.getByRole("note")).toHaveText(consent);
   const items = page.locator(".mcp-commands li");
   await expect(items).toHaveCount(5);
-  await expect(items.filter({ hasText: "Image receipt verified on macOS" })).toHaveCount(3);
-  await expect(items.filter({ hasText: "Image receipt unverified" })).toHaveCount(2);
+  await expect(items.filter({ hasText: "Image receipt verified on macOS" })).toHaveCount(4);
+  await expect(items.filter({ hasText: "Image receipt unverified" })).toHaveCount(1);
   await expect(items.nth(1)).toContainText("claude mcp add --scope user draw2prompt -- '/Applications/Demo Tools/draw2prompt.app/Contents/MacOS/draw2prompt' --mcp-stdio");
   await coverage(page);
   await button(page,"Copy command · Kiro").click();
@@ -844,7 +844,7 @@ test("settings · agent access needs consent, offers copy-only registration comm
     await expect(page.locator("html")).toHaveAttribute("lang", lang);
     await expect(page.getByLabel(label)).toBeChecked();
     await expect(page.getByRole("note")).toContainText(note);
-    await expect(items.filter({ hasText: unverified })).toHaveCount(2);
+    await expect(items.filter({ hasText: unverified })).toHaveCount(1);
     await coverage(page);
   }
   await toggle.uncheck();

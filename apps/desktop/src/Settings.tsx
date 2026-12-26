@@ -95,7 +95,7 @@ function AgentAccess({ d }: { d: Desktop }) {
   </section>;
 }
 
-const imageReceiptHosts: ReadonlySet<AgentHostId> = new Set(["claude_code", "opencode", "kiro"]);
+const imageReceiptHosts: ReadonlySet<AgentHostId> = new Set(["codex", "claude_code", "opencode", "kiro"]);
 const cliNames: Record<Exclude<AgentHostId, "generic" | "kiro">, string> = {
   codex: "codex", claude_code: "claude", antigravity: "agy", opencode: "opencode"
 };
