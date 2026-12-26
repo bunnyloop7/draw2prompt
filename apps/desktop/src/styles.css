@@ -118,15 +118,19 @@ canvas {
 .chips { border-top: 1px solid var(--line); padding-block: 6px; }
 .chips b { color: var(--accent); }
 .chips .row { gap: 1px; }
-.bottom { border-top: 1px solid var(--line); padding: 13px 14px; }
+.bottom { border-top: 1px solid var(--line); padding: 13px 14px; container-type: inline-size; }
 .bottom input { flex: 1; min-width: min(180px, 100%); }
 .bottom > * { min-height: 38px; }
+@container (max-width: 1080px) {
+  .bottom > input { flex-basis: 100%; }
+  #copySecondaryBtn { margin-left: auto; }
+}
 .hint, .toast, .busy {
   border: 1px solid #54736d; background: #192b2a; color: #bcf5e5; box-shadow: 0 3px 12px #0003;
   border-radius: 9px; padding: 9px 14px; text-align: center; pointer-events: none; font-size: 13px;
 }
 .hint { position: absolute; bottom: 5%; width: max-content; max-width: 90%; }
-.toast, .busy { position: fixed; z-index: 8; left: 50%; bottom: 78px; transform: translateX(-50%); }
+.toast, .busy { position: fixed; z-index: 8; left: 50%; bottom: 124px; transform: translateX(-50%); }
 .busy { bottom: 12px; }
 .alert { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: #3f2825; padding: 8px 18px; font-size: 13px; }
 .alert b { margin-right: 10px; }
@@ -138,6 +142,11 @@ canvas {
 #shapeList:empty { display: none; }
 #shapeList button { min-width: 0; justify-content: start; }
 #shapeList span { margin-left: auto; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.bundle-item { flex-wrap: nowrap; }
+.bundle-item img { flex: none; width: 64px; height: 44px; object-fit: contain; border: 1px solid var(--line); border-radius: 5px; background: #0b0f13; }
+.bundle-item span { flex: 1; min-width: 0; font-size: 13px; }
+.bundle-item span small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bundle-item button { min-height: 30px; padding: 4px 8px; }
 summary { list-style-position: outside; margin-left: 15px; }
 summary::marker { color: var(--muted); font-size: 11px; }
 details[open] summary { margin-bottom: 12px; }

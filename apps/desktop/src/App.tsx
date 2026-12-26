@@ -18,7 +18,7 @@ function Recent({ d }: { d: Desktop }) {
     {d.recent && <button data-tip={t.tip.reopen} onClick={() => d.act(async () => {
       const result = await api.reopenRecentSession();
       if (result.opened_in === "overlay") await d.summaries();
-    })}>{t.reopen} · {d.recent.width_px} × {d.recent.height_px}</button>}
+    })}>{d.last?.capture_id === d.recent.capture_id ? t.editCopied : t.reopen} · {d.recent.width_px} × {d.recent.height_px}</button>}
     {d.last && <div className="row">
       {[false, true].map(image => <button data-tip={(image ? t.recopyPngBtn : t.recopyTextBtn) + " · " + t.tip.recopy} key={String(image)} onClick={() => d.act(async () => {
         await api.recopyLastResult(image);
@@ -102,11 +102,12 @@ export function App() {
     };
   }, [overlay, d.busy, d.progress, d.panel, d.review]);
   const problem = error && ERROR_CATALOG[error][lang];
-  const feedback = problem ? <div role="alert" className="alert">
+  const feedback = <>{problem && <div role="alert" className="alert">
     <div><b>{error}</b> {problem.cause} {problem.nextAction} {problem.retryMeaningful ? t.retry : t.resolve}</div>
     <button data-tip={t.tip.dismiss} aria-label={t.close} onClick={() => d.setError(undefined)}><Icon name="close"/></button>
-  </div> : d.notice && !d.panel ? <div className="toast" role="status">{d.notice === "copied" ? t.copied : d.notice}</div> : null;
-  if (!p) return overlay ? <Overlay parked>{null}</Overlay> : <div className="app"><Tooltip/><Brand/>{feedback || t.busy}</div>;
+  </div>}
+    {d.notice && !d.panel && <div className="toast" role="status">{d.notice === "copied" ? t.copied : d.notice}</div>}</>;
+  if (!p) return overlay ? <Overlay parked>{null}</Overlay> : <div className="app"><Tooltip/><Brand/>{problem || d.notice ? feedback : t.busy}</div>;
 
   function choose(mode: CaptureRegionMode) {
     d.save({ last_capture_mode: mode });

@@ -123,6 +123,20 @@ function totalOverlap(rect: Rect, occupied: readonly Rect[], pad = 2): number {
   return sum;
 }
 
+function badgeRadius(strokeWidth: number): number {
+  return Math.max(12, strokeWidth * 3.2);
+}
+
+function strokeBadgeAnchor(points: readonly PointPx[], radius: number, canvasHeight: number): PointPx {
+  const start = points[0]!;
+  const ahead = points.find((pt) => Math.hypot(pt[0] - start[0], pt[1] - start[1]) >= radius) ?? points.at(-1)!;
+  const offset = radius * 2;
+  const inside = (y: number) => y >= radius + 4 && y <= canvasHeight - radius - 4;
+  const away = ahead[1] < start[1] ? start[1] + offset : start[1] - offset;
+  const other = 2 * start[1] - away;
+  return [start[0], !inside(away) && inside(other) ? other : away];
+}
+
 function placeBadgeCenter(
   anchorX: number,
   anchorY: number,
@@ -248,7 +262,7 @@ function drawBadgeAndMemo(
   renderMemoLabels: boolean,
   occupied: Rect[]
 ): void {
-  const radius = Math.max(12, strokeWidth * 3.2);
+  const radius = badgeRadius(strokeWidth);
   const fontSize = Math.round(radius * 1.15);
   const [cx, cy] = placeBadgeCenter(x, y, radius, canvasWidth, canvasHeight, occupied);
   occupied.push([cx - radius, cy - radius, radius * 2, radius * 2]);
@@ -666,7 +680,7 @@ export function renderAnnotations(
 
     const anchor =
       shape.kind === "arrow" || shape.kind === "line"
-        ? pts[0]!
+        ? strokeBadgeAnchor(pts, badgeRadius(strokeWidth), heightPx)
         : (() => {
             const [bx, by] = computeBBoxPx(pts);
             return [bx, by] as PointPx;

@@ -104,6 +104,7 @@ function unpackEnvelope(raw: unknown) {
 }
 let previewCache: { token: string; png: Uint8Array } | null = null;
 let recent: string | null = null;
+let recentCopied = false;
 let handoff: string | null = null;
 let last: Record<string, unknown> | null = null;
 let finish: (value: object) => void;
@@ -111,7 +112,7 @@ let cancelled = false;
 let generation = meta.generation;
 let lastProgress: object;
 type BundleItem = { item_id: string; capture_id: string; width_px: number; height_px: number; shape_count: number;
-  png_size: number; geometry_json: string };
+  png_size: number; geometry_json: string; thumbnail_data_url: string | null };
 let bundle: { bundle_id: string; items: BundleItem[]; total_bytes: number; expires_in_seconds: number } | null = null;
 let bundleSeq = 0;
 function bundleView() {
@@ -141,7 +142,7 @@ const bridge = {
   fillBundle: (count: number) => {
     bundle ??= { bundle_id: "bnd_" + ++bundleSeq, items: [], total_bytes: 0, expires_in_seconds: 1800 };
     for (let i = 0; i < count; i++) bundle.items.push({ item_id: "bni_" + ++bundleSeq, capture_id: "cap_fill_" + bundleSeq,
-      width_px: 10, height_px: 10, shape_count: 0, png_size: 100, geometry_json: JSON.stringify({ schema_version: 1,
+      width_px: 10, height_px: 10, shape_count: 0, png_size: 100, thumbnail_data_url: null, geometry_json: JSON.stringify({ schema_version: 1,
         frame: { source: "screen", width_px: 10, height_px: 10, crop_px: [0, 0, 10, 10], scale_factor: 1 },
         shapes: [], redactions: [], global_memo: "" }) });
   },
@@ -199,9 +200,14 @@ mockIPC(async (cmd, args) => {
       handoff = null;
       return state ? { meta, editor_state_json: state, session_id: meta.session_id } : null;
     }
-    case "cancel_current_session": recent = a.editorStateJson; if (overlay) await bridge.clear(); return;
+    case "cancel_current_session": recent = a.editorStateJson; recentCopied = false; if (overlay) await bridge.clear(); return;
     case "reopen_recent_session": {
-      const payload = { meta, editor_state_json: recent, opened_in: "main" };
+      if (recentCopied) {
+        const old = meta.capture_id;
+        meta.capture_id += "_edit";
+        recent = recent!.replaceAll(`"captureId":"${old}"`, `"captureId":"${meta.capture_id}"`);
+      }
+      const payload = { meta: { ...meta }, editor_state_json: recent, opened_in: "main" };
       recent = null;
       await emit(events.sessionReopen, payload);
       return payload;
@@ -209,7 +215,9 @@ mockIPC(async (cmd, args) => {
     case "commit_mode0_copy": {
       const { meta: m, pngBytes } = unpackEnvelope(args);
       bridge.data = { ...m, copyMode: m.copy_mode, pngBytes };
-      last = { age_seconds: 0, mode0_text: "local" };
+      last = { age_seconds: 0, mode0_text: "local", capture_id: m.capture_id };
+      recent = m.editor_state_json;
+      recentCopied = true;
       if (overlay) await bridge.clear();
       return { clipboard_written: true, clipboard_conflict: false,
         handoff_error: params.has("handoffError") ? { code: "HANDOFF_STORAGE_FAILED", detail: "sensitive detail and stacktrace" } : null };
@@ -222,7 +230,8 @@ mockIPC(async (cmd, args) => {
       const doc = JSON.parse(m.geometry_json);
       const [width_px, height_px] = doc.frame.export_px ?? doc.frame.crop_px.slice(2);
       const item = { item_id: "bni_" + ++bundleSeq, capture_id: m.capture_id, width_px, height_px,
-        shape_count: doc.shapes.length, png_size: pngBytes.byteLength, geometry_json: m.geometry_json };
+        shape_count: doc.shapes.length, png_size: pngBytes.byteLength, geometry_json: m.geometry_json,
+        thumbnail_data_url: "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" };
       bundle ??= { bundle_id: "bnd_" + ++bundleSeq, items: [], total_bytes: 0, expires_in_seconds: 1800 };
       const same = bundle.items.findIndex(i => i.capture_id === m.capture_id);
       if (same < 0 && bundle.items.length >= 8) throw { code: "BUNDLE_LIMIT_EXCEEDED", detail: "the bundle already holds 8 images" };

@@ -211,6 +211,8 @@ struct CommitMode0Meta {
     geometry_json: String,
     copy_mode: String,
     save_temp_file: bool,
+    #[serde(default)]
+    editor_state_json: Option<String>,
 }
 
 struct CommitFiles {
@@ -285,7 +287,7 @@ pub fn commit_mode0_copy(
     request: tauri::ipc::Request<'_>,
 ) -> Result<CommitResultPayload, AppError> {
     guard(&window, ANY_UI)?;
-    let (meta, png_bytes): (CommitMode0Meta, &[u8]) = unpack_binary_envelope(raw_body(&request)?)?;
+    let (mut meta, png_bytes): (CommitMode0Meta, &[u8]) = unpack_binary_envelope(raw_body(&request)?)?;
     let clean_png = providers::reencode_clean_sdr_png(png_bytes)?;
     let io = handoff::io_lock();
     let mut files = save_commit_files(&io, &state, &meta, &clean_png)?;
@@ -322,9 +324,7 @@ pub fn commit_mode0_copy(
         created_at: Instant::now(),
     });
     inner.transition(SessionStatus::Complete)?;
-    inner.frames.clear();
-    inner.recent_session = None;
-    inner.last_preview_png = None;
+    inner.finish_copied_session(meta.editor_state_json.take());
     drop(inner);
     if let Err(e) = record_commit(&io, &state, &meta, files) {
         handoff_error = Some(handoff::failure(e));
@@ -595,6 +595,7 @@ mod tests {
             ),
             copy_mode: "text".into(),
             save_temp_file,
+            editor_state_json: None,
         }
     }
 

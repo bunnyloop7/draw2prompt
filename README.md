@@ -184,9 +184,10 @@ The UI example used the text in the app preview. The other four used **Primary C
 
 - **Vision-budget export sizes**: **Vision standard** (long edge 1568 px, 1568 image tokens) and **Vision high-res** (2576 px, 4784 tokens) keep both limits, so models with those limits need not shrink the image again. The menu shows the real output size. The default stays **Original (1:1)**.
 - **Pre-copy checks**: six geometry-only rules, such as an arrow with no role or note or a `keep_fixed` target being moved, show a count next to the copy button. Each click selects the next flagged shape. The same notes go into `[Needs Confirmation]`. Copying is never blocked.
-- **Pixel coordinates (experimental, off by default)**: **Percent + pixels** adds positions in pixels of the exported image after each percentage and marks the text `drawprompt-format: 3`. It may be removed before release depending on measurements.
+- **Pixel coordinates (experimental, off by default)**: **Percent + pixels** adds positions in pixels of the exported image after each percentage and marks the text `drawprompt-format: 3`. Our measurement showed no accuracy gain, so percentages stay the default.
 - **Agent access via a local MCP server (off by default)**: after you read the notice in Settings and turn it on, each copied Mode 0 result is also stored as a redacted PNG with a masked record. Register the same app executable with `--mcp-stdio` in your agent to give it two read-only tools, `list_annotations` and `get_annotation`. draw2prompt only copies the registration command and never edits other programs' settings. Whether each agent passes the image on to its model has not been confirmed yet. Turning it off deletes the stored records.
 - **Bundles of several captures (`B`)**: with the Local Coding Agent profile and Mode 0, keep up to 8 edited images in memory (64 MiB in total, 30 minutes after the last addition) and copy them as one instruction (`drawprompt-bundle: 1`) with a file path for each image. `Enter` still copies only the current image.
+- **Edit again and last area**: for 5 minutes after copying, **Edit again** on the start screen (or **Reopen Last Session** in the tray) reopens the same shapes and memos; the new copy gets its own file and leaves the earlier one unchanged. While selecting a region, `Shift+Enter` picks the same area as last time on a screen of the same size.
 
 Design and release checklist: [docs/05_V1_2_IMPROVEMENT_DESIGN.md](docs/05_V1_2_IMPROVEMENT_DESIGN.md) · [docs/06_V1_2_RELEASE_CHECKLIST.md](docs/06_V1_2_RELEASE_CHECKLIST.md)
 
@@ -387,9 +388,10 @@ drawprompt-format: 1
 
 - **按视觉模型预算导出**：**视觉标准**（长边 1568 px、1568 个图像令牌）与**视觉高分辨率**（2576 px、4784 个令牌）同时满足两项上限，采用这些上限的模型无需再次缩小图像。菜单会显示实际输出尺寸。默认仍为**原始尺寸 (1:1)**。
 - **复制前检查**：6 条只依据几何与角色判断的规则（例如没有角色和备注的箭头、要移动的目标被标为 `keep_fixed`）会在复制按钮旁显示数量。每次点击依次选中对应图形。同样的说明会写入 `[需要确认]`。不会阻止复制。
-- **像素坐标（实验性，默认关闭）**：选择**百分比 + 像素**后，会在每个百分比后附上导出图像中的像素位置，并将文本标记为 `drawprompt-format: 3`。可能根据测量结果在发布前移除。
+- **像素坐标（实验性，默认关闭）**：选择**百分比 + 像素**后，会在每个百分比后附上导出图像中的像素位置，并将文本标记为 `drawprompt-format: 3`。实测未发现准确度提升，因此默认仍为百分比。
 - **通过本地 MCP 服务器让代理读取（默认关闭）**：在设置中阅读说明并开启后，每次复制的 Mode 0 结果还会另存为已遮挡的 PNG 和已脱敏的记录。在代理中用 `--mcp-stdio` 注册同一个应用程序，代理即可使用 `list_annotations` 和 `get_annotation` 两个只读工具。draw2prompt 只复制注册命令，不修改其他程序的设置。各代理是否会把图像交给模型尚未确认。关闭后会删除已保存的记录。
 - **多张截图组成图像组（`B`）**：在“本地编程代理”配置和 Mode 0 下，最多可在内存中保留 8 张编辑后的图像（合计 64 MiB，最后一次添加后保留 30 分钟），并复制为附有每张图像文件路径的一条指令（`drawprompt-bundle: 1`）。`Enter` 仍只复制当前图像。
+- **再次编辑与上次区域**：复制后 5 分钟内，可用开始画面的**再次编辑**（或托盘的 **Reopen Last Session**）重新打开相同的图形和备注；新的复制会生成单独的文件，之前的结果保持不变。选择区域时按 `Shift+Enter`，可在相同尺寸的屏幕上选择与上次相同的区域。
 
 设计与发布检查表：[docs/05_V1_2_IMPROVEMENT_DESIGN.md](docs/05_V1_2_IMPROVEMENT_DESIGN.md) · [docs/06_V1_2_RELEASE_CHECKLIST.md](docs/06_V1_2_RELEASE_CHECKLIST.md)
 
@@ -590,9 +592,10 @@ UI 開発の例ではアプリのプレビューに表示された原文を、�
 
 - **ビジョンモデルの上限に合わせた出力サイズ**：**ビジョン標準**（長辺 1568 px、画像トークン 1568）と**ビジョン高解像度**（2576 px、4784 トークン）は両方の上限に収まるため、同じ上限のモデルで再縮小されません。メニューに実際の出力サイズを表示します。既定は**原寸 (1:1)** のままです。
 - **コピー前の確認**：図形と役割だけで判定する 6 つのルール（役割もメモもない矢印、`keep_fixed` の対象を動かす指定など）に当てはまる数をコピーボタンの横に表示します。押すたびに該当する図形を順に選択します。同じ内容を `[要確認]` にも書きます。コピーは妨げません。
-- **ピクセル座標（試験運用、既定はオフ）**：**パーセント + ピクセル**を選ぶと、各パーセントの後に出力画像のピクセル位置を付け、テキストを `drawprompt-format: 3` にします。測定結果によってはリリース前に削除します。
+- **ピクセル座標（試験運用、既定はオフ）**：**パーセント + ピクセル**を選ぶと、各パーセントの後に出力画像のピクセル位置を付け、テキストを `drawprompt-format: 3` にします。測定では精度の向上が見られなかったため、既定はパーセントのままです。
 - **ローカル MCP サーバーによるエージェント連携（既定はオフ）**：設定で説明を読んでオンにすると、コピーした Mode 0 の結果を塗りつぶし済み PNG とマスク済みの記録としても保存します。同じアプリの実行ファイルを `--mcp-stdio` 付きでエージェントに登録すると、読み取り専用ツール `list_annotations` と `get_annotation` を使えます。draw2prompt は登録コマンドをコピーするだけで、他のプログラムの設定は変更しません。各エージェントが画像をモデルに渡すかはまだ確認していません。オフにすると保存した記録を削除します。
 - **複数キャプチャのまとめ（`B`）**：「ローカルコーディングエージェント」プロファイルと Mode 0 で、編集した画像を最大 8 枚（合計 64 MiB、最後の追加から 30 分、メモリのみ）まとめ、画像ごとのファイルパス付きの 1 つの指示（`drawprompt-bundle: 1`）としてコピーします。`Enter` は従来どおり現在の画像だけをコピーします。
+- **もう一度編集と前回の範囲**：コピー後 5 分間は、開始画面の**もう一度編集**（またはトレイの **Reopen Last Session**）で同じ図形とメモを開き直せます。新しくコピーした結果は別ファイルになり、前の結果は変わりません。範囲選択中に `Shift+Enter` を押すと、同じ大きさの画面で前回と同じ範囲を選びます。
 
 設計とリリース前チェック表：[docs/05_V1_2_IMPROVEMENT_DESIGN.md](docs/05_V1_2_IMPROVEMENT_DESIGN.md) · [docs/06_V1_2_RELEASE_CHECKLIST.md](docs/06_V1_2_RELEASE_CHECKLIST.md)
 
@@ -793,9 +796,10 @@ UI 개발에는 앱 미리보기 원문을, 나머지 네 사례에는 **기본 
 
 - **비전 모델 예산에 맞춘 내보내기 크기**: **비전 표준**(긴 변 1568px, 이미지 토큰 1568)과 **비전 고해상도**(2576px, 4784토큰)는 두 한도를 모두 지켜, 같은 한도를 쓰는 모델이 이미지를 다시 줄이지 않게 합니다. 목록에 실제 출력 크기를 보여 줍니다. 기본값은 그대로 **원본 (1:1)**입니다.
 - **복사 전 확인**: 역할·메모가 없는 화살표, `keep_fixed` 대상을 옮기라는 지시처럼 도형과 역할만으로 판정하는 규칙 6개에 걸린 개수를 복사 버튼 옆에 보여 줍니다. 누를 때마다 해당 도형을 차례로 선택합니다. 같은 문구가 `[확인 필요]`에도 들어갑니다. 복사는 막지 않습니다.
-- **픽셀 좌표 (실험 기능, 기본 꺼짐)**: **백분율 + 픽셀**을 고르면 백분율 뒤에 내보낸 이미지 기준 픽셀 위치를 붙이고 텍스트를 `drawprompt-format: 3`으로 표시합니다. 측정 결과에 따라 릴리스 전에 뺄 수 있습니다.
+- **픽셀 좌표 (실험 기능, 기본 꺼짐)**: **백분율 + 픽셀**을 고르면 백분율 뒤에 내보낸 이미지 기준 픽셀 위치를 붙이고 텍스트를 `drawprompt-format: 3`으로 표시합니다. 측정에서 정확도가 좋아지지 않아 기본값은 백분율로 둡니다.
 - **로컬 MCP 서버로 에이전트 연결 (기본 꺼짐)**: 설정에서 안내를 읽고 켜면, 복사한 Mode 0 결과를 가리기를 적용한 PNG와 마스킹한 기록으로도 남깁니다. 같은 앱 실행 파일을 `--mcp-stdio`로 에이전트에 등록하면 읽기 전용 도구 `list_annotations`, `get_annotation`을 쓸 수 있습니다. draw2prompt는 등록 명령을 복사해 줄 뿐 다른 프로그램의 설정을 고치지 않습니다. 각 에이전트가 이미지를 모델에 넘기는지는 아직 확인하지 않았습니다. 끄면 저장된 기록을 지웁니다.
 - **여러 캡처 묶음 (`B`)**: '로컬 코딩 에이전트' 프로파일과 Mode 0에서 편집한 이미지를 최대 8장(합계 64MiB, 마지막 추가 후 30분, 메모리에만) 모아 이미지마다 파일 경로가 붙은 지시 하나(`drawprompt-bundle: 1`)로 복사합니다. `Enter`는 지금처럼 현재 이미지 한 장만 복사합니다.
+- **다시 편집과 직전 영역**: 복사한 뒤 5분 동안 시작 화면의 **다시 편집**(또는 트레이의 **Reopen Last Session**)으로 같은 도형과 메모를 다시 열 수 있습니다. 새로 복사한 결과는 별도 파일이 되고 이전 결과는 그대로 남습니다. 영역을 고를 때 `Shift+Enter`를 누르면 같은 크기의 화면에서 지난번과 같은 영역을 선택합니다.
 
 설계와 릴리스 전 점검표: [docs/05_V1_2_IMPROVEMENT_DESIGN.md](docs/05_V1_2_IMPROVEMENT_DESIGN.md) · [docs/06_V1_2_RELEASE_CHECKLIST.md](docs/06_V1_2_RELEASE_CHECKLIST.md)
 

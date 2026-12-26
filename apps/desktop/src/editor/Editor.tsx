@@ -1,13 +1,13 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   clamp, collectAmbiguities, computeBBoxPx, cycleShapeKind, deleteSelectedItem, exportSessionGeometry, GLOBAL_MEMO_MAX_LENGTH,
   formatAmbiguityNotes, MAX_BUNDLE_IMAGES, moveSelectedItem, redoSession, releaseEdgeSnap, resolveInternalShortcuts, resolveShortcutCommand,
   SEMANTIC_COLORS, setGlobalMemoDraft, commitGlobalMemo, setManualShapeLinks, setShapeKind,
   SHAPE_MEMO_MAX_LENGTH, snapLassoShape, undoSession, updateShapeMemo, updateShapeSemantic,
-  type CanvasSessionState, type SemanticRole, type ShapeKind
+  type CanvasSessionState, type GeometryDocument, type SemanticRole, type ShapeKind
 } from "@draw2prompt/core";
 import { actionLabel, Icon, keyLabel, OutputOptions, shortcutLabel } from "./Controls";
-import { crop, formatted, safeText, snapSource, type ChangePrefs, type Frame, type Preferences } from "./model";
+import { crop, formatted, recallRegion, safeText, snapSource, type ChangePrefs, type Frame, type Preferences } from "./model";
 import { Stage } from "./Stage";
 import { messages } from "./messages";
 import type { BundleSnapshot, DefaultEnterBackend } from "../tauriApi";
@@ -81,6 +81,11 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
   const issueNote = issues.length ? formatAmbiguityNotes([issues[issueIndex]!], p.output_language)[0]! : "";
   const bundleReason = p.active_profile !== "local_cli_agent" ? t.bundleNeedsLocal : backend !== "mode0" ? t.bundleNeedsMode0 : "";
   const bundled = bundle?.snapshot?.items ?? [];
+  const bundleMemos = useMemo(() => bundled.map(item => {
+    const doc = JSON.parse(item.geometry_json) as GeometryDocument;
+    return safeText(doc.shapes.find(shape => shape.memo?.trim())?.memo ?? doc.global_memo ?? "").trim();
+  }), [bundle?.snapshot]);
+  const region = f.selecting && p.last_capture_mode !== "window" ? recallRegion(f) : null;
 
   function nextIssue() {
     const issue = issues[issueIndex];
@@ -129,7 +134,8 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
       setRecropping(false);
       return;
     }
-    if (next.selecting) {
+    if (next.selecting && secondary && region) update(crop(next, region));
+    else if (next.selecting) {
       change({ last_capture_mode: "fullscreen" });
       update(crop(next, [0, 0, next.source.width, next.source.height]));
     } else copy(next, secondary);
@@ -253,6 +259,8 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
       <button id="undoBtn" data-tip={t.tip.undo} data-keys={keys("undo")} aria-label={t.undo} disabled={!s.undoStack.length} onClick={() => session(undoSession(s))}><Icon name="undo"/></button>
       <button id="redoBtn" data-tip={t.tip.redo} data-keys={keys("redo")} aria-label={t.redo} disabled={!s.redoStack.length} onClick={() => session(redoSession(s))}><Icon name="redo"/></button>
     </>}
+    {region && <button id="lastRegionBtn" data-tip={`${region[2]} × ${region[3]} px · ${t.tip.lastRegion}`} data-keys={keys("confirm_copy_secondary")}
+      onClick={() => submit(f, true)}><Icon name="crop"/>{t.lastRegion} <kbd>{bind("confirm_copy_secondary")}</kbd></button>}
     {expand && <button data-tip={t.tip.expand} data-keys={keys("open_editor")} onClick={() => expand(f)}><Icon name="edit"/>{t.editorTab} <kbd>{bind("open_editor")}</kbd></button>}
     <button data-tip={download ? t.tip.toggleCrop : t.tip.close} data-keys={keys("cancel_overlay")} aria-label={t.cancel} onClick={() => {
       if (recropping) setRecropping(false);
@@ -374,8 +382,10 @@ export function Editor({ frame: f, prefs: p, update, change, backend, overlay, c
       </section>
       {bundle && !!bundled.length && <section id="bundleList" className="layers" inert={busy || reviewing}>
         <h3><Icon name="layers"/>{t.bundle} <small>{bundled.length}/{MAX_BUNDLE_IMAGES} · {((bundle.snapshot?.total_bytes ?? 0) / 1048576).toFixed(1)} MiB</small></h3>
-        {bundled.map((item, i) => <div className="row" key={item.item_id} data-item={item.item_id}>
-          <span>{i + 1}. {item.width_px} × {item.height_px} px · {t.bundleShapes} {item.shape_count}</span>
+        {bundled.map((item, i) => <div className="row bundle-item" key={item.item_id} data-item={item.item_id}>
+          {item.thumbnail_data_url && <img src={item.thumbnail_data_url} alt=""/>}
+          <span>{i + 1}. {item.width_px} × {item.height_px} px · {t.bundleShapes} {item.shape_count}
+            {bundleMemos[i] && <small title={bundleMemos[i]}>{bundleMemos[i]}</small>}</span>
           <button data-tip={t.tip.moveUp} aria-label={t.moveUp} disabled={i === 0} onClick={() => bundle.move(item.item_id, i - 1)}>↑</button>
           <button data-tip={t.tip.moveDown} aria-label={t.moveDown} disabled={i === bundled.length - 1} onClick={() => bundle.move(item.item_id, i + 1)}>↓</button>
           <button data-tip={t.tip.removeItem} aria-label={t.removeItem} onClick={() => bundle.remove(item.item_id)}><Icon name="close"/></button>

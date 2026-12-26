@@ -5,7 +5,7 @@ import {
   renderLoupe, renderSelectionReadout, resizeSelectedItem, SEMANTIC_COLORS, snapPoint45,
   type CropPx, type HandleId, type PointPx, type RawPoint
 } from "@draw2prompt/core";
-import { crop, hitTest, rectBetween, snapSource, windowAt, type Frame, type Preferences } from "./model";
+import { crop, hitTest, recallRegion, rectBetween, rememberRegion, snapSource, windowAt, type Frame, type Preferences } from "./model";
 import { keyLabel } from "./Controls";
 import { messages } from "./messages";
 
@@ -81,6 +81,7 @@ export function Stage({
   const selecting = f.selecting || !!recropping;
   selectingRef.current = selecting;
   const windowMode = f.selecting && !recropping && p.last_capture_mode === "window" && f.meta.source === "screen";
+  const directEdit = s.activeTool !== "redact" || !s.selectedShapeId;
 
   useEffect(() => {
     setZoom(1);
@@ -148,12 +149,13 @@ export function Stage({
       const stroke = computeAdaptiveStrokeWidth(w, h);
       ctx.fillStyle = "rgba(9,15,25,.48)";
       ctx.fillRect(0, 0, w, h);
-      if (recropping && !region) {
-        ctx.drawImage(cur.source, ...cs.frame.crop_px, ...cs.frame.crop_px);
+      const prior = recropping ? cs.frame.crop_px : windowMode ? null : recallRegion(cur);
+      if (prior && !region) {
+        ctx.drawImage(cur.source, ...prior, ...prior);
         ctx.lineWidth = stroke;
         ctx.strokeStyle = "#94a3b8";
         ctx.setLineDash([8, 6]);
-        ctx.strokeRect(...cs.frame.crop_px);
+        ctx.strokeRect(...prior);
         ctx.setLineDash([]);
       }
       if (region && region[2] && region[3]) {
@@ -319,6 +321,7 @@ export function Stage({
       const rect = windowMode ? windowAt(f.meta, end) : box;
       if (!rect) noWindow();
       else if (rect[2] >= 2 && rect[3] >= 2) {
+        if (!windowMode) rememberRegion(f, rect);
         if (recropping) {
           const res = recropSessionWithReport(s, rect);
           update({ ...f, selecting: false, session: res.state });
@@ -374,7 +377,7 @@ export function Stage({
         drag.current = [pt];
         updateCursorColor([pt.x, pt.y]);
 
-        if (!selecting && !link) {
+        if (!selecting && !link && directEdit) {
           const ratio = e.currentTarget.width / e.currentTarget.getBoundingClientRect().width;
           const handle = findHandle([pt.x, pt.y], ratio);
           if (handle) {
@@ -410,7 +413,7 @@ export function Stage({
           } else if (showLoupe) {
             schedule();
           }
-          if (!selecting && !link) {
+          if (!selecting && !link && directEdit) {
             const ratio = e.currentTarget.width / e.currentTarget.getBoundingClientRect().width;
             const h = findHandle([pt.x, pt.y], ratio);
             if (h) setCursorStyle(h.cursor);

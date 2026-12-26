@@ -83,7 +83,7 @@ function AgentAccess({ d }: { d: Desktop }) {
       <p>{t.agentHandoffCommands}</p>
       <ul className="mcp-commands">
         {commands.map(c => <li key={c.host}>
-          <strong>{hosts[c.host]}</strong> <small>{t.imageReceiptUnverified}</small>
+          <strong>{hosts[c.host]}</strong> <small>{imageReceiptHosts.has(c.host) ? t.imageReceiptVerified : t.imageReceiptUnverified}</small>
           <code>{c.command}</code>
           <button data-tip={t.tip.copyCommand} aria-label={`${t.copyCommand} · ${hosts[c.host]}`} onClick={() => d.act(async () => {
             await api.copyMcpRegistrationCommand(c.host);
@@ -95,6 +95,7 @@ function AgentAccess({ d }: { d: Desktop }) {
   </section>;
 }
 
+const imageReceiptHosts: ReadonlySet<AgentHostId> = new Set(["claude_code", "opencode", "kiro"]);
 const cliNames: Record<Exclude<AgentHostId, "generic" | "kiro">, string> = {
   codex: "codex", claude_code: "claude", antigravity: "agy", opencode: "opencode"
 };

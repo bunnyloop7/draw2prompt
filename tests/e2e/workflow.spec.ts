@@ -825,7 +825,8 @@ test("settings · agent access needs consent, offers copy-only registration comm
   await expect(page.getByRole("note")).toHaveText(consent);
   const items = page.locator(".mcp-commands li");
   await expect(items).toHaveCount(5);
-  await expect(items.filter({ hasText: "Image receipt unverified" })).toHaveCount(5);
+  await expect(items.filter({ hasText: "Image receipt verified on macOS" })).toHaveCount(3);
+  await expect(items.filter({ hasText: "Image receipt unverified" })).toHaveCount(2);
   await expect(items.nth(1)).toContainText("claude mcp add --scope user draw2prompt -- '/Applications/Demo Tools/draw2prompt.app/Contents/MacOS/draw2prompt' --mcp-stdio");
   await coverage(page);
   await button(page,"Copy command · Kiro").click();
@@ -843,7 +844,7 @@ test("settings · agent access needs consent, offers copy-only registration comm
     await expect(page.locator("html")).toHaveAttribute("lang", lang);
     await expect(page.getByLabel(label)).toBeChecked();
     await expect(page.getByRole("note")).toContainText(note);
-    await expect(items.filter({ hasText: unverified })).toHaveCount(5);
+    await expect(items.filter({ hasText: unverified })).toHaveCount(2);
     await coverage(page);
   }
   await toggle.uncheck();
@@ -1524,4 +1525,174 @@ test("bundle · limit keeps the edit, GUI profile and Mode 1 disable it with a r
   await expect.poll(() => calls(overlay)).toContain("cancel_current_session");
   await expect(stage(overlay)).toHaveCount(0);
   expect(await calls(overlay)).not.toContain("commit_mode0_copy");
+});
+
+test("copied session · edit again keeps shapes, memo and undo, and the next copy is a new capture", async ({ page }) => {
+  await start(page, "&mode=fullscreen");
+  await button(page, "Screen Capture").click();
+  await page.keyboard.press("1");
+  await draw(page, [100,100],[250,100],[250,230],[100,230],[100,102]);
+  await page.keyboard.press("m");
+  await memo(page);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => calls(page)).toContain("commit_mode0_copy");
+  expect(await page.evaluate(() => window.bridge.data.capture_id)).toBe("cap_1234567890");
+  const reopen = page.getByRole("button", { name: /Edit again · 640 × 360/ });
+  await expect(reopen).toBeVisible();
+  await reopen.click();
+  await expect(page.locator("#shapeList button")).toHaveCount(1);
+  const doc = await geometry(page);
+  expect(doc.shapes[0].memo).toBe("한글 메모");
+  expect(doc.capture_id).toBe("cap_1234567890_edit");
+  await page.keyboard.press("Control+z");
+  expect((await geometry(page)).shapes[0].memo).toBeFalsy();
+  await page.keyboard.press("Control+y");
+  await page.keyboard.press("2");
+  await draw(page, [350,150],[600,300]);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => page.evaluate(() => window.bridge.data.capture_id)).toBe("cap_1234567890_edit");
+  expect(await page.evaluate(() => JSON.parse(window.bridge.data.geometry_json).shapes.length)).toBe(2);
+  await expect(page.getByRole("button", { name: /Edit again/ })).toBeVisible();
+
+  await page.getByRole("button", { name: /Edit again/ }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: /Reopen session/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Edit again/ })).toHaveCount(0);
+});
+
+test("copied session · a very long history is dropped instead of blocking the copy", async ({ page }) => {
+  await start(page, "&mode=fullscreen");
+  await button(page, "Screen Capture").click();
+  await page.keyboard.press("1");
+  for (let i = 0; i < 10; i++) {
+    const [cx, cy] = [60 + (i % 5) * 120, 90 + Math.floor(i / 5) * 160];
+    const points: Point[] = Array.from({ length: 40 }, (_, k) => [cx + 40 * Math.cos(k / 6.4), cy + 40 * Math.sin(k / 6.4)]);
+    await draw(page, ...points, points[0]);
+  }
+  for (let i = 0; i < 80; i++) await page.keyboard.press(i % 2 ? "ArrowLeft" : "ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => calls(page)).toContain("commit_mode0_copy");
+  const kept = await page.evaluate(() => window.bridge.data.editor_state_json as string);
+  expect(kept.length).toBeLessThanOrEqual(1_000_000);
+  const state = JSON.parse(kept);
+  expect(state.session.shapes).toHaveLength(10);
+  expect(state.session.undoStack).toHaveLength(0);
+});
+
+test("editor · the redact tool draws over a selected shape and its handles instead of moving it", async ({ page }) => {
+  await start(page, "&mode=fullscreen");
+  await button(page, "Screen Capture").click();
+  await page.keyboard.press("1");
+  await draw(page, [200,100],[400,100],[400,260],[200,260],[200,102]);
+  await expect(page.locator("#chipBar")).toBeVisible();
+  const before = (await geometry(page)).shapes[0].bbox;
+  await page.keyboard.press("r");
+  await draw(page, [203,103],[260,150]);
+  let doc = await geometry(page);
+  expect(doc.redactions).toHaveLength(1);
+  expect(doc.shapes[0].bbox).toEqual(before);
+  await page.locator("#shapeList button", { hasText: "Rectangle" }).click();
+  await draw(page, [300,180],[360,240]);
+  doc = await geometry(page);
+  expect(doc.redactions).toHaveLength(2);
+  expect(doc.shapes[0].bbox).toEqual(before);
+  await page.keyboard.press("1");
+  await page.locator("#shapeList button", { hasText: "Rectangle" }).click();
+  await draw(page, [210,180],[230,200]);
+  doc = await geometry(page);
+  expect(doc.redactions).toHaveLength(2);
+  expect(doc.shapes[0].bbox).not.toEqual(before);
+});
+
+test("capture · the last area can be reused on the same screen size only", async ({ page }) => {
+  await start(page);
+  await button(page, "Screen Capture").click();
+  await expect(page.locator("#lastRegionBtn")).toHaveCount(0);
+  await draw(page, [120,60],[420,260]);
+  expect((await geometry(page)).frame.crop_px).toEqual([120,60,300,200]);
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => window.bridge.recapture("cap_second"));
+  await button(page, "Screen Capture").click();
+  await expect(page.locator("#lastRegionBtn")).toContainText("Last area Shift+Enter");
+  await expect(page.locator("#lastRegionBtn")).toHaveAttribute("data-tip", /^300 × 200 px/);
+  expect((await pixel(page, 300, 160)).slice(0, 3)).toEqual([231, 214, 168]);
+  expect((await pixel(page, 600, 330)).slice(0, 3)).not.toEqual([231, 214, 168]);
+  await page.keyboard.press("Shift+Enter");
+  expect((await geometry(page)).frame.crop_px).toEqual([120,60,300,200]);
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => window.bridge.recapture("cap_third"));
+  await button(page, "Screen Capture").click();
+  await page.locator("#lastRegionBtn").click();
+  expect((await geometry(page)).frame.crop_px).toEqual([120,60,300,200]);
+  await expect(page.locator("#captureModeSelect")).toHaveValue("region");
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => window.bridge.recapture("cap_fourth"));
+  await button(page, "Screen Capture").click();
+  await page.keyboard.press("Enter");
+  expect((await geometry(page)).frame.crop_px).toEqual([0,0,640,360]);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+v");
+  await expect(stage(page)).toBeVisible();
+  await expect(page.locator("#lastRegionBtn")).toHaveCount(0);
+});
+
+test("bundle · each row shows a thumbnail and the first memo with secrets masked", async ({ page }) => {
+  await start(page, "&mode=fullscreen");
+  await button(page, "Screen Capture").click();
+  await page.keyboard.press("1");
+  await draw(page, [100,100],[250,100],[250,230],[100,230],[100,102]);
+  await page.keyboard.press("m");
+  await page.locator("#shapeMemo").fill("Move here ghp_" + "K".repeat(30));
+  await page.locator("#shapeMemo").press("Enter");
+  await page.keyboard.press("b");
+  const row = page.locator("#bundleList [data-item]");
+  await expect(row).toHaveCount(1);
+  await expect(row.locator("img")).toBeVisible();
+  await expect(row.locator("small")).toContainText("Move here");
+  await expect(row.locator("small")).not.toContainText("KKKK");
+  await expect(row.getByRole("button", { name: "Remove" })).toBeVisible();
+});
+
+test("editor · the memo field and every footer button fit at the default window size in all languages", async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 780 });
+  await start(page, "&mode=fullscreen");
+  await button(page, "Screen Capture").click();
+  await page.keyboard.press("0");
+  await draw(page, [100,100],[300,200]);
+  await page.keyboard.press("b");
+  await expect(page.locator("#copyBundleBtn")).toBeVisible();
+  await expect(page.locator("#ambiguityBtn")).toBeVisible();
+  for (const lang of ["en", "zh", "ja", "ko"]) {
+    await page.locator("#topbarLangSelect").selectOption(lang);
+    await expect(page.locator("html")).toHaveAttribute("lang", new RegExp("^" + lang));
+    const tops = await page.locator(".bottom > button").evaluateAll(all => [...new Set(all.map(el => Math.round(el.getBoundingClientRect().top)))]);
+    expect(tops, lang).toHaveLength(1);
+    const cut = await page.locator("#globalMemoInput").evaluate((el: HTMLInputElement) => {
+      const ctx = document.createElement("canvas").getContext("2d")!;
+      ctx.font = getComputedStyle(el).font;
+      return ctx.measureText(el.placeholder).width > el.clientWidth - 24;
+    });
+    expect(cut, lang).toBe(false);
+  }
+});
+
+test("errors · saving a preference keeps an unrelated error, and a toast never covers the footer", async ({ page }) => {
+  await start(page, "&mode=fullscreen");
+  await page.evaluate(() => window.bridge.fillBundle(8));
+  await button(page, "Screen Capture").click();
+  await page.keyboard.press("b");
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("BUNDLE_LIMIT_EXCEEDED");
+  await page.locator("#topbarLangSelect").selectOption("ko");
+  await expect(page.locator("html")).toHaveAttribute("lang", /^ko/);
+  await expect(alert).toContainText("BUNDLE_LIMIT_EXCEEDED");
+  await page.locator("#topbarLangSelect").selectOption("en");
+  await page.locator("#bundleList").getByRole("button", { name: "Remove" }).first().click();
+  await expect(alert).toHaveCount(0);
+  await page.locator("#topbarLangSelect").blur();
+  await page.keyboard.press("b");
+  const toast = page.locator(".toast");
+  await expect(toast).toContainText("Added to bundle");
+  const [note, footer] = await Promise.all([toast.boundingBox(), page.locator(".bottom").boundingBox()]);
+  expect(note!.y + note!.height).toBeLessThanOrEqual(footer!.y);
 });

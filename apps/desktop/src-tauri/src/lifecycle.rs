@@ -297,43 +297,51 @@ fn trigger_capture_blocking(app: &AppHandle, state: &AppState) -> Result<(), App
     route_to_overlay(app, state, &meta, None)
 }
 
-/// Re-opens the session cancelled with Esc (within 5 minutes) with its editor state.
-pub fn reopen_recent(app: &AppHandle, state: &AppState) -> Result<RecentSessionPayload, AppError> {
-    let (meta, editor_state_json) = {
-        let mut inner = state.lock()?;
-        if inner.valid_recent_session().is_none() {
-            return Err(AppError::new(
-                ErrorCode::SessionExpired,
-                "no cancelled session to re-open (kept for 5 minutes)",
-            ));
-        }
-        let recent = inner
-            .recent_session
-            .take()
-            .ok_or_else(|| AppError::internal("recent session vanished"))?;
-        let (generation, session_id) = inner.begin_new_session(SessionStatus::Annotating)?;
-        let old = recent.frame.meta;
-        let mut meta = new_frame_meta(
-            session_id,
-            generation,
-            &old.source,
-            old.width_px,
-            old.height_px,
-            (old.origin_x, old.origin_y),
-            old.scale_factor,
-            old.windows,
-        );
+fn restore_recent(state: &AppState) -> Result<(CaptureFrameMeta, String), AppError> {
+    let mut inner = state.lock()?;
+    if inner.valid_recent_session().is_none() {
+        return Err(AppError::new(
+            ErrorCode::SessionExpired,
+            "no recent session to re-open (kept for 5 minutes)",
+        ));
+    }
+    let recent = inner
+        .recent_session
+        .take()
+        .ok_or_else(|| AppError::internal("recent session vanished"))?;
+    let (generation, session_id) = inner.begin_new_session(SessionStatus::Annotating)?;
+    let old = recent.frame.meta;
+    let mut meta = new_frame_meta(
+        session_id,
+        generation,
+        &old.source,
+        old.width_px,
+        old.height_px,
+        (old.origin_x, old.origin_y),
+        old.scale_factor,
+        old.windows,
+    );
+    let editor_state_json = if recent.copied {
+        let field = |id: &str| format!(r#""captureId":"{id}""#);
+        recent.editor_state_json.replace(&field(&old.capture_id), &field(&meta.capture_id))
+    } else {
         meta.capture_id = old.capture_id;
-        inner.frames.clear();
-        inner.frames.insert(
-            meta.frame_token.clone(),
-            StoredFrame {
-                meta: meta.clone(),
-                rgba: recent.frame.rgba,
-            },
-        );
-        (meta, recent.editor_state_json)
+        recent.editor_state_json
     };
+    inner.frames.clear();
+    inner.frames.insert(
+        meta.frame_token.clone(),
+        StoredFrame {
+            meta: meta.clone(),
+            rgba: recent.frame.rgba,
+        },
+    );
+    Ok((meta, editor_state_json))
+}
+
+/// Re-opens the session cancelled with Esc or copied with Mode 0 (within 5 minutes).
+pub fn reopen_recent(app: &AppHandle, state: &AppState) -> Result<RecentSessionPayload, AppError> {
+    let (meta, editor_state_json) = restore_recent(state)?;
     let opened_in = if meta.source == "screen" && overlay_ready(state)?
         && route_to_overlay(app, state, &meta, Some(editor_state_json.clone())).is_ok()
     {
@@ -351,4 +359,60 @@ pub fn reopen_recent(app: &AppHandle, state: &AppState) -> Result<RecentSessionP
         let _ = app.emit_to(MAIN_LABEL, EVT_SESSION_REOPEN, &payload);
     }
     Ok(payload)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::SettingsV1;
+    use std::path::PathBuf;
+
+    fn state_with_frame() -> (AppState, String) {
+        let state = AppState::new(SettingsV1::default(), PathBuf::from("s.json"), PathBuf::from("tmp"));
+        let captured = CapturedMonitor {
+            width_px: 2,
+            height_px: 1,
+            origin_x: 0,
+            origin_y: 0,
+            scale_factor: 2.0,
+            rgba: vec![7; 8],
+            windows: Vec::new(),
+        };
+        let id = store_screen_frame(&state, captured).unwrap().capture_id;
+        (state, id)
+    }
+
+    fn editor_state(id: &str) -> String {
+        format!(r#"{{"session":{{"captureId":"{id}","globalMemo":"say \"captureId\":\"{id}\""}},"selecting":false}}"#)
+    }
+
+    #[test]
+    fn a_copied_session_reopens_with_its_edits_under_a_new_capture_id() {
+        let (state, id) = state_with_frame();
+        state.lock().unwrap().finish_copied_session(Some(editor_state(&id)));
+        assert!(state.lock().unwrap().frames.is_empty());
+        let (meta, json) = restore_recent(&state).unwrap();
+        assert_ne!(meta.capture_id, id);
+        assert_eq!((meta.width_px, meta.height_px, meta.scale_factor), (2, 1, Some(2.0)));
+        let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed["session"]["captureId"], meta.capture_id.as_str());
+        assert_eq!(parsed["session"]["globalMemo"], format!(r#"say "captureId":"{id}""#));
+        let inner = state.lock().unwrap();
+        inner.require_active_frame(&meta.capture_id).unwrap();
+        assert!(inner.require_active_frame(&id).is_err());
+        assert_eq!(*inner.frames[&meta.frame_token].rgba, vec![7; 8]);
+        drop(inner);
+        assert_eq!(restore_recent(&state).unwrap_err().code, ErrorCode::SessionExpired);
+    }
+
+    #[test]
+    fn a_cancelled_session_keeps_its_capture_id_and_a_copy_without_state_leaves_nothing() {
+        let (state, id) = state_with_frame();
+        state.lock().unwrap().cancel_session(Some(editor_state(&id))).unwrap();
+        let (meta, json) = restore_recent(&state).unwrap();
+        assert_eq!((meta.capture_id.as_str(), json), (id.as_str(), editor_state(&id)));
+        state.lock().unwrap().finish_copied_session(None);
+        assert!(state.lock().unwrap().frames.is_empty());
+        assert_eq!(restore_recent(&state).unwrap_err().code, ErrorCode::SessionExpired);
+    }
 }

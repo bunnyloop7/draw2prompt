@@ -9,6 +9,8 @@ import type { AnalysisProgress } from "./types/generated/AnalysisProgress";
 import { activeBackend, gateFor, makeFrame, payload, permitted, targetId, type Backend, type Frame } from "./editor/model";
 import { messages } from "./editor/messages";
 
+const MAX_KEPT_STATE_CHARS = 1_000_000;
+
 export function errorCode(e: unknown): ErrorCode {
   const code = (e as { code?: unknown })?.code;
   return typeof code === "string" && Object.hasOwn(ERROR_CATALOG, code) ? code as ErrorCode : "INTERNAL_STATE_ERROR";
@@ -22,7 +24,7 @@ export function useDesktop(overlay: boolean) {
   const [gates, setGates] = useState<BackendGateStatus[]>([]);
   const [frame, setFrame] = useState<Frame>();
   const [panel, setPanel] = useState(false);
-  const [error, setError] = useState<ErrorCode>();
+  const [problem, setProblem] = useState<{ code: ErrorCode; passive: boolean }>();
   const [notice, notify] = useState("");
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<AnalysisProgress>();
@@ -47,14 +49,15 @@ export function useDesktop(overlay: boolean) {
     previous.current = frame?.source;
   }, [frame]);
 
+  function setError(code?: ErrorCode) { setProblem(code && { code, passive: false }); }
   function fail(e: unknown) { setError(errorCode(e)); }
-  function act(task: () => Promise<void>, replace = false) {
+  function act(task: () => Promise<void>, { replace = false, passive = false } = {}) {
     if (pending.current && !replace) return;
     const id = pending.current = Symbol();
     setBusy(true);
-    setError(undefined);
+    setProblem(shown => passive && !shown?.passive ? shown : undefined);
     notify("");
-    void task().catch(e => { if (pending.current === id) fail(e); }).finally(() => {
+    void task().catch(e => { if (pending.current === id) setProblem({ code: errorCode(e), passive }); }).finally(() => {
       if (pending.current === id) { pending.current = undefined; setBusy(false); }
     });
   }
@@ -101,7 +104,7 @@ export function useDesktop(overlay: boolean) {
         }
         configure(await api.saveSettings(next));
       }
-    });
+    }, { passive: true });
   }
 
   function reset() {
@@ -190,6 +193,13 @@ export function useDesktop(overlay: boolean) {
     return JSON.stringify({ session: f.session, selecting: f.selecting, target } satisfies Handoff);
   }
 
+  function copiedState(f: Frame) {
+    const full = serialize(f);
+    if (full.length <= MAX_KEPT_STATE_CHARS) return full;
+    const slim = serialize({ ...f, session: { ...f.session, undoStack: [], redoStack: [] } });
+    return slim.length <= MAX_KEPT_STATE_CHARS ? slim : null;
+  }
+
   async function copy(f: Frame, secondary: boolean, fallback = false) {
     if (!settings) return;
     if (!secondary && !fallback && backend !== "mode0") {
@@ -201,7 +211,7 @@ export function useDesktop(overlay: boolean) {
     const image = (profile === "gui_web_vlm") !== (secondary && backend === "mode0");
     const { geometryJson, mode0Text, pngBytes } = await payload(f, settings);
     const result = await api.commitMode0Copy({ captureId: f.session.captureId, mode0Text, geometryJson, pngBytes,
-      copyMode: image ? "image" : "text", saveTempFile: profile === "local_cli_agent" });
+      copyMode: image ? "image" : "text", saveTempFile: profile === "local_cli_agent", editorStateJson: copiedState(f) });
     if (!result.clipboard_written) throw { code: result.clipboard_conflict ? "CLIPBOARD_CONFLICT" : "CLIPBOARD_BUSY" };
     if (!overlay) {
       reset();
@@ -285,7 +295,7 @@ export function useDesktop(overlay: boolean) {
         on<OverlayPreparePayload>(events.sessionReopen, payload => load(payload)),
         on(events.editorOpen, async () => {
           const data = await api.takeEditorHandoff();
-          if (data && alive) act(() => load(data, true), true);
+          if (data && alive) act(() => load(data, true), { replace: true });
         }),
         on(events.updateRequested, () => act(updates)),
         on<AnalysisProgress>(events.analysisProgress, value => {
@@ -317,7 +327,7 @@ export function useDesktop(overlay: boolean) {
     };
   }, []);
 
-  return { settings, gates, frame, setFrame, panel, setPanel, error, setError, notice, notify, busy, progress,
+  return { settings, gates, frame, setFrame, panel, setPanel, error: problem?.code, setError, notice, notify, busy, progress,
     recent, last, review, setReview, updateInfo, backend, act, refresh, summaries, save, capture, copy, updates, fail,
     bundle: bundleControls,
     expand: (f: Frame) => act(() => api.overlayOpenEditor(serialize(f))),

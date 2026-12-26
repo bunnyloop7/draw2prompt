@@ -128,10 +128,12 @@ pub struct LastResultEntry {
     pub created_at: Instant,
 }
 
-/// A session cancelled with Esc: frame + serialized editor state, re-openable for 5 minutes.
+/// A session cancelled with Esc or copied with Mode 0: frame + serialized editor state,
+/// re-openable for 5 minutes.
 pub struct RecentSession {
     pub frame: StoredFrame,
     pub editor_state_json: String,
+    pub copied: bool,
     pub created_at: Instant,
 }
 
@@ -306,17 +308,7 @@ impl AppStateInner {
 
     pub fn cancel_session(&mut self, editor_state_json: Option<String>) -> Result<(), AppError> {
         self.cancel_analysis();
-        let frame_token = self.frames.keys().next().cloned();
-        if let Some(token) = frame_token {
-            if let Some(frame) = self.frames.remove(&token) {
-                self.recent_session = Some(RecentSession {
-                    frame,
-                    editor_state_json: editor_state_json.unwrap_or_else(|| "{}".to_string()),
-                    created_at: Instant::now(),
-                });
-            }
-        }
-        self.frames.clear();
+        self.keep_recent(editor_state_json.unwrap_or_else(|| "{}".to_string()), false);
         self.editor_handoff = None;
         self.last_preview_png = None;
         if !self.status.is_resting() {
@@ -324,6 +316,27 @@ impl AppStateInner {
         }
         self.generation += 1;
         Ok(())
+    }
+
+    pub fn finish_copied_session(&mut self, editor_state_json: Option<String>) {
+        self.recent_session = None;
+        match editor_state_json {
+            Some(editor_state_json) => self.keep_recent(editor_state_json, true),
+            None => self.frames.clear(),
+        }
+        self.last_preview_png = None;
+    }
+
+    fn keep_recent(&mut self, editor_state_json: String, copied: bool) {
+        if let Some((_, frame)) = self.frames.drain().next() {
+            self.recent_session = Some(RecentSession {
+                frame,
+                editor_state_json,
+                copied,
+                created_at: Instant::now(),
+            });
+        }
+        self.frames.clear();
     }
 
     pub fn cancel_analysis(&mut self) -> bool {
@@ -507,6 +520,7 @@ mod tests {
         inner.recent_session = Some(RecentSession {
             frame: StoredFrame { meta, rgba: Arc::new(vec![0, 0, 0, 255]) },
             editor_state_json: "{}".into(),
+            copied: false,
             created_at: Instant::now(),
         });
         assert!(inner.snapshot().has_recent_session);

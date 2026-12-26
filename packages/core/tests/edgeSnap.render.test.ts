@@ -257,6 +257,33 @@ describe("canonical renderer redaction baking and memo labels", () => {
     }
   });
 
+  it("keeps arrow and line badges off the start point, on the side away from the stroke", () => {
+    const arcs: Array<[number, number, number]> = [];
+    const ctx = new Proxy({} as Record<string, unknown>, {
+      get: (target, key: string) => key in target ? target[key]
+        : key === "measureText" ? () => ({ width: 40 })
+        : key === "arc" ? (x: number, y: number, r: number) => arcs.push([x, y, r]) : () => {},
+      set: (target, key: string, value) => { target[key] = value; return true; }
+    }) as unknown as CanvasRenderingContext2D;
+    const badge = (kind: "arrow" | "line", from: [number, number], to: [number, number]) => {
+      arcs.length = 0;
+      renderAnnotations(ctx, 1280, 720, [{
+        id: "s1", n: 1, kind, semantic: "target", semanticSource: "user", rawPoints: [], displayPointsPx: [from, to],
+        fromIds: [], toIds: [], targetSource: "auto", memo: null, snapDisabled: false, snapApplied: false
+      }], []);
+      expect(arcs).toHaveLength(1);
+      return arcs[0]!;
+    };
+    for (const kind of ["arrow", "line"] as const) {
+      const [rx, ry, r] = badge(kind, [600, 360], [900, 360]);
+      expect([rx, ry]).toEqual([600, 360 - r * 2]);
+      expect(badge(kind, [600, 360], [600, 600])[1]).toBe(360 - r * 2);
+      expect(badge(kind, [600, 360], [700, 100])[1]).toBe(360 + r * 2);
+      expect(badge(kind, [600, 20], [900, 20])[1]).toBe(20 + r * 2);
+      expect(badge(kind, [600, 700], [900, 500])[1]).toBe(700 - r * 2);
+    }
+  });
+
   it("renders a live pixel-dimension selection readout clamped inside canvas bounds", () => {
     const rects: Array<[number, number, number, number]> = [];
     const texts: string[] = [];

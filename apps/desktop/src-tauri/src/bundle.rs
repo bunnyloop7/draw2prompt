@@ -1,5 +1,7 @@
 use crate::errors::{AppError, ErrorCode};
 use crate::handoff::{PreparedImage, MAX_HANDOFF_IMAGES};
+use crate::providers::encode_png;
+use base64::Engine;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 use ts_rs::TS;
@@ -7,6 +9,8 @@ use ts_rs::TS;
 pub const MAX_BUNDLE_IMAGES: usize = MAX_HANDOFF_IMAGES;
 pub const MAX_BUNDLE_BYTES: u64 = 64 * 1024 * 1024;
 pub const BUNDLE_TTL: Duration = Duration::from_secs(30 * 60);
+const THUMBNAIL_WIDTH: u32 = 192;
+const THUMBNAIL_HEIGHT: u32 = 120;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../src/types/generated/")]
@@ -19,6 +23,7 @@ pub struct BundleItemSummary {
     #[ts(type = "number")]
     pub png_size: u64,
     pub geometry_json: String,
+    pub thumbnail_data_url: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -37,6 +42,18 @@ pub struct BundleItem {
     image: PreparedImage,
 }
 
+fn thumbnail_data_url(png: &[u8]) -> Option<String> {
+    let full = image::load_from_memory_with_format(png, image::ImageFormat::Png).ok()?;
+    let small = if full.width() > THUMBNAIL_WIDTH || full.height() > THUMBNAIL_HEIGHT {
+        full.thumbnail(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT)
+    } else {
+        full
+    }
+    .to_rgb8();
+    let bytes = encode_png(small.as_raw(), small.width(), small.height(), image::ExtendedColorType::Rgb8).ok()?;
+    Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+
 impl BundleItem {
     pub fn new(capture_id: &str, geometry_json: String, image: PreparedImage) -> Self {
         let dimension = |at: usize| image.png.get(at..at + 4).map_or(0, |b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]));
@@ -50,6 +67,7 @@ impl BundleItem {
                 shape_count,
                 png_size: image.png.len() as u64,
                 geometry_json,
+                thumbnail_data_url: thumbnail_data_url(&image.png),
             },
             image,
         }
@@ -235,6 +253,24 @@ mod tests {
         assert_eq!(replaced.items.len(), 8);
         assert_eq!(replaced.items[2].shape_count, 5);
         assert_eq!(ids(&replaced), ids(&before));
+    }
+
+    #[test]
+    fn thumbnails_are_small_and_come_from_the_redacted_image() {
+        let g = serde_json::json!({
+            "frame": { "source": "screen", "width_px": 800, "height_px": 400, "crop_px": [0, 0, 800, 400] },
+            "shapes": [], "redactions": [{ "id": "r1", "bbox": [0.0, 0.0, 50.0, 100.0] }], "global_memo": ""
+        })
+        .to_string();
+        let mut store = BundleStore::default();
+        let large = BundleItem::new("cap_1", g.clone(), prepare_image(&png(800, 400, [40, 90, 200, 255]), &g).unwrap());
+        let snap = store.add(large, Instant::now()).unwrap();
+        let url = snap.items[0].thumbnail_data_url.as_ref().unwrap();
+        let bytes = base64::engine::general_purpose::STANDARD.decode(url.strip_prefix("data:image/png;base64,").unwrap()).unwrap();
+        let small = image::load_from_memory(&bytes).unwrap().to_rgb8();
+        assert_eq!((small.width(), small.height()), (192, 96));
+        assert_eq!(small.get_pixel(20, 48).0, [0, 0, 0]);
+        assert_eq!(small.get_pixel(170, 48).0, [40, 90, 200]);
     }
 
     #[test]

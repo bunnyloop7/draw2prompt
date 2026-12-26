@@ -135,6 +135,7 @@ export const tauriApi = {
     pngBytes: Uint8Array;
     copyMode: "text" | "image";
     saveTempFile: boolean;
+    editorStateJson: string | null;
   }) =>
     invoke<CommitResultDto>(
       "commit_mode0_copy",
@@ -144,7 +145,8 @@ export const tauriApi = {
           mode0_text: payload.mode0Text,
           geometry_json: payload.geometryJson,
           copy_mode: payload.copyMode,
-          save_temp_file: payload.saveTempFile
+          save_temp_file: payload.saveTempFile,
+          editor_state_json: payload.editorStateJson
         },
         payload.pngBytes
       )

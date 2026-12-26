@@ -65,6 +65,17 @@ export function crop(frame: Frame, rect: CropPx): Frame {
   return { ...frame, selecting: false, session: createCanvasSession(captureId, { ...info, crop_px: rect }) };
 }
 
+let lastRegion: { width: number; height: number; rect: CropPx } | undefined;
+
+export function rememberRegion(f: Frame, rect: CropPx) {
+  if (f.meta.source === "screen") lastRegion = { width: f.meta.width_px, height: f.meta.height_px, rect };
+}
+
+export function recallRegion(f: Frame): CropPx | null {
+  return f.meta.source === "screen" && lastRegion?.width === f.meta.width_px && lastRegion.height === f.meta.height_px
+    ? lastRegion.rect : null;
+}
+
 export function rectBetween(a: RawPoint, b: RawPoint): CropPx {
   const x = Math.floor(Math.min(a.x, b.x)), y = Math.floor(Math.min(a.y, b.y));
   return [x, y, Math.ceil(Math.max(a.x, b.x)) - x, Math.ceil(Math.max(a.y, b.y)) - y];
