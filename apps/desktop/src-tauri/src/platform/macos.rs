@@ -8,7 +8,7 @@ use objc2::rc::Retained;
 use objc2::{AnyThread, Message};
 use objc2_app_kit::{
     NSBitmapImageRep, NSPasteboard, NSPasteboardContentsOptions, NSPasteboardTypePNG,
-    NSPasteboardTypeString, NSPasteboardTypeTIFF, NSWindow,
+    NSPasteboardTypeString, NSPasteboardTypeTIFF, NSPopUpMenuWindowLevel, NSWindow,
 };
 use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
@@ -331,6 +331,7 @@ pub fn write_clipboard_png(png_bytes: &[u8]) -> Result<(), AppError> {
 
 pub fn park_ns_window(ns_window: *mut c_void) {
     if let Some(win) = unsafe { (ns_window as *const NSWindow).as_ref() } {
+        win.setLevel(NSPopUpMenuWindowLevel - 1);
         win.setAlphaValue(0.0);
         win.setIgnoresMouseEvents(true);
         win.orderFrontRegardless();

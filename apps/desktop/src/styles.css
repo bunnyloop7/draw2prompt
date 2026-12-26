@@ -130,7 +130,8 @@ canvas {
   border-radius: 9px; padding: 9px 14px; text-align: center; pointer-events: none; font-size: 13px;
 }
 .hint { position: absolute; bottom: 5%; width: max-content; max-width: 90%; }
-.toast, .busy { position: fixed; z-index: 8; left: 50%; bottom: 124px; transform: translateX(-50%); }
+.toast, .busy { position: fixed; z-index: 8; left: 50%; bottom: 78px; transform: translateX(-50%); }
+.app:has(.bottom) .toast { bottom: 124px; }
 .busy { bottom: 12px; }
 .alert { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: #3f2825; padding: 8px 18px; font-size: 13px; }
 .alert b { margin-right: 10px; }

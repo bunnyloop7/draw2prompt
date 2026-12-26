@@ -1676,7 +1676,8 @@ test("editor · the memo field and every footer button fit at the default window
   }
 });
 
-test("errors · saving a preference keeps an unrelated error, and a toast never covers the footer", async ({ page }) => {
+test("errors · saving a preference keeps an unrelated error, and a toast never covers the footer or Edit again", async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 748 });
   await start(page, "&mode=fullscreen");
   await page.evaluate(() => window.bridge.fillBundle(8));
   await button(page, "Screen Capture").click();
@@ -1695,4 +1696,8 @@ test("errors · saving a preference keeps an unrelated error, and a toast never 
   await expect(toast).toContainText("Added to bundle");
   const [note, footer] = await Promise.all([toast.boundingBox(), page.locator(".bottom").boundingBox()]);
   expect(note!.y + note!.height).toBeLessThanOrEqual(footer!.y);
+  await page.keyboard.press("Enter");
+  await expect(toast).toContainText("Copied");
+  const [done, again] = await Promise.all([toast.boundingBox(), page.getByRole("button", { name: /Edit again/ }).boundingBox()]);
+  expect(done!.y).toBeGreaterThanOrEqual(again!.y + again!.height);
 });

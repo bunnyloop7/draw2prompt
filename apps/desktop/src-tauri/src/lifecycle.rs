@@ -130,13 +130,13 @@ fn position_overlay(overlay: &WebviewWindow, meta: &CaptureFrameMeta) {
     #[cfg(target_os = "macos")]
     {
         let scale = meta.scale_factor.filter(|s| *s > 0.0).unwrap_or(1.0);
-        let _ = overlay.set_position(tauri::LogicalPosition::new(
-            meta.origin_x as f64 / scale,
-            meta.origin_y as f64 / scale,
-        ));
         let _ = overlay.set_size(tauri::LogicalSize::new(
             meta.width_px as f64 / scale,
             meta.height_px as f64 / scale,
+        ));
+        let _ = overlay.set_position(tauri::LogicalPosition::new(
+            meta.origin_x as f64 / scale,
+            meta.origin_y as f64 / scale,
         ));
     }
     #[cfg(not(target_os = "macos"))]
