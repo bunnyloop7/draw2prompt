@@ -1423,6 +1423,8 @@ test("bundle · B adds without closing, reorder, remove, clear and one ordered c
   await expect.poll(added).toBe(2);
   await expect(rows).toHaveCount(1);
   await expect(page.locator("#copyBundleBtn")).toContainText("Copy bundle · 1");
+  await expect(page.locator("#copyBundleBtn")).toHaveAccessibleName(/Copy bundle · 1/);
+  await expect(page.locator("#addBundleBtn")).toHaveAccessibleName(/Add to bundle/);
   expect(await calls(page)).not.toContain("commit_mode0_copy");
 
   await page.keyboard.press("Escape");
