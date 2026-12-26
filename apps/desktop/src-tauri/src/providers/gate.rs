@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 /// Bumped whenever adapter argv/isolation policy changes; invalidates every verification.
-pub const ADAPTER_POLICY_REVISION: &str = "adapters-2026-12-v4";
+pub const ADAPTER_POLICY_REVISION: &str = "adapters-2026-12-v5";
 
 /// `^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$` — no leading `-` (flag injection), no shell metacharacters.
 pub fn validate_model_id(model_id: &str) -> Result<(), AppError> {

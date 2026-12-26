@@ -75,7 +75,7 @@ pub const CLI_ADAPTERS: [CliAdapterSpec; 4] = [
         host: AgentHostId::ClaudeCode,
         binary: "claude",
         support: AdapterSupportTier::Experimental,
-        note: "claude -p with --tools \"\" --strict-mcp-config --safe-mode and a stream-json image block; every run checks that the init event reports zero tools and zero MCP servers and no assistant tool_use blocks",
+        note: "claude -p with --tools \"\" --strict-mcp-config --safe-mode --no-session-persistence and a stream-json image block; every run checks that the init event reports zero tools and zero MCP servers and no assistant tool_use blocks",
         image: ImageDelivery::StdinImageBlock,
         help_args: &["--help"],
         key_env: &["ANTHROPIC_API_KEY"],
@@ -533,6 +533,7 @@ pub fn build_claude_args(model_id: &str) -> Result<Vec<String>, AppError> {
         "--strict-mcp-config",
         "--safe-mode",
         "--disable-slash-commands",
+        "--no-session-persistence",
     ]
     .iter()
     .map(|s| s.to_string())
@@ -1699,7 +1700,7 @@ mod tests {
     fn claude_argv_has_zero_tools_isolation_and_validated_model() {
         let args = build_claude_args("claude-sonnet-4-5").unwrap();
         let joined = args.join(" ");
-        for flag in ["-p", "--strict-mcp-config", "--safe-mode", "--disable-slash-commands", "--model=claude-sonnet-4-5"] {
+        for flag in ["-p", "--strict-mcp-config", "--safe-mode", "--disable-slash-commands", "--no-session-persistence", "--model=claude-sonnet-4-5"] {
             assert!(args.iter().any(|a| a == flag), "missing {flag}: {joined}");
         }
         let tools_idx = args.iter().position(|a| a == "--tools").unwrap();
