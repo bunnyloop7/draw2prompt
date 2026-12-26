@@ -27,7 +27,7 @@
 - [x] `platform/macos.rs`: `screencapture` 제거 → macOS 14+ `SCScreenshotManager` 인메모리 캡처(자기 창 제외 필터, `pointPixelScale` 배율, sRGB RGBA 변환), 권한 `SCREEN_PERMISSION_DENIED`/`SCREEN_PERMISSION_RESTART_REQUIRED` 분기, `NSPasteboard` `changeCount`·`TransientType` 기록·`ConcealedType` 거부, 오버레이 `alphaValue` 0/1 파킹, 전용 `PGID` 트리 종료(SIGTERM→SIGKILL→`ESRCH` 확인) (macOS는 CI 컴파일·테스트로만 검증, M4 Pro 실기기 검증 대기)
 - [x] 4K 바이너리 IPC(`tauri::ipc::Response`) 및 커스텀 URI 스킴(`drawframe://`), 창별 Tauri capabilities(`main.json`, `overlay.json` — 오버레이 `fs`/`shell` 미부여), 상주 트레이 + 전역 단축키 충돌 시 기존 키 복원
 - [x] M4 Pro MacBook 실기기 1차 검증 통과 ([MACOS_REAL_DEVICE_REPORT.md](MACOS_REAL_DEVICE_REPORT.md): Rust 134/134, `NSPasteboard` 실클립보드, Universal DMG, TCC 거부/재시작 분기 및 허용 후 Retina `3024×1964` `SCScreenshotManager` 실캡처 251~254ms)
-- [ ] (후속 실기기 확인) 다중 모니터 혼합 배율, macOS Spaces 전환·한글 IME 수동 GUI, 10분 유휴·절전 복귀 p95 지연 실측
+- [ ] (후속 실기기 확인) 다중 모니터 혼합 배율, 10분 유휴·절전 복귀 p95 지연 실측. 한글 IME는 2026-12-26 macOS에서 확인했고, 전체 화면 모드 위 오버레이는 보이지 않는 것을 확인했다([06 점검표](06_V1_2_RELEASE_CHECKLIST.md))
 
 ### Slice 2 — 상세 에디터 + 국소 에지 스냅 + 단축키 + 임시 파일 수명주기 (완료)
 - [x] `apps/desktop/src/App.tsx`: 캡처 3모드(사각/창/전체 + 마지막 선택 기억), 상세 에디터(메모·수동 `from`/`to` 연결·`0~100%` Sobel 에지 스냅 적용·`redact` 가리기·Undo/Redo), 클립보드/정지 이미지 파일 열기, 전역 단축키 설정 UI
@@ -149,6 +149,8 @@
 - 게시 없는 시험 빌드: `release.yml` `dry_run=true`, 실행 `51718476932`(`dfff101`)에서 Windows `.exe`·macOS `.dmg` 빌드와 체크섬 단계가 통과했고 게시 단계는 건너뛰었다. 새 Release는 없다. 설치 파일은 이 실행의 산출물(2027-01-08 만료)에서 받는다.
 - 외부 장애 기록: GitHub의 macOS 실행기 부족으로 W6 기록 커밋 `6ef5cb3`의 CI와 위 시험 빌드 1차 시도에서 macOS 잡이 시작되지 못하고 취소됐다. 시험 빌드는 취소된 잡만 다시 실행해 통과했다.
 - 2026-12-26 macOS에서 R1 일부, R2(호스트 이미지 수신 3종 성공 → 공개), R3(효과 측정)을 실행했다. C(픽셀 좌표)는 유지 기준에 못 미쳤고, 큰 PNG의 MCP 응답 결함을 찾았다. 결과와 남은 항목은 [06 점검표](06_V1_2_RELEASE_CHECKLIST.md)에 있다. Windows 확인은 하지 않았다.
+- 같은 날 실기기에서 찾은 결함과 사용성 보완 7건을 `6d3bafd`에 넣었다(복사한 결과 다시 편집, 직전 영역, MCP 큰 이미지 축소, 배지 위치, 가리기 도구 우선, 묶음 미리보기, 하단 버튼·오류 안내). 로컬 검증은 Vitest 122, Playwright 92, Rust 203 통과이고 CI 3개 잡도 통과했다. 이어진 실제 앱 시험에서 macOS 오버레이의 하단 버튼이 Dock에 가려지는 결함을 고쳤다. 다른 앱의 전체 화면 모드 위에는 오버레이가 보이지 않는 한계가 남아 있다.
+- C(픽셀 좌표)는 유지 기준에 못 미쳤지만 사용자 결정으로 기본 꺼짐인 실험 기능으로 남긴다.
 - 같은 날 macOS 설치본 CLI의 무료 진단을 실행했다. Codex 0.179.0·Claude Code 2.1.352·Antigravity 1.6.1은 통과했고, OpenCode 2.5.1은 검증한 버전(1.x·2.6.4)이 아니라 설계대로 거부됐다. 실호출 진단은 Claude Code와 Antigravity가 통과했고, Codex는 구독 사용 한도 때문에 하지 못했다.
 
 ## 3. 자동 검증 결과 요약 (2026-12-17, Windows 로컬)
@@ -168,4 +170,4 @@
 1. Windows와 M4 Pro MacBook에서 고정 캡처·혼합 배율·창 경계·권한·유휴 복귀·잔상·한글 IME·클립보드를 실측한다. [04 검증 매트릭스](04_MVP_MILESTONES_AND_OPEN_QUESTIONS.md)에 결과를 대조한다.
 2. 실계정과 비용 사용을 별도 승인받은 대상에서만 라이브 진단과 7대 격리 증거를 확인한다. 증거가 깨진 CLI는 `Unsupported`로 되돌린다.
 3. 5종 에이전트 실수신과 20건 KPI를 별도 기록한다. 통합·릴리스는 각각 승인 전까지 보류한다.
-4. v1.2 이후 보완은 [05 보완 설계서](05_V1_2_IMPROVEMENT_DESIGN.md)를 따른다. W0~W7 구현은 `work/1.2.0`에서 끝났다. **다음 단계는 [06 점검표](06_V1_2_RELEASE_CHECKLIST.md)의 R1**이며, 1~3번의 실기기 확인과 측정도 이 점검표에서 한 번에 한다.
+4. v1.2 이후 보완은 [05 보완 설계서](05_V1_2_IMPROVEMENT_DESIGN.md)를 따른다. W0~W7 구현은 `work/1.2.0`에서 끝났다. **다음 단계는 [06 점검표](06_V1_2_RELEASE_CHECKLIST.md)의 Windows R1·R2**이며(macOS는 2026-12-26 확인), 1~3번의 실기기 확인과 측정도 이 점검표에서 한 번에 한다.
