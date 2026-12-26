@@ -341,12 +341,14 @@ pub fn shell_quote(arg: &str) -> String {
 
 pub fn registration_commands(executable: &str) -> Vec<McpHostCommand> {
     let app = shell_quote(executable);
+    // PowerShell drops a bare `--` when the CLI resolves to a `.ps1` launcher.
+    let end = if cfg!(windows) { "\"--\"" } else { "--" };
     let command = |host, command: String| McpHostCommand { host, command };
     vec![
-        command(AgentHostId::Codex, format!("codex mcp add {SERVER_NAME} -- {app} {MCP_STDIO_ARG}")),
-        command(AgentHostId::ClaudeCode, format!("claude mcp add --scope user {SERVER_NAME} -- {app} {MCP_STDIO_ARG}")),
-        command(AgentHostId::Antigravity, format!("agy mcp add {SERVER_NAME} -- {app} {MCP_STDIO_ARG}")),
-        command(AgentHostId::Opencode, format!("opencode mcp add --global {SERVER_NAME} -- {app} {MCP_STDIO_ARG}")),
+        command(AgentHostId::Codex, format!("codex mcp add {SERVER_NAME} {end} {app} {MCP_STDIO_ARG}")),
+        command(AgentHostId::ClaudeCode, format!("claude mcp add --scope user {SERVER_NAME} {end} {app} {MCP_STDIO_ARG}")),
+        command(AgentHostId::Antigravity, format!("agy mcp add {SERVER_NAME} {end} {app} {MCP_STDIO_ARG}")),
+        command(AgentHostId::Opencode, format!("opencode mcp add --global {SERVER_NAME} {end} {app} {MCP_STDIO_ARG}")),
         command(
             AgentHostId::Kiro,
             format!("kiro-cli mcp add --name {SERVER_NAME} --scope global --command {app} --args={MCP_STDIO_ARG}"),
@@ -610,15 +612,16 @@ mod tests {
         assert_eq!(powershell_quote("D:\\a\u{2019}b.exe"), "'D:\\a\u{2019}\u{2019}b.exe'");
         let app = if cfg!(windows) { r"C:\Program Files\draw2prompt\draw2prompt.exe" } else { "/Applications/My Tools/draw2prompt" };
         let quoted = shell_quote(app);
+        let end = if cfg!(windows) { "\"--\"" } else { "--" };
         let commands = registration_commands(app);
         assert_eq!(
             commands.iter().map(|c| c.host).collect::<Vec<_>>(),
             [AgentHostId::Codex, AgentHostId::ClaudeCode, AgentHostId::Antigravity, AgentHostId::Opencode, AgentHostId::Kiro]
         );
-        assert_eq!(commands[0].command, format!("codex mcp add draw2prompt -- {quoted} --mcp-stdio"));
-        assert_eq!(commands[1].command, format!("claude mcp add --scope user draw2prompt -- {quoted} --mcp-stdio"));
-        assert_eq!(commands[2].command, format!("agy mcp add draw2prompt -- {quoted} --mcp-stdio"));
-        assert_eq!(commands[3].command, format!("opencode mcp add --global draw2prompt -- {quoted} --mcp-stdio"));
+        assert_eq!(commands[0].command, format!("codex mcp add draw2prompt {end} {quoted} --mcp-stdio"));
+        assert_eq!(commands[1].command, format!("claude mcp add --scope user draw2prompt {end} {quoted} --mcp-stdio"));
+        assert_eq!(commands[2].command, format!("agy mcp add draw2prompt {end} {quoted} --mcp-stdio"));
+        assert_eq!(commands[3].command, format!("opencode mcp add --global draw2prompt {end} {quoted} --mcp-stdio"));
         assert_eq!(commands[4].command, format!("kiro-cli mcp add --name draw2prompt --scope global --command {quoted} --args=--mcp-stdio"));
     }
 }

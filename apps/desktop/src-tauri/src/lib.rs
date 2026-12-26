@@ -187,6 +187,7 @@ pub fn run() {
                 inner.startup = startup;
             }
             app.manage(state);
+            lifecycle::create_windows(app.handle())?;
 
             if started_hidden {
                 if let Some(w) = app.get_webview_window(MAIN_LABEL) {

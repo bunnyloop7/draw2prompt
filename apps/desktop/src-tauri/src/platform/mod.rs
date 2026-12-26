@@ -277,6 +277,14 @@ pub fn park_overlay_window(window: &tauri::WebviewWindow) -> Result<(), AppError
     }
 }
 
+#[cfg(windows)]
+pub fn cloak_window(window: &tauri::WebviewWindow, cloaked: bool) -> Result<(), AppError> {
+    let hwnd = window
+        .hwnd()
+        .map_err(|e| AppError::internal(format!("window hwnd: {e}")))?;
+    windows::set_cloaked(hwnd.0 as _, cloaked)
+}
+
 /// Uncloaks (alpha 1), accepts input and focuses the overlay. Call only after the current frame
 /// token is composited.
 pub fn reveal_overlay_window(window: &tauri::WebviewWindow) -> Result<(), AppError> {
@@ -303,6 +311,7 @@ pub fn reveal_overlay_window(window: &tauri::WebviewWindow) -> Result<(), AppErr
     {
         let _ = window.show();
     }
+    #[cfg(not(target_os = "windows"))]
     let _ = window.set_focus();
     Ok(())
 }

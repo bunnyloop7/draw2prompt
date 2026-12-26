@@ -158,6 +158,8 @@
 | OpenCode | `opencode mcp add --global draw2prompt -- <앱> --mcp-stdio` |
 | Kiro | `kiro-cli mcp add --name draw2prompt --scope global --command <앱> --args=--mcp-stdio` |
 
+Windows에서는 `--`를 `"--"`로 감싼다. PowerShell이 `.ps1` 실행기에 넘길 때 감싸지 않은 `--`를 빼기 때문이다.
+
 ### 위험과 한계
 - 같은 사용자 계정의 다른 프로그램은 지금도 임시 PNG를 읽을 수 있다. 이 기능은 로컬 프로세스 간 보안 경계가 아니며, JSON이 추가되는 만큼 노출 범위가 늘어난다. 그래서 기본값을 끈다.
 - **[확인]** 공식 Rust MCP SDK `rmcp` 3.17.0은 Apache-2.0이고 Rust 1.88 이상을 요구한다. 현재 `rust-version` 1.77을 1.88로 올린다. 로컬과 CI(stable)의 도구 체인은 이미 더 높다. 기본 기능을 끄고 서버·표준 입출력 기능만 켠 뒤(도구 2개는 매크로 없이 직접 정의) `npm run notices`로 고지를 다시 만든다.

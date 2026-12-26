@@ -38,7 +38,7 @@ use windows_sys::Win32::System::Threading::{
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, EnumWindows, GetCursorPos, GetWindowTextLengthW,
-    GetWindowTextW, IsIconic, IsWindowVisible, ShowWindowAsync, HWND_MESSAGE, SW_SHOWNOACTIVATE,
+    GetWindowTextW, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindowAsync, HWND_MESSAGE, SW_SHOWNOACTIVATE,
 };
 
 /// OpenCode includes cwd and TEMP in its system prompt. Create a fresh directory
@@ -441,7 +441,7 @@ pub fn write_clipboard(payload: ClipboardPayload<'_>) -> Result<(), AppError> {
 // Overlay cloaking
 // ---------------------------------------------------------------------------
 
-fn set_cloaked(hwnd: HWND, cloaked: bool) -> Result<(), AppError> {
+pub fn set_cloaked(hwnd: HWND, cloaked: bool) -> Result<(), AppError> {
     let value: BOOL = if cloaked { 1 } else { 0 };
     let hr = unsafe {
         DwmSetWindowAttribute(
@@ -474,7 +474,10 @@ pub fn reveal_window(hwnd: HWND) -> Result<(), AppError> {
     if unsafe { IsWindowVisible(hwnd) } == 0 {
         unsafe { ShowWindowAsync(hwnd, SW_SHOWNOACTIVATE) };
     }
-    set_cloaked(hwnd, false)
+    set_cloaked(hwnd, false)?;
+    // tao's `set_focus` skips windows that were shown through Win32 directly.
+    unsafe { SetForegroundWindow(hwnd) };
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------

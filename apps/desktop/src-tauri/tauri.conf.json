@@ -14,6 +14,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "draw2prompt",
         "width": 1180,
         "height": 780,
@@ -22,6 +23,7 @@
       },
       {
         "label": "overlay",
+        "create": false,
         "title": "draw2prompt-overlay",
         "width": 1280,
         "height": 720,

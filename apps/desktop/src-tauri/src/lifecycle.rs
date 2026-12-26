@@ -9,12 +9,11 @@ use serde::{Deserialize, Serialize};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WebviewWindowBuilder};
 use ts_rs::TS;
 
 pub const MAIN_LABEL: &str = "main";
 pub const OVERLAY_LABEL: &str = "overlay";
-pub const OVERLAY_TITLE: &str = "draw2prompt-overlay";
 
 /// Legacy path: the main window editor captures for itself (`start_monitor_capture`).
 pub const EVT_TRIGGER_CAPTURE: &str = "draw2prompt://trigger-capture";
@@ -64,11 +63,17 @@ pub fn capture_hiding_own_windows(app: &AppHandle, restore_main: bool) -> Result
         .and_then(|w| w.is_visible().ok())
         .unwrap_or(false);
     if let (true, Some(w)) = (main_visible, main.as_ref()) {
+        #[cfg(windows)]
+        let _ = platform::cloak_window(w, true);
         let _ = w.hide();
         // Give the compositor a frame to drop the window before the screen is read.
         std::thread::sleep(Duration::from_millis(150));
     }
     let result = platform::capture_monitor_at_cursor();
+    #[cfg(windows)]
+    if let (true, Some(w)) = (main_visible, main.as_ref()) {
+        let _ = platform::cloak_window(w, false);
+    }
     if restore_main && main_visible {
         show_main(app);
     }
@@ -146,6 +151,31 @@ fn position_overlay(overlay: &WebviewWindow, meta: &CaptureFrameMeta) {
     }
 }
 
+fn window_builder<'a>(
+    app: &'a AppHandle,
+    label: &str,
+) -> tauri::Result<WebviewWindowBuilder<'a, tauri::Wry, AppHandle>> {
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == label)
+        .ok_or(tauri::Error::WindowNotFound)?;
+    let builder = WebviewWindowBuilder::from_config(app, config)?;
+    #[cfg(windows)]
+    let builder = if label == OVERLAY_LABEL { builder.shadow(false) } else { builder };
+    Ok(builder)
+}
+
+/// Call only after `AppState` is managed: the pages invoke commands as soon as they load.
+pub fn create_windows(app: &AppHandle) -> tauri::Result<()> {
+    for label in [MAIN_LABEL, OVERLAY_LABEL] {
+        window_builder(app, label)?.build()?;
+    }
+    Ok(())
+}
+
 /// Destroys and rebuilds the hidden overlay window. The new page must call `overlay_attach`.
 pub fn recreate_overlay(app: &AppHandle) -> Result<(), AppError> {
     if let Some(w) = app.get_webview_window(OVERLAY_LABEL) {
@@ -154,16 +184,7 @@ pub fn recreate_overlay(app: &AppHandle) -> Result<(), AppError> {
     let mut last_err = String::new();
     for _ in 0..20 {
         if app.get_webview_window(OVERLAY_LABEL).is_none() {
-            match WebviewWindowBuilder::new(app, OVERLAY_LABEL, WebviewUrl::App("index.html".into()))
-                .title(OVERLAY_TITLE)
-                .decorations(false)
-                .always_on_top(true)
-                .skip_taskbar(true)
-                .resizable(false)
-                .focused(false)
-                .visible(false)
-                .build()
-            {
+            match window_builder(app, OVERLAY_LABEL).and_then(|b| b.focused(false).build()) {
                 Ok(_) => return Ok(()),
                 Err(e) => last_err = e.to_string(),
             }
